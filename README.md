@@ -1,5 +1,5 @@
 # awen
 
-Lector de audiolibros para aprender idiomas: leé y escuchá al mismo tiempo.
+An audiobook reader for language learners: read and listen at the same time.
 
-> *Awen*: "inspiración poética" en galés, la que recibían los bardos.
+> *Awen*: Welsh for "poetic inspiration", the gift said to be received by the bards.
