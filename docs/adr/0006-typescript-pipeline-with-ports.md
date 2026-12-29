@@ -1,0 +1,10 @@
+# The pipeline is TypeScript, with models behind ports
+
+The pipeline is a TypeScript command-line program built as ports and adapters, so that a voice, a language model or an input format can be swapped without touching the rest. Speech and alignment models run as external programs behind their adapters; any Python they need stays inside that adapter.
+
+Ports are named for what the pipeline needs, not for the technology: read the book, narrate, align sentences with the audio, translate, read formulas aloud, work out who is speaking, and keep progress. The three that use a language model share one connection but stay separate ports, so one can move to another provider alone.
+
+## Considered Options
+
+- **Python.** The natural home of speech models, but the shortlisted ones run as standalone programs, and calling Claude Code safely on a subscription is already solved in TypeScript code we can adapt.
+- **One general language model port.** Fewer interfaces, but callers would depend on prompts, and changing provider would be all or nothing.
