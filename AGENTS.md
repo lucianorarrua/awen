@@ -8,6 +8,7 @@ An audiobook reader for language learners.
 - `docs/spec/` is what the programs share. They have no code in common, only the file format and the test cases.
 - `packages/` does not exist yet. Create it, with a pnpm workspace, when a second TypeScript program needs code from the first.
 - `design/` is the visual reference for the app.
+- `.github/workflows/ci.yml` has the checks of every program. A tool that the tests need is installed there in the same PR.
 
 ## Language
 
@@ -26,7 +27,7 @@ An audiobook reader for language learners.
 
 ## GitHub account
 
-The repo is `lucianorarrua/awen`, under the personal `lucianorarrua` account, which may not be the active `gh` account. Prefix every `gh` call with `GH_TOKEN="$(gh auth token --user lucianorarrua)"`. `git fetch` and `git push` go over SSH and need no prefix.
+Run every `gh` command as `/home/larrua/Projects/awen/scripts/gh`, from any folder: it takes the account from the `origin` remote, since the active one may be another. Skills and docs write plain `gh` for it. When it fails, stop and report its message. `git fetch` and `git push` go over SSH and need nothing.
 
 ## Branches and worktrees
 

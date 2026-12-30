@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Runs `gh` as the owner of this repo, whichever account is active on the machine.
+# The account comes from the `origin` remote, so nobody has to type it. It never falls back to another one.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+url="$(git -C "$root" remote get-url origin)"
+slug="$(sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##' <<<"$url")"
+if ! token="$(gh auth token --user "${slug%%/*}" 2>/dev/null)"; then
+  echo "scripts/gh: gh has no token for ${slug%%/*}, the owner of $url. Stop and tell the user: another account must not be used." >&2
+  exit 1
+fi
+GH_TOKEN="$token" GH_REPO="${GH_REPO:-$slug}" exec gh "$@"

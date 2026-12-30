@@ -7,3 +7,7 @@ CLAUDE.local.md
 .claude/worktrees/
 .claude/settings.local.json
 .ignore/
+# Books and what is made from them never enter the repo (ADR 0002)
+*.epub
+*.awen
+!docs/spec/cases/sample.awen

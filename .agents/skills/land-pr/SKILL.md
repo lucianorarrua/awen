@@ -7,7 +7,7 @@ argument-hint: "<PR>"
 
 Merge one pull request into `main`, then leave the stack and the local repo as if the branch never existed. The user invoking this skill with a PR is the authorization to merge that PR, to force-push the rebased branches of the PRs stacked on it, to delete its remote branch, to close and comment on the issue it resolves, to remove its local worktree and branch, and to fast-forward the local `main`; nothing else.
 
-The repo is `lucianorarrua/awen`, under the personal `lucianorarrua` account, which may not be the active `gh` account: prefix every `gh` call with `GH_TOKEN="$(gh auth token --user lucianorarrua)"`. `main` requires the `reader` and `pipeline` checks, but that does not bind an admin's token, so the gate below is what stops a bad merge.
+Run every `gh` command as `/home/larrua/Projects/awen/scripts/gh`, which uses the account of the repo. `main` requires the `reader` and `pipeline` checks, but that does not bind an admin's token, so the gate below is what stops a bad merge.
 
 Run the git commands from the repo root. Every rebase happens in a worktree of the branch being rebased; the main checkout receives only step 6's fast-forward of `main`.
 
@@ -19,6 +19,8 @@ Read the PR: `gh pr view <N> --json number,state,isDraft,baseRefName,headRefName
 - Every `Depends on #<M>` line in the body names a PR that reads MERGED (`gh pr view <M> --json state`). A dependency still open means this PR breaks `main` until that one lands.
 - `gh pr checks <N>`: `reader` and `pipeline` are both listed, and every check passes on the current head. A missing check fails this gate, and so does a run of a few seconds with no steps: that is Actions refusing to start.
 - The title follows the commit-title rules of `AGENTS.md` on `origin/main` (`git show origin/main:AGENTS.md`); without one, Conventional Commits (`type(scope): subject`). When it fails, propose a conforming title and continue only with the user's answer.
+
+- Every review finding you know of is **settled**: fixed on the current head, declined by the user, or in an open issue. They are in the PR's reviews and comments (`gh pr view <N> --json reviews,comments`) and in this session, late reports from subagents included. When one is not, list it and ask the user; an earlier authorization to land does not settle it.
 
 **Quote the title in single quotes** in every command, never in double quotes: a backtick or `$` in it would run in the shell. A title that itself contains a `'` goes through a quoted heredoc instead, which keeps every character as text:
 

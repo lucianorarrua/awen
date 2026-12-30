@@ -10,7 +10,7 @@ Run `/review-pr-flow` at low effort: its stages, gates, worktree and untrusted-c
 
 ## 1. Escalation check
 
-Read the PR's size and paths, read-only: `GH_TOKEN="$(gh auth token --user lucianorarrua)" gh pr view <PR> --repo lucianorarrua/awen --json files,additions,deletions`. The light flow does not apply when the PR:
+Read the PR's size and paths, read-only: `/home/larrua/Projects/awen/scripts/gh pr view <PR> --json files,additions,deletions`. The light flow does not apply when the PR:
 
 - changes more than 40 files or more than 1500 lines (additions plus deletions), lockfiles and generated data files excluded;
 - touches how text and audio are aligned or kept in step, the import of a book, the storage of a reader's progress or vocabulary, the database schema or its migrations, a call to a paid API, authentication, or credentials and secrets handling.

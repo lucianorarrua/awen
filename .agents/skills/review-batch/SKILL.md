@@ -4,7 +4,7 @@ description: "Propose the next batch of PRs to review (independent PRs on main i
 disable-model-invocation: true
 ---
 
-Coordinate several `/review-pr-flow` reviews from this session, which is the **coordinator**, and land them afterwards. Neither `/review-pr-flow` nor `/land-pr` changes: this skill decides the batch, adds rules to each review session's launch prompt, and adds checks before each land. Everything addressed to the user is in Spanish. Prefix every `gh` call with `GH_TOKEN="$(gh auth token --user lucianorarrua)"`.
+Coordinate several `/review-pr-flow` reviews from this session, which is the **coordinator**, and land them afterwards. Neither `/review-pr-flow` nor `/land-pr` changes: this skill decides the batch, adds rules to each review session's launch prompt, and adds checks before each land. Everything addressed to the user is in Spanish. Run every `gh` command as `/home/larrua/Projects/awen/scripts/gh`.
 
 **Every per-PR report to the user is a table**, one row per PR, with the columns `PR` · `Issue` · `Tema` (the issue's title, shortened to a few words) · the step's status column · the step's facts column. Each step below names its last two columns.
 

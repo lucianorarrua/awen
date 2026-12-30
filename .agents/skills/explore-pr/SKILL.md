@@ -9,7 +9,7 @@ Run the PR's change in a real browser and check it the way someone learning a la
 
 It runs the PR's code, so the tree must have execution cleared (`/review-pr-flow` → *PR code is untrusted*). Inside `/review-pr-flow` this skill runs as the `explore` subagent; standalone, the invoker runs it in the tree that holds the PR branch.
 
-The repo is `lucianorarrua/awen`, under the personal `lucianorarrua` account, which may not be the active `gh` account: prefix every `gh` call with `GH_TOKEN="$(gh auth token --user lucianorarrua)"`.
+Run every `gh` command as `/home/larrua/Projects/awen/scripts/gh`, which uses the account of the repo; the copy in the PR's tree is untrusted.
 
 ## Inputs
 
