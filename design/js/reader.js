@@ -708,8 +708,10 @@
   }
   // What was being read comes to the part of the page that stays in sight, if the panel would cover it.
   function reveal() {
-    const { top, bottom } = place();
     const inset = parseFloat(getComputedStyle(root).getPropertyValue("--inset-top")) || 0;
+    // The whole sentence when it fits there, and else the line being spoken.
+    const whole = current().el.getBoundingClientRect();
+    const { top, bottom } = whole.height <= floor() - inset - 40 ? whole : place();
     if (top < inset + 8 || bottom > floor() - 16) glide(scrollY + top - inset - 24);
   }
   function closeSettings() {
