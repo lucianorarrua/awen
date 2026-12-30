@@ -690,10 +690,12 @@
     }, true);
   }
 
-  // The voice waits while the settings are open: they cover its controls, and the page has to stay still to be judged.
+  // The voice goes on while the settings are open, and the page follows it above them if it was following.
   function openSettings() {
     const sighted = inSight();
-    hush();
+    const lookedUp = state.card !== null;
+    cancelAnimationFrame(gliding);
+    gliding = 0;
     drop();
     state.choosing = null;
     state.tuning = true;
@@ -704,6 +706,8 @@
     showSettings();
     paint();
     panel.focus({ preventScroll: true });
+    // Opening them closes the card of a word, so the voice goes on as when it is closed by hand.
+    if (lookedUp) goOn();
     if (sighted) reveal();
   }
   // What was being read comes to the part of the page that stays in sight, if the panel would cover it.
@@ -722,7 +726,6 @@
     dock.inert = bar.inert = false;
     $(".bar .settings").setAttribute("aria-expanded", "false");
     hold(() => root.classList.remove("tuning"));
-    if (state.open === null) goOn();
     if (state.playing) settle();
     paint();
     $(".bar .settings").focus({ preventScroll: true });
