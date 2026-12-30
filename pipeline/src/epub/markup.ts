@@ -1,4 +1,4 @@
-import { hasChildren, isTag, type Element, type ParentNode } from "domhandler";
+import { hasChildren, isTag, isText, type Element, type ParentNode } from "domhandler";
 import { DomUtils } from "htmlparser2";
 import { INVISIBLE } from "../book.ts";
 
@@ -11,11 +11,15 @@ export const nameOf = (element: Element): string => element.name.replace(/^.*:/,
 
 export const isBlock = (element: Element): boolean => BLOCKS.has(nameOf(element));
 
+/** Every element inside a node, in the order of the page. */
 export function* elements(node: ParentNode): Generator<Element> {
-  for (const child of node.children) {
-    if (!isTag(child)) continue;
-    yield child;
-    yield* elements(child);
+  const pending = childElements(node).reverse();
+  for (let element = pending.pop(); element; element = pending.pop()) {
+    yield element;
+    for (let i = element.children.length - 1; i >= 0; i--) {
+      const child = element.children[i]!;
+      if (isTag(child)) pending.push(child);
+    }
   }
 }
 
@@ -26,6 +30,9 @@ export const childElements = (node: ParentNode): Element[] => node.children.filt
 /** An element's `epub:type` and `role` words, with the `doc-` of roles removed. */
 export const typesOf = ({ attribs }: Element): string[] =>
   `${attribs["epub:type"] ?? ""} ${(attribs.role ?? "").replace(/\bdoc-/g, "")}`.toLowerCase().split(/\s+/).filter(Boolean);
+
+/** The pieces of text inside an element. */
+export const textNodes = (element: Element): string[] => element.children.flatMap((child) => (isText(child) ? [child.data] : isTag(child) ? textNodes(child) : []));
 
 export const textOf = (element: Element): string => cleanText(DomUtils.textContent(element));
 
@@ -39,6 +46,9 @@ export const holdsBlocks = (element: Element): boolean => {
   for (const inner of elements(element)) if (isBlock(inner)) return true;
   return false;
 };
+
+/** Whether an element has text, found without reading all of it. */
+export const holdsText = (node: ParentNode): boolean => node.children.some((child) => (isText(child) ? cleanText(child.data) : hasChildren(child) && holdsText(child)));
 
 /** The nearest block that is, or holds, an element. */
 export function blockOf(element: Element): Element | undefined {

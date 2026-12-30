@@ -60,6 +60,15 @@ test("warns about images, tables and formulas, and reads none of them", async ()
   assert.match(result.out, /2 formulas are not read aloud/);
 });
 
+test("a formula drawn as SVG is a formula, and a page that only has one still counts", async () => {
+  const result = await inspect({
+    pages: { "1.xhtml": '<p>Alice sat.</p><svg role="math"><path/></svg>', "2.xhtml": '<img role="math" src="a.png"/>' },
+    contents: '<li><a href="1.xhtml">One</a></li>',
+  });
+  assert.match(result.out, /One .*2 formulas$/m);
+  assert.doesNotMatch(result.out, /image/);
+});
+
 test("says nothing about what a book does not have", async () => {
   assert.doesNotMatch((await inspect(only("<p>Alice sat.</p>"))).out, /footnote|image|table|formula/);
 });
@@ -72,6 +81,29 @@ test("a chapter is not a note, even when its number and the contents page link t
   });
   assert.deepEqual((await sentences(result)).slice(-4), ["1", "Alice sat.", "2", "She slept."]);
   assert.doesNotMatch(result.out, /footnote/);
+});
+
+test("a note that comes before the text that calls it is still the one that is skipped", async () => {
+  const note = (attributes = "") => `<p id="n1"><a ${attributes} href="#r1">1</a> A note.</p><p>See<a ${attributes} id="r1" href="#n1">1</a> it.</p>`;
+  for (const body of [note(), note('epub:type="noteref"')]) {
+    const result = await inspect(only(body));
+    assert.deepEqual(await sentences(result), ["See it."]);
+    assert.match(result.out, /1 footnote is skipped\./);
+  }
+});
+
+test("reads both paragraphs when it is not clear which one is the note", async () => {
+  const both = await inspect(only('<p><a id="a" href="#b">1</a> Alice sat.</p><p><a id="b" href="#a">1</a> She slept.</p>'));
+  assert.deepEqual(await sentences(both), ["1 Alice sat.", "1 She slept."]);
+  const neither = await inspect(only('<p>Alice sat, see <a id="a" href="#b">5</a>.</p><p>She slept, see <a id="b" href="#a">1</a>.</p>'));
+  assert.deepEqual(await sentences(neither), ["Alice sat, see 5.", "She slept, see 1."]);
+});
+
+test("skips a note numbered by its list, or with its number in a block of its own", async () => {
+  const listed = await inspect(only('<p>Alice sat.<a id="r" href="#n">1</a></p><ol><li id="n"><p>A note. <a href="#r">\u21a9</a></p></li></ol>'));
+  assert.deepEqual(await sentences(listed), ["Alice sat."]);
+  const split = await inspect(only('<p>Alice sat.<a id="r" href="#n">1</a></p><div id="n"><p><a href="#r">1</a></p><p>1851 was the year.</p></div>'));
+  assert.deepEqual(await sentences(split), ["Alice sat."]);
 });
 
 test("a link back from a note does not silence the paragraph it returns to", async () => {

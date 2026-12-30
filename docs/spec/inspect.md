@@ -8,27 +8,32 @@
 - Every section in reading order: whether it is narrated, how many words would be read aloud, its title, and how many footnotes, images, tables and formulas it has.
 - Warnings, with totals for the whole Book: footnotes are skipped; images, their captions, tables and formulas are not read aloud, and formulas leave gaps in the sentences around them.
 
-A footnote is what the file says is one, a block styled as one, or a block with a number that links to it and that it links back to. A block with a heading, or that the contents list, is never taken for a footnote because of its links.
+A footnote is what the file says is one, a block styled as one, or one of two blocks that link to each other through a number. If both links are numbers, the note is the block that starts with one, whichever comes first; when both start with one, or neither does, it is not clear which is the note, and both are read. If what links back is something else, such as "↩", the note is the block that the number links to, as long as it comes later or starts with the number. A block with a heading, or that the contents list, is never taken for a footnote because of its links.
 
-An image with `role="presentation"` is not counted. A formula drawn as an image counts as a formula only if the file says it is one; otherwise it is an image. A table that has headings, or no row with text in two cells, is taken as a way to place text on the page, so it is read and not counted.
+An image with `role="presentation"` is not counted. A formula drawn as an image, SVG included, counts as a formula only if the file says it is one; otherwise it is an image. A table with `role="presentation"`, with headings, or with no row that has text in two cells, is taken as a way to place text on the page, so it is read and not counted.
 
 ## Sections
 
-A section starts at every entry of the book's contents, nested ones included. A file with no contents has one section per page.
+A section starts at every place that the book's contents point to, nested entries included. An entry that points to a place that does not exist counts as pointing to the start of its page. When several entries point to the same place there is one section, with the title of the first of them that is not left out by its title or named after the book or its author, or of the first one when all are. A file with no contents has one section per page.
 
 The contents often forget something, so a section also starts at:
 
-- a preface, contents page or similar with its own heading
+- a preface, contents page or similar with its own heading of level 1 or 2
+- a preface, foreword, introduction, prologue, epilogue, afterword, dedication or epigraph with a heading of level 3 to 6, when it would otherwise be left out with what comes before it
+- a line that only says "Contents", "Table of contents" or "Transcriber's note"
+- a heading in the middle of a page that ends one of these when it is left out: one of the same level or higher, or any heading when it started without one
 - text before the first entry
 - a page that says what it is, or one outside the reading order
 - a page with a heading that comes after a section that is left out
 - the notices that Project Gutenberg adds
 
-Any other page that the contents do not mention continues the section before it.
+Any other page that the contents do not mention continues the section before it. One with nothing in it, not even an image or a formula, is not shown.
+
+The title of a section is that of its contents entry. Without one, it is the first line of its text, cut at 50 characters. A section with no text is called "Cover" when it is the first and "Images" otherwise, and the notices of Project Gutenberg are called "Project Gutenberg header" and "Project Gutenberg footer".
 
 ## What it proposes
 
-The first of these that applies decides:
+The first of these that applies decides, looking at the whole section, with the pages that continue it:
 
 1. A section with nothing to read is left out, and cannot be chosen. A page outside the reading order is left out.
 2. What the file says the section is (`epub:type`, `role`).
@@ -41,7 +46,7 @@ The first of these that applies decides:
 
 | Narrated | Left out |
 |---|---|
-| chapters and parts, foreword, preface, introduction, prologue, epilogue, afterword, dedication, epigraph | cover, title page, half title, copyright, imprint, contents, lists of illustrations and tables, index, colophon, notes, acknowledgments, appendix, glossary, bibliography, about the author or publisher, also by, Project Gutenberg notices |
+| chapters and parts, foreword, preface, introduction, prologue, epilogue, afterword, dedication, epigraph | cover, title page, half title, copyright, imprint, contents, lists of illustrations, tables and the like, index, colophon, notes, acknowledgments, appendix, glossary, bibliography, about the author or publisher, also by, Project Gutenberg notices |
 
 Titles are recognized in English only. In other languages, rules 2, 5, 6 and 7 still apply.
 
@@ -57,14 +62,23 @@ The choice belongs to the Book, not to the file. Another copy of the same Book c
 
 | Situation | What it says |
 |---|---|
-| There is no file | that, and where it looked |
+| There is no file | that, and the full path where it looked |
 | It is not an EPUB | that, and whether it looks like a PDF |
 | It has copy protection | that, whose it is when known (Adobe, Apple, Kobo, Readium LCP, a password), and that a copy without protection is needed |
-| It is damaged | what is wrong: empty, incomplete, not a valid ZIP, or which part is missing or corrupt |
+| It is damaged | what is wrong: empty, incomplete, not a valid ZIP, which part is missing or corrupt, or what it has too much of |
 | It has no text to read | that its pages may be images |
 | The saved choice cannot be read | where it is, and to fix or delete it. It is never replaced |
 
-Hidden (obfuscated) fonts are not copy protection. A missing image, or a few bytes after the end of the file, are not damage. Control characters in the text of a book are never sent to the terminal.
+Hidden (obfuscated) fonts are not copy protection. A missing image, or a few bytes after the end of the file, are not damage. Control characters in the text of a book are never sent to the terminal, and neither are those that change the direction of the text (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069).
+
+A file made to exhaust the computer counts as damaged. The limits are far above any real book:
+
+- 20 MB for one page, or any other file inside that has to be read
+- 50 MB for all of them together
+- 1,000 elements inside each other
+- 5 million elements, pieces of text and comments in all
+
+A MB is a million bytes, uncompressed. Images, fonts and sound are not read, so they do not count.
 
 It exits with 0 when it finishes, 1 when it cannot, 2 when it was called wrongly, and 130 when the person cancels.
 

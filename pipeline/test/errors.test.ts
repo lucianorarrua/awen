@@ -21,7 +21,21 @@ async function refuses(content: Buffer | string, message: RegExp) {
   assert.deepEqual(await readdir(result.data), []);
 }
 
+test("refuses a file made to exhaust the computer, and says why", { timeout: 60_000 }, async () => {
+  const pages = (count: number, body: string) => epub({ pages: Object.fromEntries(Array.from({ length: count }, (_, i) => [`${i}.xhtml`, body])) });
+  await refuses(pages(1, "<i>".repeat(4_000)), /^book\.epub is damaged: OEBPS\/0\.xhtml has too many tags inside each other\./);
+  await refuses(pages(1, " ".repeat(20_000_000)), /^book\.epub is damaged: OEBPS\/0\.xhtml is too large\./);
+  await refuses(pages(3, " ".repeat(19_000_000)), /^book\.epub is damaged: it has too much text\./);
+  await refuses(pages(2, "<b/>".repeat(2_600_000)), /^book\.epub is damaged: it has too many tags\./);
+});
+
+test("reads deeply nested tables without slowing down", { timeout: 10_000 }, async () => {
+  assert.match((await inspect({ pages: { "1.xhtml": `${"<table><tr><td>".repeat(300)}Alice sat.` } })).out, /1 of 1 section, 2 words/);
+});
+
 test("says when there is no file", async () => {
+  const relative = await run(["inspect", "nowhere/alice.epub"]);
+  assert.equal(relative.err, `There is no file at ${join(process.cwd(), "nowhere/alice.epub")}.\n`);
   const result = await run(["inspect", "/nowhere/alice.epub"]);
   assert.equal(result.code, 1);
   assert.equal(result.err, "There is no file at /nowhere/alice.epub.\n");
@@ -72,6 +86,13 @@ test("never sends a book's control characters to the terminal", async () => {
   assert.doesNotMatch(shown.out, /[\x1b\x07]/);
   const refused = await inspect(withFiles({ "META-INF/container.xml": '<container><rootfile full-path="x\x1b[31m"/></container>' }));
   assert.match(refused.err, /is damaged: x\[31m is missing/);
+});
+
+test("never lets a book's title change the direction of the text around it", async () => {
+  const marks = [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069].map((code) => String.fromCodePoint(code));
+  const shown = await inspect({ pages: { "1.xhtml": `<p>${marks.join("Alice ")} sat.</p>` }, title: `Alice${marks.join("")} (retail)` });
+  assert.match(shown.out, /^Alice \(retail\) \(en\)$/m);
+  for (const mark of marks) assert.ok(!shown.out.includes(mark), `U+${mark.codePointAt(0)!.toString(16)}`);
 });
 
 test("opens a book that only hides its fonts", async () => {

@@ -1,6 +1,6 @@
 import { posix } from "node:path";
-import type { Document, Element, ParentNode } from "domhandler";
-import { parseDocument } from "htmlparser2";
+import type { ChildNode, Document, Element, ParentNode } from "domhandler";
+import { DomHandler, Parser, type ParserOptions } from "htmlparser2";
 import { UnreadableBook } from "../ports.ts";
 import type { Archive } from "./archive.ts";
 import { childElements, cleanText, elements, findAll, nameOf, textOf, typesOf } from "./markup.ts";
@@ -17,9 +17,34 @@ export type Page = {
 };
 export type Package = { title: string; author: string; language: string; pages: Page[]; contents: ContentsEntry[] };
 
-const parseXml = (text: string): Document => parseDocument(text, { xmlMode: true });
-/** HTML rules, because many books are not well-formed XML and still open everywhere. */
-const parsePage = (text: string): Document => parseDocument(text, { recognizeSelfClosing: true, recognizeCDATA: true });
+/** Far above any real book, and low enough for what walks the tree to finish. */
+const DEEPEST = 1_000;
+const MOST_NODES = 5_000_000;
+
+const XML: ParserOptions = { xmlMode: true };
+/**
+ * HTML rules, because many books are not well-formed XML and still open everywhere.
+ * What the parser makes of a page decides the fingerprint, so another version of `htmlparser2` can turn
+ * every Book into another one: upgrade it only if the shared cases in `docs/spec/cases/book-text.json` still pass.
+ */
+const HTML: ParserOptions = { recognizeSelfClosing: true, recognizeCDATA: true };
+
+/** Parses the files of one book, and refuses a book too big or too nested to work with. */
+function bookParser(): (path: string, text: string, options: ParserOptions) => Document {
+  let nodes = 0;
+  return (path, text, options) => {
+    class Handler extends DomHandler {
+      protected override addNode(node: ChildNode): void {
+        if (++nodes > MOST_NODES) throw new UnreadableBook("damaged", "it has too many tags");
+        if (this.tagStack.length > DEEPEST) throw new UnreadableBook("damaged", `${path} has too many tags inside each other`);
+        super.addNode(node);
+      }
+    }
+    const handler = new Handler(undefined, options);
+    new Parser(handler, options).end(text);
+    return handler.root;
+  };
+}
 
 export function resolve(from: string, href: string): Target {
   const [path = "", id = ""] = href.split("#");
@@ -41,9 +66,10 @@ export async function readPackage(archive: Archive): Promise<Package> {
     return text;
   };
 
-  const root = findAll(parseXml(await need("META-INF/container.xml")), "rootfile")[0]?.attribs["full-path"];
+  const parse = bookParser();
+  const root = findAll(parse("META-INF/container.xml", await need("META-INF/container.xml"), XML), "rootfile")[0]?.attribs["full-path"];
   if (!root) throw new UnreadableBook("damaged", "it does not say where the book starts");
-  const opf = parseXml(await need(root));
+  const opf = parse(root, await need(root), XML);
   const spine = findAll(opf, "spine")[0];
   if (!spine) throw new UnreadableBook("damaged", "it has no reading order");
   const items = new Map(findAll(opf, "item").map((item) => [item.attribs.id, item.attribs]));
@@ -54,7 +80,7 @@ export async function readPackage(archive: Archive): Promise<Package> {
     if (!item?.href) throw new UnreadableBook("damaged", "its reading order names a page that is missing");
     const path = resolve(root, item.href).page;
     if (pages.has(path)) continue;
-    const document = parsePage(item["media-type"]?.startsWith("image/") ? "<img/>" : await need(path));
+    const document = parse(path, item["media-type"]?.startsWith("image/") ? "<img/>" : await need(path), HTML);
     const ids = new Map<string, Element>();
     for (const element of elements(document)) {
       for (const id of [element.attribs.id, element.attribs.name]) if (id && !ids.has(id)) ids.set(id, element);
@@ -77,7 +103,7 @@ export async function readPackage(archive: Archive): Promise<Package> {
   const nav = all.find((item) => item.properties?.split(/\s+/).includes("nav"))?.href;
   if (nav) {
     const path = resolve(root, nav).page;
-    const list = findAll(parsePage((await archive.read(path)) ?? ""), "nav").find((element) => typesOf(element).includes("toc"));
+    const list = findAll(parse(path, (await archive.read(path)) ?? "", HTML), "nav").find((element) => typesOf(element).includes("toc"));
     const walk = (node: ParentNode, parent: ContentsEntry | undefined) => {
       let current = parent;
       for (const child of childElements(node)) {
@@ -97,7 +123,7 @@ export async function readPackage(archive: Archive): Promise<Package> {
         walk(point, add(path, source, label ? textOf(label) : "", parent));
       }
     };
-    const map = findAll(parseXml((await archive.read(path)) ?? ""), "navmap")[0];
+    const map = findAll(parse(path, (await archive.read(path)) ?? "", XML), "navmap")[0];
     if (map) walk(map, undefined);
   }
 

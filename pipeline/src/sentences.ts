@@ -1,7 +1,7 @@
-/** Abbreviations that a name or a number follows, so their full stop does not end a sentence. */
-const ABBREVIATIONS = new Set("m mm mr mrs ms messrs mme mlle dr prof rev hon st mt gen col capt lieut lt sgt e.g i.e cf viz vs".split(" "));
+/** Abbreviations in the middle of a sentence more often than at its end, so their full stop does not end a sentence. */
+const ABBREVIATIONS = new Set("m mm mr mrs ms messrs mme mlle dr prof rev hon st mt gen col capt lieut lt sgt jr sr ph.d e.g i.e cf viz vs".split(" "));
 const BEFORE_NUMBER = new Set("no nos p pp vol vols ch chap fig figs".split(" "));
-const HEADING_NUMBER = /^((?i:chapter|book|part|section|act|scene|canto|letter|volume)\s+)?(\d+|[IVXLC]+)$/;
+const HEADING_NUMBER = /^((?i:chapter|book|part|section|act|scene|canto|letter|volume)\s+)?(\d+(\.\d+)*|[IVXLC]+)$/;
 const ENDING = /[.!?…]+["'”’»)\]]*(?=\s)/gu;
 
 /** Splits a block of readable text into `[start, end)` ranges. Pieces with nothing to say aloud are left out. */

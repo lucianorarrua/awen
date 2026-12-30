@@ -194,6 +194,192 @@
           "text": "A line break."
         }
       ]
+    },
+    {
+      "name": "characters that set the direction of the text do not count",
+      "blocks": [[{"text": "\u202aAlice\u202c \u061csat\u200e \u2067down\u2069."}]],
+      "canonical": "Alicesatdown.",
+      "fingerprint": "1-b204a105c03bbf44164a9a0e132d460f49da1f83c0e2182a4874a55197f38591",
+      "sentences": [{"at": 0, "text": "\u202aAlice\u202c \u061csat\u200e \u2067down\u2069."}]
+    },
+    {
+      "name": "characters that change how letters join count",
+      "blocks": [[{"text": "\u0645\u06cc\u200c\u0631\u0648\u062f \ud83d\udc69\u200d\ud83c\udf3e."}]],
+      "canonical": "\u0645\u06cc\u200c\u0631\u0648\u062f\ud83d\udc69\u200d\ud83c\udf3e.",
+      "fingerprint": "1-d5e9a9185b3c48c428773d14a9842a9faf21058dc141af1fb498ded9f3df7819",
+      "sentences": [{"at": 0, "text": "\u0645\u06cc\u200c\u0631\u0648\u062f \ud83d\udc69\u200d\ud83c\udf3e."}]
+    },
+    {
+      "name": "numbers of sections and more abbreviations do not end a sentence",
+      "blocks": [[{"text": "2.1. The bank"}], [{"text": "Mr. Lee Jr. Smith met a Ph.D. Student. She left."}]],
+      "canonical": "2.1.ThebankMr.LeeJr.SmithmetaPh.D.Student.Sheleft.",
+      "fingerprint": "1-e7a71955218b0afed551addf03c0de54077b06a1250fd30a96fb9d404c04379e",
+      "sentences": [{"at": 0, "text": "2.1. The bank"}, {"at": 11, "text": "Mr. Lee Jr. Smith met a Ph.D. Student."}, {"at": 42, "text": "She left."}]
+    }
+  ],
+  "pages": [
+    {
+      "name": "text is what is inside the body, without tags or attributes",
+      "pages": [{"html": "<html><head><title>T</title></head><body><h1 title=\"no\">I</h1>\n<p>Alice &amp; <i>her</i>&nbsp;sister<br/>sat.<img src=\"a.png\" alt=\"no\"/></p></body></html>"}],
+      "canonical": "IAlice&hersistersat.",
+      "fingerprint": "1-b06a5568cc0731954655b2fa9df988ae867487b54a895f1e8ee7e6524f76d11a"
+    },
+    {
+      "name": "some elements are left out with everything inside them",
+      "pages": [{"html": "<html><head><title>T</title></head><body>a<script>no</script><style>no</style><template>no</template><svg><text>no</text></svg><audio>no</audio><video>no</video><object>no</object><iframe>no</iframe><nav>no</nav><ruby>b<rp>(</rp><rt>no</rt><rp>)</rp></ruby><math><mi>c</mi><annotation>no</annotation><annotation-xml>no</annotation-xml></math>d</body></html>"}],
+      "canonical": "abcd",
+      "fingerprint": "1-88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589"
+    },
+    {
+      "name": "silent text counts",
+      "pages": [{"html": "<html><head><title>T</title></head><body><p>One.<a epub:type=\"noteref\" href=\"#n\">1</a></p><table><tr><td>2</td><td>3</td></tr></table><figure><figcaption>Four.</figcaption></figure><p><span epub:type=\"pagebreak\">5</span></p><aside id=\"n\" epub:type=\"footnote\">Six.</aside></body></html>"}],
+      "canonical": "One.123Four.5Six.",
+      "fingerprint": "1-6a668bb4150125c01d00732c6c48e17a1b30dd594da954cb2d0d331daca08bd9"
+    },
+    {
+      "name": "pages follow the spine, and one listed twice counts where it is first",
+      "pages": [{"html": "<html><head><title>T</title></head><body>a</body></html>"}, {"html": "<html><head><title>T</title></head><body>b</body></html>"}, {"html": "<html><head><title>T</title></head><body>c</body></html>", "linear": false}],
+      "spine": [1, 0, 1, 2, 0],
+      "canonical": "bac",
+      "fingerprint": "1-268a6cb0fda1c6f872af9fada6e289f31abeb8a9c2e18104ef29a65f0898448d"
+    },
+    {
+      "name": "a page with no body counts whole, and an image has no text",
+      "pages": [{"html": "<p>a</p>"}, {"image": true}, {"html": "<html><head><title>no</title></head><p>b</p></html>"}],
+      "canonical": "ab",
+      "fingerprint": "1-fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603"
+    },
+    {
+      "name": "unclosed tags, named entities and wrong nesting are read as HTML",
+      "pages": [{"html": "<html><head><title>T</title></head><body><p>a&eacute;<p>b&hellip;<b><i>c</b>d</i>&copy2</body></html>"}],
+      "canonical": "a\u00e9b\u2026cd\u00a92",
+      "fingerprint": "1-9fd22031237d9a5079006568df890bf1caf2c5f2f38d4b881d11a6c398fe1cf7"
+    },
+    {
+      "name": "a composed character can come from two pages",
+      "pages": [{"html": "<html><head><title>T</title></head><body>e</body></html>"}, {"html": "<html><head><title>T</title></head><body>&#x301;</body></html>"}],
+      "canonical": "\u00e9",
+      "fingerprint": "1-4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c"
+    },
+    {
+      "name": "not as a browser: a tag that closes itself is closed",
+      "pages": [{"html": "<html><head><title>T</title></head><body>a<i/>b<script src=\"a.js\"/>c<title/>d<nav/>e</body></html>"}],
+      "canonical": "abcde",
+      "fingerprint": "1-36bbe50ed96841d10443bcb670d6554f0a34b761be67ec9c4a8ad2c0c44ca42c"
+    },
+    {
+      "name": "not as a browser: the inside of a CDATA section is text",
+      "pages": [{"html": "<html><head><title>T</title></head><body>a<![CDATA[<b>]]>c</body></html>"}],
+      "canonical": "a<b>c",
+      "fingerprint": "1-14e85e02db032be968823ec973b7501ed319512aa3dd7bfc79311223f9ec0715"
+    },
+    {
+      "name": "not as a browser: prefixes of element names are ignored",
+      "pages": [{"html": "<h:html><h:head>no</h:head><h:body><h:p>a</h:p><s:svg><s:text>no</s:text></s:svg>b</h:body></h:html>"}],
+      "canonical": "ab",
+      "fingerprint": "1-fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603"
+    },
+    {
+      "name": "not as a browser: what comes after the body is left out",
+      "pages": [{"html": "<html><body>a</body>no</html>"}, {"html": "<html><body>b</body><body>no</body></html>"}, {"html": "<html><body>c</html>no"}],
+      "canonical": "abc",
+      "fingerprint": "1-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "name": "not as a browser: what is inside a head is left out, even with no body after it",
+      "pages": [{"html": "<html><head>no<p>no</p></head><body>a<head>no</head>b</body></html>"}, {"html": "<html><head><p>no</p></html>"}],
+      "canonical": "ab",
+      "fingerprint": "1-fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603"
+    },
+    {
+      "name": "not as a browser: loose text in a table stays where it is",
+      "pages": [{"html": "<html><head><title>T</title></head><body><table>a<tr><td>b</td></tr>c<tr>d<td>e</td>f</tr></table>g</body></html>"}],
+      "canonical": "abcdefg",
+      "fingerprint": "1-7d1a54127b222502f5b79b5fb0803061152a44f92b37e23c6527baf665d4da9a"
+    },
+    {
+      "name": "not as a browser: the null character is kept",
+      "pages": [{"html": "<html><head><title>T</title></head><body>a\u0000b</body></html>"}],
+      "canonical": "a\u0000b",
+      "fingerprint": "1-59b271ae1bbcb1d31d41929817f4b16fb439eb4f31520b5ad1d5ce98920a7138"
+    },
+    {
+      "name": "not as a browser: HTML inside a drawing or a formula is part of it",
+      "pages": [{"html": "<html><head><title>T</title></head><body>a<svg><p>no</p>no<br/>no</svg>b</body></html>"}, {"html": "<html><head><title>T</title></head><body><math><style><p>no</p></style></math>c</body></html>"}],
+      "canonical": "abc",
+      "fingerprint": "1-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "name": "not as a browser: an element that is never closed ends with the one around it",
+      "pages": [{"html": "<html><head><title>T</title></head><body><div><object>no</div>a</body></html>"}, {"html": "<html><head><title>T</title></head><body><p>b<rt>no<p>no</p></p>c</body></html>"}],
+      "canonical": "abc",
+      "fingerprint": "1-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "name": "not as a browser: what is inside a select keeps its elements",
+      "pages": [{"html": "<html><head><title>T</title></head><body><select><option>a<nav>no</nav></option></select>b</body></html>"}],
+      "canonical": "ab",
+      "fingerprint": "1-fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603"
+    },
+    {
+      "name": "not as a browser: a script ends at the first closing tag",
+      "pages": [{"html": "<html><head><title>T</title></head><body><script><!-- <script>no</script>a--></script>b</body></html>"}],
+      "canonical": "a-->b",
+      "fingerprint": "1-a842076b9ca44da61fe2a5e5788acde76aac19918a52c56d297f76c4a4441e5b"
+    },
+    {
+      "name": "not as a browser: a page can be cut in the middle of a tag",
+      "pages": [{"html": "<html><body>a<p"}],
+      "canonical": "ap",
+      "fingerprint": "1-7978f506baa16285f4f3f6cee4f425c0bd5e06883e37ede4a8d8e62c03d660ef"
+    },
+    {
+      "name": "the byte order mark comes before the declaration",
+      "pages": [{"hex": "efbbbf3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2269736f2d383835392d32223f3e3c703ec3a93c2f703e"}],
+      "canonical": "\u00e9",
+      "fingerprint": "1-4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c"
+    },
+    {
+      "name": "the XML declaration comes before UTF-8",
+      "pages": [{"hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2269736f2d383835392d32223f3e3c703ec3a93c2f703e"}],
+      "canonical": "\u0102\u0160",
+      "fingerprint": "1-339709e6ce8bc4dd558c8fa01590e5f9803f18876dc955ff4dd534367320b196"
+    },
+    {
+      "name": "UTF-8 comes before the meta charset",
+      "pages": [{"hex": "3c6d65746120636861727365743d2269736f2d383835392d32222f3e3c703ec3a93c2f703e"}],
+      "canonical": "\u00e9",
+      "fingerprint": "1-4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c"
+    },
+    {
+      "name": "the meta charset is used when the page is not UTF-8",
+      "pages": [{"hex": "3c6d65746120636861727365743d2269736f2d383835392d32222f3e3c703ebe3c2f703e"}],
+      "canonical": "\u017e",
+      "fingerprint": "1-4b6877a9d48058e5c23046bd3cd92f4c7604f0c1f8509d42b9112e057023b872"
+    },
+    {
+      "name": "a meta charset after the first 1,024 bytes is ignored",
+      "pages": [{"hex": "3c686561643e3c212d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d3e3c6d65746120636861727365743d2269736f2d383835392d32222f3e3c2f686561643e3c626f64793ebe3c2f626f64793e"}],
+      "canonical": "\u00be",
+      "fingerprint": "1-181870baa5e1394810515654becfaf941f3d544a6977a63260c8ba0d7c03fd9d"
+    },
+    {
+      "name": "iso-8859-1 and us-ascii are names of Windows-1252",
+      "pages": [{"hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2269736f2d383835392d31223f3e3c703e9361943c2f703e"}, {"hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2275732d6173636969223f3e3c703e80e93c2f703e"}],
+      "canonical": "\u201ca\u201d\u20ac\u00e9",
+      "fingerprint": "1-174d0735cfcbbcccfddc569e8c8315290b3c5bcb83d0d1a4dbea5a27c53633b3"
+    },
+    {
+      "name": "a page that names no encoding and is not UTF-8 is Windows-1252",
+      "pages": [{"hex": "3c703e697492733c2f703e"}],
+      "canonical": "it\u2019s",
+      "fingerprint": "1-b8917193557ea5036c50e69f85da89828c016df9caeff321f7f661bce71b2fb5"
+    },
+    {
+      "name": "UTF-16 needs a byte order mark, and is ignored when only declared",
+      "pages": [{"hex": "fffe3c0070003e00e9003c002f0070003e00"}, {"hex": "feff003c0070003e0062003c002f0070003e"}, {"hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d227574662d3136223f3e3c703e633c2f703e"}],
+      "canonical": "\u00e9bc",
+      "fingerprint": "1-6c4512e3209141024edaaa392812ab5153df96071a472b2ce76616388cfc598f"
     }
   ]
 }

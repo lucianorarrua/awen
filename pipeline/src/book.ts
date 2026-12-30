@@ -20,7 +20,7 @@ export type Sentence = { at: number; text: string };
  * Characters left out of the canonical text: spaces, and those that nobody sees.
  * Part of the fingerprint's rules in `docs/spec/book-text.md`, so it can never change.
  */
-const UNCOUNTED = /[\u0009-\u000D\u0020\u0085\u00A0\u00AD\u1680\u2000-\u200B\u200E\u200F\u2028\u2029\u202F\u205F\u2060\u3000\uFE0E\uFE0F\uFEFF]/;
+const UNCOUNTED = /[\u0009-\u000D\u0020\u0085\u00A0\u00AD\u061C\u1680\u2000-\u200B\u200E\u200F\u2028-\u202F\u205F\u2060\u2066-\u2069\u3000\uFE0E\uFE0F\uFEFF]/;
 
 /** Characters that nobody sees, dropped from what is read and shown. */
 export const INVISIBLE = /[\u00AD\u200B\u2060\uFEFF]/;

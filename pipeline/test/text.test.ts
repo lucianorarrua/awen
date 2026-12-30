@@ -1,17 +1,36 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { inspect, rows, savedBook } from "./run.ts";
 
-type Case = { name: string; blocks: { text: string; silent?: boolean }[][]; fingerprint: string; sentences: { at: number; text: string }[] };
-const shared: { cases: Case[] } = JSON.parse(await readFile(new URL("../../docs/spec/cases/book-text.json", import.meta.url), "utf8"));
+type Case = { name: string; blocks: { text: string; silent?: boolean }[][]; canonical: string; fingerprint: string; sentences: { at: number; text: string }[] };
+type SharedPage = { html?: string; hex?: string; image?: boolean; linear?: boolean };
+type PageCase = { name: string; pages: SharedPage[]; spine?: number[]; canonical: string; fingerprint: string };
+const shared: { cases: Case[]; pages: PageCase[] } = JSON.parse(await readFile(new URL("../../docs/spec/cases/book-text.json", import.meta.url), "utf8"));
 
-for (const { name, blocks, fingerprint, sentences } of shared.cases) {
+const hash = (canonical: string): string => `1-${createHash("sha256").update(canonical, "utf8").digest("hex")}`;
+
+for (const { name, blocks, canonical, fingerprint, sentences } of shared.cases) {
   test(`shared case: ${name}`, async () => {
     const paragraphs = blocks.map((block) => `<p>${block.map((run) => (run.silent ? `<span epub:type="pagebreak">${run.text}</span>` : run.text)).join("")}</p>`);
     const book = await savedBook((await inspect({ pages: { "1.xhtml": paragraphs.join("") } })).data);
+    assert.equal(hash(canonical), fingerprint);
     assert.equal(book.fingerprint, fingerprint);
     assert.deepEqual(book.sections.flatMap((section) => section.sentences), sentences);
+  });
+}
+
+for (const { name, pages, spine, canonical, fingerprint } of shared.pages) {
+  test(`shared case: ${name}`, async () => {
+    const items = pages.map(({ image }, i) => `<item id="p${i}" href="${i}" media-type="${image ? "image/png" : "application/xhtml+xml"}"/>`);
+    const refs = (spine ?? pages.keys().toArray()).map((i) => `<itemref idref="p${i}" linear="${pages[i]!.linear === false ? "no" : "yes"}"/>`);
+    const files = pages.map(({ html, hex }, i) => [`OEBPS/${i}`, html ?? Buffer.from(hex ?? "", "hex")]);
+    const opf = `<package><metadata/><manifest>${items.join("")}</manifest><spine>${refs.join("")}</spine></package>`;
+    const book = await savedBook((await inspect({ pages: {}, files: { "OEBPS/book.opf": opf, ...Object.fromEntries(files) } })).data);
+    assert.equal(hash(canonical), fingerprint);
+    assert.equal(book.sections.at(-1)!.end, [...canonical].length);
+    assert.equal(book.fingerprint, fingerprint);
   });
 }
 
@@ -37,6 +56,18 @@ test("a different text is another Book", async () => {
     fingerprintOf("<p>Down the rabbit-hole.</p><math><mn>3</mn></math>"),
   ]);
   assert.equal(new Set(fingerprints).size, 5);
+});
+
+test("characters that only set the direction of the text do not make another Book", async () => {
+  const original = await fingerprintOf("<p>Alice sat down.</p>");
+  for (const code of [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]) {
+    assert.equal(await fingerprintOf(`<p>Alice ${String.fromCodePoint(code)}sat down.</p>`), original, `U+${code.toString(16)}`);
+  }
+});
+
+test("characters that change how letters join make another Book", async () => {
+  const fingerprints = await Promise.all(["", "\u200c", "\u200d"].map((joiner) => fingerprintOf(`<p>Alice s${joiner}at down.</p>`)));
+  assert.equal(new Set(fingerprints).size, 3);
 });
 
 test("a section knows where it starts and ends in the text", async () => {

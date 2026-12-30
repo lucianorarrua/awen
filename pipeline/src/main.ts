@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import type { Terminal } from "./choose.ts";
@@ -49,7 +49,7 @@ function explain(error: unknown, path: string): string {
     const detail = printable(error.message);
     switch (error.reason) {
       case "missing":
-        return `There is no file at ${path}.`;
+        return `There is no file at ${resolve(path)}.`;
       case "not-epub":
         return `${name} is not an EPUB file.${detail && ` ${detail}`}`;
       case "protected":

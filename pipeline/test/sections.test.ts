@@ -133,6 +133,59 @@ test("counts a picture that is a page of its own, without reading its bytes", as
   assert.match(result.out, /^1 of 2 sections, 15 words/m);
 });
 
+test("keeps chapters listed under the title page, however it is written", async () => {
+  for (const title of ["Titlepage", "Half-Title", "Halftitle Page", "Title Page"]) {
+    const result = await inspect({ pages: { "1.xhtml": "<p>Alice</p>", "2.xhtml": rabbit }, contents: li("1.xhtml", title, li("2.xhtml", "One")) });
+    assert.deepEqual(rows(result), [`[ ] 1 ${title}`, "[x] 15 One"]);
+  }
+});
+
+test("judges a section by all its text, including the pages that the contents do not mention", async () => {
+  const book = await inspect({
+    pages: { "1.xhtml": "<h1>Alice</h1>", "2.xhtml": words(300), "3.xhtml": `<h2>II</h2>${words(300)}` },
+    contents: li("1.xhtml", "Alice"),
+    title: "Alice",
+  });
+  assert.deepEqual(rows(book), ["[x] 602 Alice"]);
+
+  const links = Array.from({ length: 10 }, (_, i) => `<p><a href="1.xhtml#c${i}">Canto ${i}</a></p>`).join("");
+  const list = await inspect({ pages: { "1.xhtml": links, "2.xhtml": words(300) }, contents: li("1.xhtml", "Songs") });
+  assert.deepEqual(rows(list), ["[x] 320 Songs"]);
+  const split = await inspect({ pages: { "1.xhtml": "<h1>Songs</h1>", "2.xhtml": links, "3.xhtml": `<h1>One</h1>${rabbit}` }, contents: li("1.xhtml", "Songs") });
+  assert.deepEqual(rows(split), ["[ ] 21 Songs", "[x] 16 One"]);
+});
+
+test("a chapter after a short title page is a section of its own", async () => {
+  const result = await inspect({ pages: { "1.xhtml": "<h1>Alice</h1>", "2.xhtml": `<h2>I</h2>${rabbit}` }, contents: li("1.xhtml", "Alice"), title: "Alice" });
+  assert.deepEqual(rows(result), ["[ ] 1 Alice", "[x] 16 I"]);
+});
+
+test("when several contents entries point to the same place, the one that is narrated names it", async () => {
+  const pages = { "1.xhtml": `<h1 id="a">I</h1>${rabbit}` };
+  for (const target of ["1.xhtml", "1.xhtml#a", "1.xhtml#broken"]) {
+    assert.deepEqual(rows(await inspect({ pages, contents: li(target, "Cover") + li(target, "Chapter 1") + li(target, "Chapter 2") })), ["[x] 16 Chapter 1"], target);
+  }
+  assert.deepEqual(rows(await inspect({ pages, title: "Alice", contents: li("1.xhtml", "Alice") + li("1.xhtml", "Chapter 1") })), ["[x] 16 Chapter 1"]);
+  assert.deepEqual(rows(await inspect({ pages, contents: li("1.xhtml", "Cover") + li("1.xhtml", "Copyright") })), ["[ ] 16 Cover"]);
+});
+
+test("finds a preface with a small heading in what would be left out, and leaves one inside a chapter alone", async () => {
+  const front = await inspect({ pages: { "1.xhtml": `<p>Printed in London</p><h3>Preface</h3>${rabbit}`, "2.xhtml": rabbit }, contents: li("2.xhtml", "One") });
+  assert.deepEqual(rows(front), ["[ ] 3 Printed in London", "[x] 16 Preface", "[x] 15 One"]);
+  const listed = await inspect({ pages: { "1.xhtml": "<p>Copyright</p>", "2.xhtml": `<p>Printed in London</p><h5>Foreword</h5>${rabbit}` }, contents: li("1.xhtml", "Copyright") });
+  assert.deepEqual(rows(listed), ["[ ] 4 Copyright", "[x] 16 Foreword"]);
+  const chapter = await inspect({ pages: { "1.xhtml": `<h1>One</h1>${rabbit}<h3>Introduction</h3>${rabbit}<h3>Notes</h3>${rabbit}` }, contents: li("1.xhtml", "One") });
+  assert.deepEqual(rows(chapter), ["[x] 48 One"]);
+});
+
+test("knows the other names of what is left out, and narrates chapters that only look like them", async () => {
+  const left = ["Appendices", "Appendixes", "Selected Bibliography", "Annotated Bibliography", "Glossary of Terms", "About the Authors", "Notes to Chapter 1", "Notes to Part One", "Notes to the Introduction", "List of Illustrations and Tables", "List of Maps, Figures and Tables", "Acknowledgments and Notes", "Notes and Bibliography"];
+  const narrated = ["Notes from Underground", "Notes to Myself", "Notes on a Scandal", "Notes on the Text", "Notes on Part-Time Work", "About the Author's Dog", "About the Authors We Loved", "Glossary of Heartbreak", "A Bibliography of Dreams", "Acknowledgments and Regrets", "Notes and Queries", "List of Illustrations and Lies", "The List of Tables", "Appended"];
+  const titles = [...left, ...narrated];
+  const result = await inspect({ pages: Object.fromEntries(titles.map((_, i) => [`${i}.xhtml`, rabbit])), contents: titles.map((title, i) => li(`${i}.xhtml`, title)).join("") });
+  assert.deepEqual(rows(result), [...left.map((title) => `[ ] 15 ${title}`), ...narrated.map((title) => `[x] 15 ${title}`)]);
+});
+
 test("reads every encoding a page can name, and ignores one that cannot be right", async () => {
   const body = "<p>Caf\u00e9 \u017e</p>";
   const plain = page(body).replace(/<\?xml.*?\?>\n/, "");

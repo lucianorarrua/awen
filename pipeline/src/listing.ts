@@ -4,8 +4,8 @@ import { UNREAD_KINDS, type Unread, type UnreadKind } from "./ports.ts";
 const count = (amount: number, one: string): string => `${amount.toLocaleString("en")} ${one}${amount === 1 ? "" : "s"}`;
 const NAMES = { footnotes: "footnote", images: "image", tables: "table", formulas: "formula" } as const satisfies Record<UnreadKind, string>;
 
-/** Text from a book without the control characters that could take over the terminal. */
-export const printable = (text: string): string => text.replace(/\p{Cc}/gu, "");
+/** Text from a book without the characters that could take over the terminal, or change the direction of what it shows. */
+export const printable = (text: string): string => text.replace(/[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "");
 
 /** Such as `2 footnotes, 1 image`. */
 const unreadOf = (unread: Unread): string => UNREAD_KINDS.filter((kind) => unread[kind]).map((kind) => count(unread[kind], NAMES[kind])).join(", ");

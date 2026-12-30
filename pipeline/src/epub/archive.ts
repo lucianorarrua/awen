@@ -3,8 +3,9 @@ import { crc32 } from "node:zlib";
 import * as yauzl from "yauzl";
 import { UnreadableBook } from "../ports.ts";
 
-/** Far above any real page, and low enough to survive a file made to exhaust memory. */
-const LARGEST_DOCUMENT = 100_000_000;
+/** In bytes, for one file and for all that are read. Far above any real book, and low enough to survive one made to exhaust memory. */
+const LARGEST_DOCUMENT = 20_000_000;
+const LARGEST_TEXT = 50_000_000;
 
 export type Archive = {
   /** The decoded text of a file inside, or undefined when there is none at that path. */
@@ -30,12 +31,15 @@ export async function openArchive(path: string): Promise<Archive> {
     throw new UnreadableBook("damaged", "its list of contents is not valid");
   }
 
+  const sizes = new Map<string, number>();
   const archive: Archive = {
     async read(name) {
       const entry = entries.get(name);
       if (!entry) return undefined;
       if (entry.isEncrypted()) throw new UnreadableBook("protected", "a password");
       if (entry.uncompressedSize > LARGEST_DOCUMENT) throw new UnreadableBook("damaged", `${name} is too large`);
+      sizes.set(name, entry.uncompressedSize);
+      if (sizes.values().reduce((sum, size) => sum + size, 0) > LARGEST_TEXT) throw new UnreadableBook("damaged", "it has too much text");
       const chunks: Buffer[] = [];
       try {
         for await (const chunk of await zip.openReadStreamPromise(entry)) chunks.push(chunk as Buffer);
@@ -80,7 +84,10 @@ const MARKS = [
   ["\xFE\xFF", "utf-16be"],
 ] as const;
 
-/** Valid UTF-8 wins over a `<meta>`, which tools often leave behind when they convert a page. */
+/**
+ * Valid UTF-8 wins over a `<meta>`, which tools often leave behind when they convert a page.
+ * Part of the fingerprint's rules in `docs/spec/book-text.md`, like the names `TextDecoder` knows, so it can never change.
+ */
 function decode(content: Buffer): string {
   const start = content.subarray(0, 1024).toString("latin1");
   const mark = MARKS.find(([bytes]) => start.startsWith(bytes))?.[1];
