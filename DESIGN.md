@@ -313,7 +313,7 @@ In Compose, a Palette is an immutable class with these sixteen colors, provided 
 - **Word card:** the word (600) at 1.1765 of the card's text, its pronunciation (phonetic, 400) at 0.8824, and its meaning (italic 400, the slant of every translation). The card's text is 0.7 of the reading text, from 17sp to 26dp, with a line height of 1.4.
 - **Control value** (500, 18/28sp, tabular lining figures) and **control label** (400, 13sp).
 - **Top bar** (400, 13/18sp).
-- **Library:** the screen's name (600, 20sp), the title of a Book in the list and of a chapter (600, 17/22sp), its title on its own page (600, 22/28sp), and authors, notes and progress (400, 14/20sp). These are content and follow the phone's font scale up to 200%. Dock, top bar and import panel stop where those of the reading screen stop.
+- **Library:** the title of a Book in the list and of a chapter (600, 17/22sp), its title on its own page (600, 22/28sp), and authors, notes and progress (400, 14/20sp). These are content and follow the phone's font scale up to 200%. The empty Library's heading is that of a Book's page, and its text 16/24sp. The screen's name (600, 20sp, up to 24dp), the rest of the top bar, the dock and the import panel stop where those of the reading screen stop.
 
 ### Named Rules
 **The Words Come First Rule.** The reading text and the translation follow the phone's font scale up to 48dp. The type of the dock and the bars stops earlier, so that it never collides: values at 21dp, notices and choices at 18dp, labels at 16dp.
@@ -414,7 +414,7 @@ One at a time, in `voice` and `voice-ink`, across the top of the dock. What happ
 Library on the left; the chapter, the share heard and the minutes left in the center; settings on the right. On `ground`, with a line of `rule` below. It is there only while the voice is not leading.
 
 ### Book row
-Cover, title (up to 3 lines), author (up to 2), progress line and a note: "56% heard · 7 of 12 chapters here", or "Not started". The whole row opens the Book.
+Cover, title (up to 3 lines, whole on the Book's page), author (up to 2; several are joined with commas, and none leaves no line), progress line and a note: "56% heard · 7 of 12 chapters here", or "Not started". The whole row opens the Book.
 
 ### Progress line
 4dp, `rule` for the whole Book and `quiet` for what was heard, closed by 3dp of `ink`: the Dim Progress Rule. The note says it in words.
@@ -426,7 +426,7 @@ The image of the Book Package, never cropped to another shape than 2:3 without k
 Title and a note: its minutes, "Heard" before them once it was, or "You are here" and the minutes left. The chapter the voice is in is turned over like the spoken sentence, with the edges of the Binding. A chapter that is not on the phone has its title in regular weight and says "Not on this phone · Import"; touching it imports.
 
 ### Continue
-The dock of the Library: "Continue" (or "Start"), the Book and its chapter with the minutes left, and play. The whole dock answers. On a Book's page it is about that Book, and names the chapter. With an empty Library it is one button, "Import a book", in `press`.
+The dock of the Library: "Continue" (or "Start"), the Book and its chapter with the minutes left, and play. The minutes go before the chapter title; the Book and the chapter take up to 2 lines each, 3 for the Book on its side. The whole dock answers. On a Book's page it is about that Book, and names the chapter. With an empty Library it is one button, "Import a book", in `press`.
 
 ### Import panel
 On top of the dock, in `voice`: what is happening or what happened, in bold, then why, and its actions at the lower right. While importing it has a 6dp bar, outlined in `voice-quiet` and filled with `voice-ink`, the share done and "Cancel". On its side it opens to the left of the dock. It is the Library's notice, with room for a sentence.

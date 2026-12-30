@@ -21,7 +21,7 @@ related_targets: ["design/reader.html", "design/index.html"]
 - **Missing chapters** are listed with their title, say "Not on this phone", and import when touched.
 - **Import.** "Import" in the top bar, a missing chapter and, with an empty Library, the button in the dock open the system's file picker.
 - **While importing** a panel on the dock names the file and shows the share done, with "Cancel". The Library can be used meanwhile; a second import cannot be started. The Book appears only when it is all in.
-- **Done:** the panel says which Book and how many chapters, with "Open" and "Close".
+- **Done:** the panel says which Book and how many chapters, with "Open" and "Close". For a Book already there it says how many chapters were added and replaced, and that the reading position is kept.
 - **Refused or failed:** the panel says why, and that the Library has not changed. A damaged file or one that is not a Book Package offers another file; a newer format asks to update awen; with no space it says how much is needed and how much is free, and offers to try again.
 - **Back** closes the panel of a finished or refused import, then goes from a Book to the list. An import goes on when the screen is left.
 - **Look.** The Library wears `ruled` and `oxblood`, whatever the last Book wears. The theme follows the reader's setting.
@@ -29,11 +29,11 @@ related_targets: ["design/reader.html", "design/index.html"]
 
 ## States and ranges
 
-Some Books, none, importing, imported, damaged file, newer format, no space. A Book not started, one with chapters missing, one without a cover, one with a very long title. Phone font scale up to 200%, phones from 360dp wide and on their side, light and dark.
+Some Books, none, importing, imported, chapters added to a Book, damaged file, newer format, no space. A Book not started, one with chapters missing, one without a cover, one with a very long title. Phone font scale up to 200%, phones from 360dp wide and on their side, light and dark.
 
 ## In the prototype
 
-`library.html`, with `?book=willows`, `candle`, `gulliver` or `glass`, `?last=` for the Book read last, and `?state=empty`, `importing`, `imported`, `damaged`, `newer` or `nospace`. `theme`, `scale`, `bars`, `binding` and `palette` work as in the reading screen. There is no file picker: "Import" plays an import. Covers, durations and progress are made up, and only two chapters have text.
+`library.html`, with `?book=willows`, `candle`, `gulliver` or `glass`, `?last=` for the Book read last, and `?state=empty`, `importing`, `imported`, `added`, `damaged`, `newer` or `nospace`. `theme`, `scale`, `bars`, `binding` and `palette` work as in the reading screen. There is no file picker: "Import" plays an import. Covers, durations and progress are made up, and only two chapters have text. Opening another page ends the import that is playing, and a Binding or Palette chosen in the address is not kept per Book.
 
 ## Open decisions
 

@@ -40,7 +40,7 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.65); }
 .about-book { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 20px 16px; border-bottom: 1px solid var(--rule); }
 .about-book .cover { width: 96px; }
 .about-book .cover.plain { font-size: 40px; }
-.about-book h1 { font-size: min(1.375rem, 40px); line-height: 1.25; font-weight: 600; hyphens: auto; text-wrap: balance; }
+.about-book h1 { font-size: min(1.375rem, 44px); line-height: 1.25; font-weight: 600; hyphens: auto; text-wrap: balance; }
 .about-book p { margin-top: 6px; }
 /* With large text the title takes the whole width, under its cover. */
 @container (max-width: 20rem) { .about-book { grid-template-columns: minmax(0, 1fr); } }
@@ -58,7 +58,7 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.65); }
 .current > * { position: relative; z-index: 1; }
 
 .empty { padding: 48px 32px; }
-.empty h2 { font-size: min(1.375rem, 40px); }
+.empty h2 { font-size: min(1.375rem, 44px); }
 .empty p { margin-top: 12px; font-size: min(1rem, 32px); line-height: 1.5; }
 
 /* The last Book read, under the right thumb. The whole of it continues. */

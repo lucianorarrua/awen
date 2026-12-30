@@ -1,7 +1,7 @@
 // The Library and the chapters of a Book. Nothing is imported: the address chooses what is shown.
 // library.html                the Library, ?last=candle names the Book read last
 // library.html?book=willows   the chapters of a Book
-// library.html?state=…        empty, importing, imported, damaged, newer, nospace
+// library.html?state=…        empty, importing, imported, added, damaged, newer, nospace
 (() => {
   const query = new URLSearchParams(location.search);
   const root = document.documentElement;
@@ -20,7 +20,7 @@
     },
     gulliver: {
       title: "Travels into Several Remote Nations of the World. In Four Parts. By Lemuel Gulliver, First a Surgeon, and Then a Captain of Several Ships",
-      author: "Jonathan Swift", done: 3, at: 0, left: 21, cover: ["#2b3a55", "#c4c7b0"], short: "Gulliver’s Travels",
+      author: "Jonathan Swift", done: 3, at: 0, left: 21, cover: ["#2b3a55", "#c4c7b0"], printed: "Gulliver’s Travels",
       chapters: [["A Voyage to Lilliput", 38], ["A Voyage to Brobdingnag", 41], ["A Voyage to Laputa, Balnibarbi, Luggnagg, Glubbdubdrib, and Japan"], ["A Voyage to the Country of the Houyhnhnms"]],
     },
     // It has no cover.
@@ -35,7 +35,7 @@
   const BACK = '<svg class="icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>';
 
   // What the address says about the phone goes along to every other page.
-  const phone = [...query].filter(([name]) => ["theme", "scale", "bars", "binding", "palette", "last"].includes(name));
+  const phone = [...query].filter(([name]) => ["theme", "scale", "read", "bars", "binding", "palette", "last"].includes(name));
   const url = (page, more) => `${page}?${new URLSearchParams([...phone.filter(([name]) => !(name in more) && (page !== "reader.html" || !["binding", "palette", "last"].includes(name))), ...Object.entries(more)])}`;
 
   const here = (book) => book.chapters.filter(([, minutes]) => minutes).length;
@@ -47,7 +47,7 @@
   function cover(book) {
     if (!book.cover) return `<span class="cover plain" aria-hidden="true">${book.title[0]}</span>`;
     const [cloth, ink] = book.cover;
-    const lines = (book.short ?? book.title).split(" ").reduce((all, word) => {
+    const lines = (book.printed ?? book.title).split(" ").reduce((all, word) => {
       const last = all.at(-1);
       if (last !== undefined && `${last} ${word}`.length <= 11) all[all.length - 1] = `${last} ${word}`;
       else all.push(word);
@@ -70,9 +70,10 @@
     const started = book.at !== null;
     const chapter = book.chapters[book.at ?? 0][0];
     const verb = started ? "Continue" : "Start";
-    const where = started ? `${chapter} · ${book.left} min left` : chapter;
+    // The minutes go first, so that a long chapter title never cuts them off.
+    const where = started ? `${book.left} min left · ${chapter}` : chapter;
     // In the list of a Book's chapters, its title is already on the page.
-    const [over, main, under] = id ? [verb, chapter, started ? `${book.left} min left` : ""] : [verb, book.short ?? book.title, where];
+    const [over, main, under] = id ? [verb, chapter, started ? `${book.left} min left` : ""] : [verb, book.title, where];
     const link = READABLE.includes(key) ? `href="${url("reader.html", { book: key })}"` : 'href="#" data-untold';
     $(".foot").innerHTML = `<a ${link}><div><span>${over}</span><b>${main}</b><span>${under}</span></div><div class="play">${PLAY}</div></a>`;
   }
@@ -114,6 +115,7 @@
     damaged: { title: `${FILE} could not be imported`, text: "It is damaged, or it is not a Book Package. Your Library has not changed.", keys: ["Close", "Choose another file"] },
     newer: { title: `${FILE} needs a newer awen`, text: "Update awen, then import it again. Your Library has not changed.", keys: ["Close"] },
     nospace: { title: "Not enough space on this phone", text: "This package needs 640 MB and 210 MB are free. Your Library has not changed.", keys: ["Close", "Try again"] },
+    added: { title: "The Wind in the Willows has new chapters", text: "2 added and 1 replaced. You are still at your place.", keys: ["Close", "Open"] },
     untold: { title: "Not in this prototype", text: "It has the text of one chapter of The Wind in the Willows and one of The Chemical History of a Candle.", keys: ["Close"] },
   };
   let timer = 0;
@@ -155,6 +157,12 @@
     if (!touched) return;
     event.preventDefault();
     show(touched.hasAttribute("data-import") ? "importing" : "untold");
+  });
+  // Escape does what Back does on the phone: it closes the panel, then goes from a Book to the list.
+  addEventListener("keydown", ({ key }) => {
+    if (key !== "Escape") return;
+    if (!$(".panel").hidden && !$(".panel progress")) show(null);
+    else if (id) location.href = url("library.html", {});
   });
   new ResizeObserver(() => root.style.setProperty("--dock-height", `${$(".dock").offsetHeight}px`)).observe($(".dock"));
   if (PANELS[state]) show(state);
