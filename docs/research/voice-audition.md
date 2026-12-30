@@ -49,7 +49,7 @@ RTF is generation time divided by audio duration. "13 h book" multiplies it out 
 ## Settings that failed
 
 - **Stacking controls.** Anger with added loudness and excitement came out as an unnatural shout.
-- **Bending one voice into several characters**, with pitch, age and sex controls on top of an emotion, made the model add and drop words: 4% and 14% of the text differed. The other four ZONOS3-Mini versions of that scene had 0%.
+- **Bending one voice into several characters**, with pitch, age and sex controls on top of an emotion, made the model add and drop words: 4% and 14% of the text differed. The other five ZONOS3-Mini versions of that scene had 0%.
 - **The whisper control in reference mode** barely does anything, as the next table shows.
 
 ## Whispering
