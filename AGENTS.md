@@ -34,7 +34,7 @@ The main checkout (`/home/larrua/Projects/awen`) stays on `main`, clean and fast
 
 **Every implementation gets its own worktree**: anything that will end in a commit (an issue, a fix, a refactor, a docs change). Reading, answering questions and planning need none.
 
-1. **Sweep** (below), then create the worktree from a fresh `origin/main`: `git worktree add .claude/worktrees/<name> -b <branch> origin/main`. The branch is `<type>/<issue>-<slug>` (`feat/12-word-lookup`); `feat`, `fix` and `perf` branches always carry their issue, and only the other types may use `<type>/<slug>`. `<name>` is the branch with `/` replaced by `-`. Worktrees live under `.claude/worktrees/` (git-ignored), never in a sibling directory.
+1. **Sweep** (below), then create the worktree from a fresh `origin/main`: `git worktree add .claude/worktrees/<name> -b <branch> origin/main`. The branch is `<type>/<issue>-<slug>` (`feat/12-word-lookup`); `feat`, `fix` and `perf` branches always carry their issue, and only the other types may use `<type>/<slug>`. `<name>` is the branch with `/` replaced by `-`. Worktrees live under `.claude/worktrees/` (git-ignored), never in a sibling directory. A ticket that `/implement-stack` stacks on another starts from that ticket's branch instead of `origin/main`.
 2. **Wire up.** Symlink the main checkout's `.env` and `.env.local`, whichever exist, into the worktree. Never link `.env.prod` or any other production secret. Install the dependencies from the lockfile, once the repo has one. PR review worktrees skip this step and follow `/review-pr-flow` instead.
 3. **Hand off.** `WORKTREE_SESSION_LAUNCHER`, when set, names a per-developer executable that starts a fresh agent session inside a worktree: `"$WORKTREE_SESSION_LAUNCHER" <worktree-abs-path> <title> <prompt>` (exit 0 = launched). If `git rev-parse --show-toplevel` is already the worktree, work there. Otherwise call the launcher with a self-contained prompt that restarts the same task (the same slash command and arguments, or the request restated in full); on exit 0, report the worktree path and title and stop, since the new session owns the work. On a non-zero exit, report the exit code and output and stop: the launcher can fail after the session already started, so it runs once. With the variable unset, continue in the current session, run every command inside the worktree, and say so in one line.
 4. **Finish in the worktree.** The implementation, its commits, `/pr`, and any code review the user asks for all run from that worktree. The work is done when the PR is open and its checks are green: merging is the user's step, and `/land-pr` runs only when they type it. Evidence is the exception: screenshots, logs and recordings always go to the main checkout's `.ignore/evidence/<branch-or-pr>/` (`/home/larrua/Projects/awen/.ignore/evidence/`), because removing a worktree deletes its ignored files without a warning.
@@ -55,9 +55,9 @@ The PR title becomes the squash subject on `main`, so check it before `/pr` and 
 
 ## Agent skills
 
-Skills live once in `.agents/skills/<skill>/`; the `.claude/skills/<skill>` entries are symlinks to them. The skills listed in `skills-lock.json` are upstream copies: never edit them, since an update overwrites the change. Adapt them through `docs/agents/` instead. `land-pr`, `explore-pr`, `review-batch` and the commands in `.claude/commands/` are this repo's own.
+Skills live once in `.agents/skills/<skill>/`; the `.claude/skills/<skill>` entries are symlinks to them. The skills listed in `skills-lock.json` are upstream copies: never edit them, since an update overwrites the change. Adapt them through `docs/agents/` instead. `implement-stack`, `land-pr`, `explore-pr`, `review-batch` and the commands in `.claude/commands/` are this repo's own.
 
-A PR is reviewed with `/review-pr-flow` (`/review-pr-flow-light` for a small one, `/review-batch` for several) and merged with `/land-pr`.
+Several issues are built at once with `/implement-stack`. A PR is reviewed with `/review-pr-flow` (`/review-pr-flow-light` for a small one, `/review-batch` for several) and merged with `/land-pr`.
 
 ### Issue tracker
 
