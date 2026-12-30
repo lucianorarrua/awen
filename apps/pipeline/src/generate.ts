@@ -6,8 +6,7 @@ import { savedAnswer } from "./choice.ts";
 import { CANCELLED, choose, type Terminal } from "./choose.ts";
 import { languageTag } from "./language.ts";
 import { heading, printable, rowsOf } from "./listing.ts";
-import type { Encode } from "./opus.ts";
-import { Refusal, type BookReader, type Narration, type Progress } from "./ports.ts";
+import { Refusal, type BookReader, type Encode, type Narration, type Progress } from "./ports.ts";
 
 /** Chapters are counted from 1, among those that are narrated. Both ends are included. */
 export type ChapterRange = { first: number; last: number };
@@ -40,7 +39,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
       stdout.write(`${rows.join("\n")}\n\nSay which chapters to generate, such as --chapters 1 or --chapters 1,3-5.\n`);
       return 0;
     }
-    const answer = await choose(rows.map((row) => ({ row, chosen: false, disabled: false })), { question: "Which chapters should be generated?", enter: "generate" }, terminal);
+    const answer = await choose(rows.map((row) => ({ row, chosen: false, disabled: false })), { question: "Which chapters should be generated?", enter: "generate", one: "chapter" }, terminal);
     if (!answer) {
       stdout.write("Nothing was generated.\n");
       return CANCELLED;
@@ -73,8 +72,11 @@ async function chosenBefore({ fingerprint, sections }: Book, progress: Progress,
   const chapters = sections.filter((_, i) => answers[i]);
   if (choice && chapters.length && !answers.includes(undefined)) return chapters;
   const reason = choice ? "This copy of the book is divided differently than when you chose what to narrate. Check it" : "Choose what to narrate";
-  throw new Refusal(`${reason} first, in a terminal, with: awen inspect ${path}`);
+  throw new Refusal(`${reason} first, in a terminal, with: awen inspect ${quoted(path)}`);
 }
+
+/** A path as it can be pasted in a shell. */
+const quoted = (path: string): string => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
 
 /** Reads a list such as `1,3-5`. */
 export function parseChapters(text: string): ChapterRange[] {

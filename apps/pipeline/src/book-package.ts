@@ -1,11 +1,10 @@
 import { rmSync } from "node:fs";
-import { open, rename, type FileHandle } from "node:fs/promises";
+import { open, rename, stat, type FileHandle } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { ZipFile } from "yazl";
 import { wordsIn, type Book, type Section } from "./book.ts";
 import { cleaningUp } from "./cleanup.ts";
-import type { Encode } from "./opus.ts";
-import type { Image, Narration, Range } from "./ports.ts";
+import { Refusal, type Encode, type Image, type Narration, type Range } from "./ports.ts";
 
 /** Goes up only when a reader made for the one before would get something wrong. See `docs/spec/book-package.md`. */
 const FORMAT_VERSION = 1;
@@ -32,6 +31,9 @@ type Job = {
 
 /** Narrates chapters and writes them as a Book Package. The file only appears, or is replaced, once it is complete. */
 export async function writePackage(path: string, job: Job): Promise<void> {
+  // Only the last step would fail, once everything is done.
+  const existing = await stat(path).catch(() => undefined);
+  if (existing?.isDirectory()) throw new Refusal(`${path} is a folder, so the package cannot be written there.`);
   const draft = `${path}.${process.pid}.tmp`;
   // Opened first: a place that cannot be written is found out before doing the work, and leaves nothing to clean up.
   const file = await open(draft, "w");
@@ -48,8 +50,9 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
   const file = handle.createWriteStream({ flush: true });
   const zip = new ZipFile();
   const written = pipeline(zip.outputStream, file);
-  // Awaited at the end. A disk that fills up earlier must not end the program before that.
-  written.catch(() => {});
+  // Awaited at the end. A disk that fills up earlier is noticed before the next chapter.
+  let failure: { error: unknown } | undefined;
+  written.catch((error: unknown) => (failure = { error }));
   try {
     const { language, translationLanguage, cover, binding } = details;
     const coverPath = cover && `cover.${cover.type}`;
@@ -57,6 +60,7 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
 
     const packed = new Map<Section, { text: string; audio: string; durationMs: number }>();
     for (const chapter of chapters) {
+      if (failure) throw failure.error;
       const { text, audio, durationMs } = await narrateChapter(chapter, narration, encode);
       const paths = { text: `chapters/${chapter.start}.json`, audio: `chapters/${chapter.start}.opus` };
       zip.addBuffer(json(text), paths.text);

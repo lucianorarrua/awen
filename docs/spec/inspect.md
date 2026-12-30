@@ -78,6 +78,7 @@ A file made to exhaust the computer counts as damaged. The limits are far above 
 - 50 MB for all of them together
 - 1,000 elements inside each other
 - 5 million elements, pieces of text and comments in all
+- no author (`creator`) or role (`meta` with `property="role"`) inside another author or role, in the file that describes the book
 
 A MB is a million bytes, uncompressed. Images, fonts and sound are not read, so they do not count.
 

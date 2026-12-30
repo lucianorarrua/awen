@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, readdir, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { writePackage } from "../src/book-package.ts";
+import { toBook } from "../src/book.ts";
+import type { Encode, Narration } from "../src/ports.ts";
 import { listen, openPackage, wordsOf } from "./packages.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
 import { run, save, tempFolder, type Options, type Result } from "./run.ts";
@@ -83,6 +86,33 @@ test("words are counted in characters, not in what they take in memory", async (
   assert.equal(sentence.words[0]!.from, 2);
 });
 
+test("keeps the silence before the first word, and leaves out the times that are not known", async () => {
+  const unread = { footnotes: 0, images: 0, tables: 0, formulas: 0 };
+  const book = toBook({ title: "Alice", authors: [], language: "en", sections: [{ title: "One", narrate: true, blocks: [[{ text: "Alice sat down. She slept.", silent: false }]], unread }], cover: async () => undefined });
+  // A thousand samples a second, so that samples and milliseconds are the same.
+  const passage = { samples: new Int16Array(1000), spoken: { from: 200, to: 900 } };
+  const narration: Narration = {
+    sampleRate: 1000,
+    async *narrate() {
+      yield { ...passage, words: [undefined, { from: 400, to: 600 }, undefined] };
+      yield { ...passage, words: [undefined, undefined] };
+    },
+  };
+  const encode: Encode = async (samples) => {
+    for await (const _ of samples);
+    return Buffer.from("sound");
+  };
+  const path = join(await tempFolder(), "out.awen");
+  const details = { language: "en", translationLanguage: "es", cover: undefined, binding: undefined };
+  await writePackage(path, { book, allChapters: book.sections, chapters: book.sections, details, narration, encode, onChapter() {} });
+  const { index, chapters } = await openPackage(path);
+  assert.equal(index.contents[0]!.chapter!.durationMs, 2000);
+  assert.deepEqual(chapters[0]!.blocks[0]!.sentences, [
+    { at: 0, text: "Alice sat down.", startMs: 200, endMs: 900, words: [{ from: 0, to: 5 }, { from: 6, to: 9, startMs: 400, endMs: 600 }, { from: 10, to: 14 }] },
+    { at: 13, text: "She slept.", startMs: 1200, endMs: 1900, words: [{ from: 0, to: 3 }, { from: 4, to: 9 }] },
+  ]);
+});
+
 test("carries the cover, however the book names it", async () => {
   const image = '<item id="c" href="art/c.png" media-type="image/png"';
   const files = { "OEBPS/art/c.png": PNG };
@@ -154,6 +184,9 @@ test("in a terminal, lets the person mark the chapters", async () => {
   assert.match(result.out, /Which chapters should be generated\?/);
   assert.deepEqual((await openPackage(result.path)).index.contents.map(({ chapter }) => chapter !== undefined), [false, false, true, false]);
 
+  const none = await generate(alice, [], { keys: [ENTER, ESCAPE] });
+  assert.match(none.out, /Choose at least one chapter/);
+
   const cancelled = await generate(alice, [], { keys: [SPACE, ESCAPE] });
   assert.equal(cancelled.code, 130);
   assert.match(cancelled.out, /Nothing was generated\./);
@@ -165,6 +198,13 @@ test("needs the person to have chosen what to narrate", async () => {
   const result = await run(["generate", file, "--translate-to", "es", "--chapters", "1"]);
   assert.equal(result.code, 1);
   assert.equal(result.err, `Choose what to narrate first, in a terminal, with: awen inspect ${file}\n`);
+
+  // The command can be pasted, whatever the name.
+  const odd = join(await tempFolder(), "Alice's $(book) 1.epub");
+  await writeFile(odd, epub(alice));
+  const { err } = await run(["generate", odd, "--translate-to", "es", "--chapters", "1"]);
+  const [, pasted] = /with: awen inspect (.*)\n$/.exec(err)!;
+  assert.equal(spawnSync("sh", ["-c", `printf %s ${pasted}`], { encoding: "utf8" }).stdout, odd);
 
   // One section that covers both a chapter that is narrated and one that is not.
   const { data } = await run(["inspect", file], { keys: [ENTER] });
@@ -253,6 +293,45 @@ test("says when the output has a name that cannot be written", async () => {
   const result = await generate(alice, ["--chapters", "1", "--output", join(await tempFolder(), `${"a".repeat(250)}.awen`)]);
   assert.equal(result.code, 1);
   assert.match(result.err, /^awen could not finish: ENAMETOOLONG/);
+});
+
+test("says at once when the output is a folder", async () => {
+  const path = join(await tempFolder(), "folder.awen");
+  await mkdir(path);
+  const result = await generate(alice, ["--chapters", "1", "--output", path]);
+  assert.equal(result.code, 1);
+  assert.equal(result.err, `${path} is a folder, so the package cannot be written there.\n`);
+  assert.doesNotMatch(result.out, /One/);
+  assert.deepEqual(await readdir(dirname(path)), ["folder.awen"]);
+});
+
+const FULL_DISK = "/dev/full";
+const hasFullDisk = await access(FULL_DISK).then(() => true, () => false);
+
+test("stops at the next chapter when the disk is full, and keeps the package that was there", { skip: !hasFullDisk && `needs ${FULL_DISK}` }, async () => {
+  const pages = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`${i}.xhtml`, `<h1>Chapter ${i + 1}</h1><p>Alice sat.</p>`]));
+  const first = await generate({ pages }, ["--chapters", "1"]);
+  const before = await readFile(first.path);
+  // What is written to the draft goes to a device that is always full.
+  await symlink(FULL_DISK, `${first.path}.${process.pid}.tmp`);
+  const result = await run(["generate", await save(epub({ pages })), "--translate-to", "es", "--chapters", "1-8", "--output", first.path], { data: first.data });
+  assert.equal(result.code, 1);
+  assert.match(result.err, /^awen could not finish: ENOSPC/);
+  assert.doesNotMatch(result.out, /Chapter 8/);
+  assert.deepEqual(await readFile(first.path), before);
+  assert.deepEqual(await readdir(dirname(first.path)), [basename(first.path)]);
+});
+
+test("goes on when nobody reads what it says any more", async () => {
+  const { data } = await generate(alice, []);
+  const folder = await tempFolder();
+  const child = spawn(process.execPath, [CLI, "generate", await save(epub(alice)), "--translate-to", "es", "--chapters", "1-3"], { cwd: folder, env: { PATH: process.env.PATH, AWEN_DATA_DIR: data } });
+  let err = "";
+  child.stderr.on("data", (chunk) => (err += chunk));
+  child.stdout.destroy();
+  assert.deepEqual(await once(child, "close"), [0, null]);
+  assert.equal(err, "");
+  assert.equal((await openPackage(join(folder, "book.awen"))).chapters.length, 3);
 });
 
 test("leaves nothing behind when it is stopped", async () => {

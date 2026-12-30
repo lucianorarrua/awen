@@ -37,6 +37,7 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | This copy is divided differently than when it was chosen, and the choice does not settle every section | that, and to check the choice |
 | The language of the Book is not known | to say it with `--language` |
 | There is no chapter with that number | how many there are |
+| The output is a folder | that, and its full path |
 | `ffmpeg`, which writes the audio, is missing or fails | that, and what it complained about |
 
 It exits with the same codes as inspecting.

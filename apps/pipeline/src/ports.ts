@@ -67,6 +67,9 @@ export type Passage = {
   words: (Range | undefined)[];
 };
 
+/** Turns one channel of samples into a file. */
+export type Encode = (samples: AsyncIterable<Int16Array>, sampleRate: number) => Promise<Buffer>;
+
 /** Something that a person can solve. The message tells them how. */
 export class Refusal extends Error {}
 

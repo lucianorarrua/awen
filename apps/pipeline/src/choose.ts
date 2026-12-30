@@ -15,7 +15,7 @@ export const CANCELLED = 130;
 export type Option = { row: string; chosen: boolean; disabled: boolean };
 
 /** Lets a person mark options in the terminal. Undefined when they cancel. */
-export async function choose(options: Option[], { question, enter }: { question: string; enter: string }, { stdin, stdout }: Terminal): Promise<boolean[] | undefined> {
+export async function choose(options: Option[], { question, enter, one }: { question: string; enter: string; one: string }, { stdin, stdout }: Terminal): Promise<boolean[] | undefined> {
   const choices = options.map(({ row, disabled }, value) => ({ row, disabled, value }));
   const cancel = new AbortController();
   const prompt = new MultiSelectPrompt({
@@ -24,7 +24,7 @@ export async function choose(options: Option[], { question, enter }: { question:
     input: stdin,
     output: stdout,
     signal: cancel.signal,
-    validate: (value) => (value?.length ? undefined : "Choose at least one section, or press Escape to leave."),
+    validate: (value) => (value?.length ? undefined : `Choose at least one ${one}, or press Escape to leave.`),
     render() {
       // Nothing stays on screen afterwards: repeating every chosen section would push the result out of view.
       if (this.state === "submit" || this.state === "cancel") return "";

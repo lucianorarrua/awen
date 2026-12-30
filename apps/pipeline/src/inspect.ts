@@ -33,7 +33,7 @@ export async function inspect(path: string, { reader, progress }: { reader: Book
   }
 
   stdout.write(`${warnings(sections)}${changed}\n`);
-  const answer = await choose(rows.map((row, i) => ({ row, chosen: narrated[i]!, disabled: !sections[i]!.words })), { question: "Which sections should be narrated?", enter: "save" }, terminal);
+  const answer = await choose(rows.map((row, i) => ({ row, chosen: narrated[i]!, disabled: !sections[i]!.words })), { question: "Which sections should be narrated?", enter: "save", one: "section" }, terminal);
   if (!answer) {
     stdout.write("Nothing changed.\n");
     return CANCELLED;

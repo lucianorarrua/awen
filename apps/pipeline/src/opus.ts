@@ -3,12 +3,9 @@ import { once } from "node:events";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { buffer, text } from "node:stream/consumers";
-import { Refusal } from "./ports.ts";
+import { Refusal, type Encode } from "./ports.ts";
 
 export type Environment = Record<string, string | undefined>;
-
-/** Turns one channel of samples into a file. */
-export type Encode = (samples: AsyncIterable<Int16Array>, sampleRate: number) => Promise<Buffer>;
 
 /** Writes Opus in an Ogg container, with the ffmpeg that the environment has. */
 export const opusEncoder = (env: Environment): Encode => async (samples, sampleRate) => {
