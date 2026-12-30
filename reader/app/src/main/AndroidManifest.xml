@@ -23,7 +23,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Exported so that Android can show and use its controls. Other apps can only read its state. -->
+        <!-- Exported so that Android can show and use its controls. Untrusted apps can only read its state. -->
         <service
             android:name=".PlaybackService"
             android:exported="true"

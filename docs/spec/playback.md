@@ -12,7 +12,7 @@ The reader plays one audio file chosen from the phone's storage. There is no Lib
 ## Away from the screen
 
 - Audio keeps playing with the phone locked, with another app open, and after the app is closed while it plays.
-- The lock screen has play, pause, back 10 seconds and forward 10 seconds.
+- The lock screen has play, pause, back 10 seconds and forward 10 seconds. Once the system has stopped the app, play is in the system's media controls panel instead, and works without unlocking the phone.
 - A headset or car button for the previous track goes back 10 seconds. It never restarts the audio.
 - Unplugging the headphones pauses the audio. It stays paused.
 - An incoming call pauses the audio, which continues when the call ends. Another app that needs the sound for a moment has the same effect.

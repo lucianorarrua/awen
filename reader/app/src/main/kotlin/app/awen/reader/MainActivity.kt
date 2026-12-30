@@ -58,7 +58,8 @@ class MainActivity : ComponentActivity() {
         connection = MediaController.Builder(this, token).buildAsync()
         whenConnected {
             // A restored audio is not open yet, and cannot be skipped until it is.
-            if (it.playbackState == Player.STATE_IDLE) it.prepare()
+            // After an error, preparing could start the audio without anyone pressing play.
+            if (it.playbackState == Player.STATE_IDLE && it.playerError == null) it.prepare()
             controller = it
         }
     }

@@ -61,6 +61,9 @@ class PlaybackService : MediaLibraryService() {
                 ),
             )
             .build()
+        // When Android restarts a killed service, Media3 does not register the session itself, and
+        // audio would play with no notification: https://github.com/androidx/media/issues/3490
+        addSession(session)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
@@ -98,10 +101,13 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Skips back when a headset or a car asks for the previous track. With one audio there is no
-     * previous track, and Media3 would jump to the beginning and lose the listener's place.
+     * previous track, and Media3 would jump to the beginning and lose the listener's place. A file
+     * that does not allow jumping would also restart, so there the button does nothing.
      */
     private class SkippingPlayer(player: Player) : ForwardingPlayer(player) {
-        override fun seekToPrevious() = seekBack()
+        override fun seekToPrevious() {
+            if (isCommandAvailable(Player.COMMAND_SEEK_BACK)) seekBack()
+        }
     }
 
     /** Saves at every pause and jump, and regularly in between in case the process is killed. */
