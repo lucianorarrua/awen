@@ -1,9 +1,9 @@
 /* A palette is a complete list of color roles, each with its light and its dark value: light-dark(light, dark).
    It knows nothing about bindings, and any palette works with any binding.
-   To add one, copy a block, give every role a value and add its name to index.html; checks/contrast.mjs must pass. */
+   To add one, copy a block, give every role a value and add its name to PALETTES in js/reader.js and to index.html; checks/contrast.mjs must pass. */
 
 /* Bottle green and plum by night, heather and green by day. */
-html[data-palette="heather"] {
+[data-palette="heather"] {
   --ground: light-dark(#e6c6d2, #0e2a2b);
   --ink: light-dark(#43163a, #b4cbbd);
   --quiet: light-dark(#8a5377, #5f8583);
@@ -23,7 +23,7 @@ html[data-palette="heather"] {
 }
 
 /* Oxblood and duck-egg green by night, the other way round by day, with salmon for the voice. */
-html[data-palette="oxblood"] {
+[data-palette="oxblood"] {
   --ground: light-dark(#c8ddd7, #27131a);
   --ink: light-dark(#431a22, #d3b7b0);
   --quiet: light-dark(#80535a, #92706f);

@@ -7,7 +7,7 @@ related_targets: ["design/index.html"]
 
 # Reading screen
 
-- **Scope:** one Book chapter being read and heard, on a phone. It includes the card of a word. The Library is in `design-library-html.md`; the settings come later, on the same DESIGN.md.
+- **Scope:** one Book chapter being read and heard, on a phone. It includes the card of a word and the settings. The Library is in `design-library-html.md`.
 - **Mode:** Read. The text leads; the playback controls follow Operate rules.
 - **Audience and job:** someone in bed, in the dark, with the phone in the right hand, following the text with their eyes while it is spoken. They pause little, and looking something up is a short interruption.
 - **Success:** a whole chapter without losing the line, and pausing or repeating without looking for a control.
@@ -27,20 +27,26 @@ related_targets: ["design/index.html"]
 - **Words.** Touching a word pauses and opens its card on top of the dock: the word, or the whole expression it belongs to, its pronunciation, its meaning in that sentence, and controls to hear it and to save it. The word is marked in the text and the card never covers it. A touch up to 20dp beside a word counts for it. Touching another word changes the card; touching the same word, anywhere else in the text, or Back closes it, and the voice goes on only if it was speaking. So does a margin whose icon is out of sight, without jumping or translating. Play closes it and speaks. The card stays while the page is scrolled.
 - **Words with less to say.** One with no meaning of its own, such as an article, says so and offers to translate the sentence instead of saving. Without the times of its words there is no control to hear. A word with nothing to offer does not respond.
 - **Saving** keeps the word with its sentence for later practice; a second tap takes it back. Saved words are not marked in the text.
+- **Settings.** The control on the right of the top bar raises a panel over the page. The page above it is the one being read, and every choice changes it at once, with the first sentence in sight kept where it is. If the panel would cover the spoken sentence that was in view, the page first moves it up. Scrolling the page above keeps the panel open.
+- **What the settings hold.** For all Books: the text size, 18 to 36, and the theme, the phone's, light or dark. For this Book only: the Binding and the Palette. Speed and Sleep stay in the dock.
+- **The Book's look.** A Binding brings its own Palette until the reader chooses another one. Choosing what the Book would have anyway stores no choice, so a later suggestion can still arrive. "Book's own look" drops both choices; it is there only while the look differs.
+- **The voice and the settings.** The voice pauses while the panel is open, which covers its controls, and goes on when the panel closes only if it was speaking.
+- **Closing the settings:** "Done", a touch on the page above (which does nothing else), or Back.
+- **Small and large.** The panel's type stops growing where the dock's does, and it never takes more than 62% of the height, so the page stays in sight at any font scale; what does not fit scrolls inside. On its side the panel stands on the right and the page reflows into the width left.
 - **Library and back.** The control on the left of the top bar and Back lead to the Library, which then offers to continue this Book. At a missing chapter, the link leads to the Book's chapters, where it can be imported.
 - **Top bar.** The way to the Library, the title, the share heard, the minutes left and the settings appear only while the voice is not leading: paused, or scrolled away. Looking something up while the voice leads does not bring it, because it could fall on what was touched.
 - **System bars.** The status bar hides while the voice leads and comes back with the top bar, so no clock sits over the moving text. The page, the top bar and the dock keep clear of the camera and the navigation bar. `?bars` draws them.
-- **Back** closes the choices, then the card of a word, then an open translation, and only then leaves the Book.
+- **Back** closes the settings, then the choices, then the card of a word, then an open translation, and only then leaves the Book.
 - **Chapters** follow one another, and a new one comes in with its title. At a missing one the voice stops and the page says which it is.
 - One notice at a time, on top of the dock, never over the text's controls.
 
 ## States and ranges
 
-Playing, paused, scrolled away, after a jump, translation open, card of a word, of an expression and of a word with no meaning, word saved, no word times, speed and sleep choices open, timer on and ended, another speed, next chapter, missing chapter. Sentences from one word to longer than the screen, chapters up to 500 sentences, text from 18sp to 36sp and the phone's font scale up to 200%, from 26dp of text up the controls go under their sentence, phones from 360dp wide and on their side, light and dark, both Bindings with either Palette.
+Playing, paused, scrolled away, after a jump, translation open, card of a word, of an expression and of a word with no meaning, word saved, no word times, speed and sleep choices open, settings open with the Book's look and with another, the text already as large as it gets, timer on and ended, another speed, next chapter, missing chapter. Sentences from one word to longer than the screen, chapters up to 500 sentences, text from 18sp to 36sp and the phone's font scale up to 200%, from 26dp of text up the controls go under their sentence, phones from 360dp wide and on their side, light and dark, both Bindings with either Palette.
 
-## Open decisions
+## In the prototype
 
-- How the settings open.
+`reader.html?state=settings` opens the settings, with `book`, `at`, `theme`, `read`, `binding`, `palette`, `scale` and `bars` as elsewhere. A choice is written into the address and nowhere else: a Binding or Palette is not kept per Book once the page is left.
 
 ## Direction contract
 

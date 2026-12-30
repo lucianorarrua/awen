@@ -23,6 +23,9 @@
   const library = (more) => `library.html?${new URLSearchParams([...[...query].filter(([name]) => ["theme", "scale", "read", "bars", "new", "gone"].includes(name)), ["last", id], ["palette", root.dataset.palette], ...Object.entries(more)])}`;
 
   const NORMAL = 1, SPEEDS = [0.5, 0.75, 1, 1.25, 1.5], TIMERS = [10, 20, 30, 45], CHAPTER = "chapter", LARGE = 26, NEAR = 20;
+  // The looks the reader can choose among. A Binding starts with its own Palette.
+  const BINDINGS = ["woven", "ruled"], PALETTES = ["heather", "oxblood"], OWN_PALETTE = { woven: "heather", ruled: "oxblood" };
+  const SIZE = { least: 18, most: 36, step: 2 };
   const AGAIN_MS = 2000, OFFER_MS = 10000, FOLLOW_MS = 700, TURN_MS = 600, FOLD_MS = 250;
   const EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
   // The page starts to move this long before the next sentence, in the silence between the two.
@@ -40,11 +43,12 @@
     sleep: null, // what stops the voice: null, a number of minutes or CHAPTER
     timer: null, set: null, // seconds left, and the sentence where it was set
     choosing: null, // the control whose choices are open: "speed" or "sleep"
+    tuning: false, // the settings are open
     stopped: false, // the timer ended and nothing was played since
     offer: null, // the place before a jump, for ten seconds: { at, until }
     tapped: null, // the last Repeat: { at, until }
   };
-  const page = $(".page"), dock = $(".dock"), line = $(".line"), bar = $(".bar"), notice = $(".notice"), choices = $(".choices"), card = $(".card"), status = $(".announce");
+  const page = $(".page"), dock = $(".dock"), line = $(".line"), bar = $(".bar"), notice = $(".notice"), choices = $(".choices"), card = $(".card"), status = $(".announce"), panel = $(".settings-panel");
   let turned = null, folding = 0, gliding = 0, landing = 0, byHand = false, ahead = false, marked = null, noticed = "";
 
   const plain = (text) => text.replace(/_/g, "");
@@ -542,7 +546,8 @@
     // Looking something up brings neither the bar, which could fall on what was touched, nor the controls of the sentences.
     const looking = state.resume && (state.card !== null || state.open !== null);
     const leading = state.follow && (state.playing || looking);
-    bar.classList.toggle("shown", !leading);
+    // The settings take the bar away, to leave more of the page in sight.
+    bar.classList.toggle("shown", !leading && !state.tuning);
     page.classList.toggle("leading", leading);
     advise();
   }
@@ -573,13 +578,142 @@
   function announce(text) { status.textContent = text; }
 
   function expire(now, passed) {
-    // The choices and the card cover the way back, so its time does not run meanwhile.
-    if (state.offer && (state.choosing || state.card)) state.offer.until += passed;
+    // The choices, the card and the settings cover the way back, so its time does not run meanwhile.
+    if (state.offer && (state.choosing || state.card || state.tuning)) state.offer.until += passed;
     const over = (thing) => thing && now > thing.until;
     if (!over(state.offer) && !over(state.tapped)) return;
     if (over(state.offer)) state.offer = null;
     if (over(state.tapped)) state.tapped = null;
     paint();
+  }
+
+  // What the address says is what the reader chose. A Binding or a Palette that is not there is what the Book suggests.
+  function dress() {
+    const binding = BINDINGS.includes(query.get("binding")) ? query.get("binding") : BINDINGS.includes(book.binding) ? book.binding : "ruled";
+    root.dataset.binding = binding;
+    root.dataset.palette = PALETTES.includes(query.get("palette")) ? query.get("palette") : OWN_PALETTE[binding];
+    if (query.get("theme")) root.dataset.theme = query.get("theme");
+    else delete root.dataset.theme;
+    if (query.get("read")) root.style.setProperty("--read", `min(${query.get("read") / 16}rem, 48px)`);
+    else root.style.removeProperty("--read");
+  }
+  const measure = () => root.classList.toggle("large", parseFloat(getComputedStyle($(".original")).fontSize) >= LARGE);
+
+  // Changes what the page looks like, and the first sentence in sight stays where it is: the spoken one, if it can be seen.
+  function hold(change) {
+    const seen = ({ el }) => { const box = el.getBoundingClientRect(); return box.bottom > 0 && box.top < (panel.offsetWidth < innerWidth / 2 ? innerHeight : panel.getBoundingClientRect().top || innerHeight); };
+    const { el } = seen(current()) ? current() : sentences.find(seen) ?? current();
+    const top = el.getBoundingClientRect().top;
+    byHand = false;
+    change();
+    measure();
+    scrollBy(0, el.getBoundingClientRect().top - top);
+    progress();
+  }
+
+  // A choice changes the page at once, and stays in the address.
+  function set(name, value) {
+    hold(() => {
+      if (value) query.set(name, value);
+      else query.delete(name);
+      // A Binding brings its own Palette unless the reader chose another one.
+      if (name === "binding" && query.get("palette") === OWN_PALETTE[root.dataset.binding]) query.delete("palette");
+      dress();
+    });
+    history.replaceState(null, "", `?${query}`);
+    $(".bar .library").href = library({});
+    $(".missing a").href = library({ book: id });
+    showSettings();
+  }
+
+  function setSize(value) {
+    const size = Math.min(SIZE.most, Math.max(SIZE.least, value));
+    set("read", size === SIZE.least ? null : String(size));
+  }
+
+  function showSettings() {
+    const size = Number(query.get("read") || SIZE.least);
+    const slider = $("input", panel);
+    slider.value = size;
+    slider.style.setProperty("--at", `${((size - SIZE.least) / (SIZE.most - SIZE.least)) * 100}%`);
+    $(".size-value", panel).textContent = size;
+    $(".smaller", panel).disabled = size === SIZE.least;
+    $(".larger", panel).disabled = size === SIZE.most;
+    // The words never pass 48px, so with a large font the last steps change nothing.
+    $(".capped", panel).hidden = !(size < SIZE.most && parseFloat(getComputedStyle($(".original")).fontSize) >= 48);
+    const chosen = { theme: query.get("theme") || "", binding: root.dataset.binding, palette: root.dataset.palette };
+    for (const button of panel.querySelectorAll(".options button")) button.setAttribute("aria-pressed", button.value === chosen[button.parentNode.dataset.of]);
+    const suggested = BINDINGS.includes(book.binding) ? book.binding : "ruled";
+    $(".suggested", panel).hidden = chosen.binding === suggested && chosen.palette === OWN_PALETTE[suggested];
+  }
+
+  function buildSettings() {
+    const name = (value) => value[0].toUpperCase() + value.slice(1);
+    const lists = {
+      theme: [["", "Phone"], ["light", "Light"], ["dark", "Dark"]],
+      binding: BINDINGS.map((value) => [value, name(value)]),
+      palette: PALETTES.map((value) => [value, name(value)]),
+    };
+    for (const [of, options] of Object.entries(lists)) {
+      $(`.options[data-of="${of}"]`, panel).replaceChildren(...options.map(([value, label]) => {
+        const button = document.createElement("button");
+        button.value = value;
+        button.innerHTML = (of === "palette" ? `<span class="swatch" data-palette="${value}" aria-hidden="true"><i></i><i></i></span>` : "") + label;
+        // Choosing the Book's own look is choosing nothing, so that a later suggestion can still arrive.
+        const own = of === "binding" ? book.binding || "ruled" : of === "palette" ? null : "";
+        button.onclick = () => set(of, value === (own ?? OWN_PALETTE[root.dataset.binding]) ? null : value);
+        return button;
+      }));
+    }
+    $(".own h3 span", panel).textContent = book.book;
+    $("input", panel).oninput = ({ target }) => setSize(Number(target.value));
+    $(".smaller", panel).onclick = () => setSize(Number(query.get("read") || SIZE.least) - SIZE.step);
+    $(".larger", panel).onclick = () => setSize(Number(query.get("read") || SIZE.least) + SIZE.step);
+    $(".suggested", panel).onclick = () => { set("palette", null); set("binding", null); panel.focus({ preventScroll: true }); };
+    $(".done", panel).onclick = () => closeSettings();
+    $(".bar .settings").onclick = openSettings;
+    // A touch on the page above closes the settings and does nothing else. Scrolling it does not.
+    document.addEventListener("click", (event) => {
+      if (!state.tuning || panel.contains(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeSettings();
+    }, true);
+  }
+
+  // The voice waits while the settings are open: they cover its controls, and the page has to stay still to be judged.
+  function openSettings() {
+    const sighted = inSight();
+    hush();
+    drop();
+    state.choosing = null;
+    state.tuning = true;
+    hold(() => root.classList.add("tuning"));
+    panel.hidden = false;
+    dock.inert = bar.inert = true;
+    $(".bar .settings").setAttribute("aria-expanded", "true");
+    showSettings();
+    paint();
+    panel.focus({ preventScroll: true });
+    if (!sighted) return;
+    // What was being read comes to the part of the page that stays in sight, if the panel would cover it.
+    const box = current().el.getBoundingClientRect();
+    const floorOfPage = panel.offsetWidth < innerWidth / 2 ? innerHeight : innerHeight - panel.offsetHeight;
+    const top = parseFloat(getComputedStyle(root).getPropertyValue("--inset-top")) || 0;
+    if (box.top < top + 8 || box.bottom > floorOfPage - 16) glide(scrollY + box.top - top - 24);
+  }
+  function closeSettings() {
+    cancelAnimationFrame(gliding);
+    gliding = 0;
+    state.tuning = false;
+    panel.hidden = true;
+    dock.inert = bar.inert = false;
+    $(".bar .settings").setAttribute("aria-expanded", "false");
+    hold(() => root.classList.remove("tuning"));
+    if (state.open === null) goOn();
+    if (state.playing) settle();
+    paint();
+    $(".bar .settings").focus({ preventScroll: true });
   }
 
   // ?bars draws what the system puts over the app, to see it in captures.
@@ -590,15 +724,13 @@
   }
 
   function start() {
-    root.dataset.binding = query.get("binding") || book.binding;
-    root.dataset.palette = query.get("palette") || { woven: "heather", ruled: "oxblood" }[root.dataset.binding];
-    if (query.get("theme")) root.dataset.theme = query.get("theme");
+    dress();
     if (query.get("controls")) root.dataset.controls = query.get("controls");
     if (query.get("scale")) root.style.fontSize = `${query.get("scale") * 100}%`; // the phone's font scale, 1 to 2
-    if (query.get("read")) root.style.setProperty("--read", `min(${query.get("read") / 16}rem, 48px)`);
     if (query.has("bars")) drawSystemBars();
     build();
-    root.classList.toggle("large", parseFloat(getComputedStyle($(".original")).fontSize) >= LARGE);
+    measure();
+    buildSettings();
     $(".bar .library").innerHTML = icon("back", 24) + '<span class="name">Library</span>';
     $(".bar .library").href = library({});
     $(".bar .settings").innerHTML = icon("settings", 24) + '<span class="name">Settings</span>';
@@ -608,9 +740,12 @@
     $(".timer").onclick = () => choose("sleep");
     page.addEventListener("click", touch);
     page.addEventListener("touchmove", hand, { passive: true });
-    addEventListener("wheel", hand, { passive: true });
+    addEventListener("wheel", (event) => { if (!panel.contains(event.target)) hand(); }, { passive: true });
     addEventListener("keydown", ({ key }) => {
-      // Escape does what Back does on the phone: it closes the choices, then the card, then the translation, and then leaves the Book.
+      // Escape does what Back does on the phone: it closes the settings, the choices, then the card, then the translation, and
+      // then leaves the Book.
+      if (key === "Escape" && state.tuning) return closeSettings();
+      if (panel.contains(document.activeElement)) return;
       if (key === "Escape" && state.choosing) {
         $(state.choosing === "speed" ? ".speed" : ".timer").focus();
         choose(null);
@@ -637,6 +772,7 @@
       state.playing = true;
       look(state.at, [...current().el.querySelectorAll(".w")].find((part) => part.textContent.toLowerCase() === wanted).dataset.k);
     }
+    else if (show === "settings") openSettings();
     else if (show === "away") { state.follow = false; state.playing = true; scrollTo(0, 0); }
     else state.playing = show !== "paused";
     if (show === "speed" || show === "sleep") choose(show);
