@@ -223,7 +223,7 @@ components:
 
 # Design System: awen
 
-This is the visual reference for the Android app (`reader/`, Kotlin and Jetpack Compose). It was designed as mobile web: `design/reader.html` shows it working, and the browser prototype itself is never shipped. 1px there is 1dp here, and 1rem is 16sp. The reading screen and its word card are designed so far; the Library and the settings will be built on this same system. What the screen does is in `.impeccable/surfaces/design-reader-html.md`.
+This is the visual reference for the Android app (`apps/android/`, Kotlin and Jetpack Compose). It was designed as mobile web: `design/reader.html` shows it working, and the browser prototype itself is never shipped. 1px there is 1dp here, and 1rem is 16sp. The reading screen and its word card are designed so far; the Library and the settings will be built on this same system. What the screen does is in `.impeccable/surfaces/design-reader-html.md`.
 
 ## Overview
 

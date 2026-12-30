@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: reader
+        working-directory: apps/android
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -34,19 +34,19 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: pipeline
+        working-directory: apps/pipeline
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          package_json_file: pipeline/package.json
+          package_json_file: apps/pipeline/package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: pipeline/pnpm-lock.yaml
+          cache-dependency-path: apps/pipeline/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test

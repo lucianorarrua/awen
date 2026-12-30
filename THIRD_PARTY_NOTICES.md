@@ -26,7 +26,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-The Gradle wrapper (`reader/gradlew`, `reader/gradlew.bat` and `reader/gradle/wrapper/gradle-wrapper.jar`) is copied from [Gradle](https://github.com/gradle/gradle) and is under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+The Gradle wrapper (`apps/android/gradlew`, `apps/android/gradlew.bat` and `apps/android/gradle/wrapper/gradle-wrapper.jar`) is copied from [Gradle](https://github.com/gradle/gradle) and is under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 The [Besley](https://github.com/indestructible-type/Besley) typeface in `design/fonts/` is under the SIL Open Font License 1.1, copied in [`design/fonts/OFL-besley.txt`](design/fonts/OFL-besley.txt). The phonetic letters in `design/fonts/noto-serif-phonetic.woff2` are a subset of [Noto Serif](https://github.com/notofonts/latin-greek-cyrillic), under the same license, copied in [`design/fonts/OFL-noto-serif.txt`](design/fonts/OFL-noto-serif.txt).
 

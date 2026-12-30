@@ -13,7 +13,7 @@ dependencies {
 }
 
 // The cases are shared with any other app built from the specification.
-val sharedCases = rootProject.layout.projectDirectory.dir("../docs/spec/cases")
+val sharedCases = rootProject.layout.projectDirectory.dir("../../docs/spec/cases")
 
 tasks.test {
     useJUnitPlatform()

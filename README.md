@@ -6,7 +6,7 @@ An audiobook reader for language learners: read and listen at the same time.
 
 ## The reader
 
-The Android app lives in [`reader/`](reader). For now it plays one audio file and keeps going with the screen locked. [`docs/spec/`](docs/spec) describes what it does.
+The Android app lives in [`apps/android/`](apps/android). For now it plays one audio file and keeps going with the screen locked. [`docs/spec/`](docs/spec) describes what it does.
 
 ### Build it on Linux
 
@@ -19,15 +19,15 @@ for package in platform-tools platforms/android-37.2 build-tools/36.0.0; do
   android --sdk="$ANDROID_HOME" sdk install "$package"
 done
 
-cd reader
+cd apps/android
 ./gradlew :app:assembleDebug
 ```
 
-The APK is `reader/app/build/outputs/apk/debug/app-debug.apk`.
+The APK is `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ### Install it
 
-It needs Android 12 or later. Turn on USB debugging in the phone's developer options, connect the phone and run, from `reader/`:
+It needs Android 12 or later. Turn on USB debugging in the phone's developer options, connect the phone and run, from `apps/android/`:
 
 ```sh
 adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -46,23 +46,23 @@ Each computer signs the APK with its own key, so an APK built elsewhere installs
 To try playback on an emulator, with the screen locked, a call, a restart and so on:
 
 ```sh
-reader/scripts/device walkthrough   # run from the repo root; --help lists every command
+apps/android/scripts/device walkthrough   # run from the repo root; --help lists every command
 ```
 
-It starts the emulator, creates it if needed, and leaves screenshots and a log in the main checkout's `.ignore/evidence/<branch>/`, even when run from a worktree. Stop the emulator afterwards with `reader/scripts/device stop`. The emulator needs KVM and two more SDK packages, which the script names if they are missing.
+It starts the emulator, creates it if needed, and leaves screenshots and a log in the main checkout's `.ignore/evidence/<branch>/`, even when run from a worktree. Stop the emulator afterwards with `apps/android/scripts/device stop`. The emulator needs KVM and two more SDK packages, which the script names if they are missing.
 
 ## Preparing a book
 
 The pipeline runs on a laptop with [Node](https://nodejs.org) 24.12 or later and [pnpm](https://pnpm.io).
 
 ```sh
-pnpm --dir pipeline install
-node pipeline/src/cli.ts inspect book.epub
+pnpm --dir apps/pipeline install
+node apps/pipeline/src/cli.ts inspect book.epub
 ```
 
 This shows the sections of a book and lets you choose which to narrate. What it keeps goes to `~/.local/share/awen`, or to the folder in `AWEN_DATA_DIR`. [What it does in detail](docs/spec/inspect.md).
 
-To check a change, run `pnpm typecheck` and `pnpm test` inside `pipeline/`.
+To check a change, run `pnpm typecheck` and `pnpm test` inside `apps/pipeline/`.
 
 ## License
 

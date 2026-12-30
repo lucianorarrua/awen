@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Drive the reader on an Android emulator, to check what the tests cannot.
 
-    reader/scripts/device walkthrough    # from a stopped emulator to evidence
-    reader/scripts/device --help         # every command
+    apps/android/scripts/device walkthrough    # from a stopped emulator to evidence
+    apps/android/scripts/device --help         # every command
 
 It only talks to its own emulator (AWEN_AVD, default awen37), never to a phone.
 One command runs at a time: a second one waits for the first.
@@ -26,7 +26,7 @@ from array import array
 from pathlib import Path
 
 READER = Path(__file__).resolve().parents[1]
-REPO = READER.parent
+REPO = READER.parents[1]
 APK = READER / "app/build/outputs/apk/debug/app-debug.apk"
 APP = "app.awen.reader"
 PREFS = f"/data/data/{APP}/shared_prefs/playback.xml"
@@ -66,7 +66,7 @@ def run(*command, timeout=30, check=True, stdin=None, cwd=None, env=None):
             [str(part) for part in command], input=stdin, capture_output=True, timeout=timeout, cwd=cwd, env=env
         )
     except FileNotFoundError:
-        raise Failure(f"{command[0]} is missing. Run: reader/scripts/device start") from None
+        raise Failure(f"{command[0]} is missing. Run: apps/android/scripts/device start") from None
     except subprocess.TimeoutExpired:
         raise Failure(f"No answer in {timeout} s: {' '.join(map(str, command))}") from None
     if check and done.returncode != 0:
@@ -106,7 +106,7 @@ class Device:
         if self._serial is None:
             self._serial = find_serial()
             if self._serial is None:
-                raise Failure(f"The emulator {AVD} is not running. Start it with: reader/scripts/device start")
+                raise Failure(f"The emulator {AVD} is not running. Start it with: apps/android/scripts/device start")
         return self._serial
 
     def adb(self, *args, **options):
@@ -224,7 +224,7 @@ def reboot():
 def source():
     """The commit the app is built from, marked when it is not all committed."""
     commit = run("git", "rev-parse", "--short", "HEAD", cwd=REPO).decode().strip()
-    changed = run("git", "status", "--porcelain", "--", "reader", cwd=REPO).strip()
+    changed = run("git", "status", "--porcelain", "--", READER, cwd=REPO).strip()
     return f"{commit} plus uncommitted changes" if changed else commit
 
 
@@ -257,7 +257,7 @@ def digest(path):
 def installed_build():
     path = device.shell(f"pm path {APP}", check=False).removeprefix("package:")
     if not path:
-        raise Failure("The app is not installed. Install it with: reader/scripts/device install")
+        raise Failure("The app is not installed. Install it with: apps/android/scripts/device install")
     try:
         build = json.loads(BUILD_FILE.read_text())
     except (OSError, ValueError):

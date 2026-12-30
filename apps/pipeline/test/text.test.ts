@@ -7,7 +7,7 @@ import { inspect, rows, savedBook } from "./run.ts";
 type Case = { name: string; blocks: { text: string; silent?: boolean }[][]; canonical: string; fingerprint: string; sentences: { at: number; text: string }[] };
 type SharedPage = { html?: string; hex?: string; image?: boolean; linear?: boolean };
 type PageCase = { name: string; pages: SharedPage[]; spine?: number[]; canonical: string; fingerprint: string };
-const shared: { cases: Case[]; pages: PageCase[] } = JSON.parse(await readFile(new URL("../../docs/spec/cases/book-text.json", import.meta.url), "utf8"));
+const shared: { cases: Case[]; pages: PageCase[] } = JSON.parse(await readFile(new URL("../../../docs/spec/cases/book-text.json", import.meta.url), "utf8"));
 
 const hash = (canonical: string): string => `1-${createHash("sha256").update(canonical, "utf8").digest("hex")}`;
 

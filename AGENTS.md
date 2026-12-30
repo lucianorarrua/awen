@@ -2,6 +2,13 @@
 
 An audiobook reader for language learners.
 
+## Layout
+
+- `apps/` holds one folder per program, each with its own build: `apps/pipeline` (TypeScript, runs on the laptop) and `apps/android` (Kotlin, the reader on the phone). A new program goes here too.
+- `docs/spec/` is what the programs share. They have no code in common, only the file format and the test cases.
+- `packages/` does not exist yet. Create it, with a pnpm workspace, when a second TypeScript program needs code from the first.
+- `design/` is the visual reference for the app.
+
 ## Language
 
 - Write all code in English: identifiers, comments, tests, and log and error messages.
@@ -15,7 +22,7 @@ An audiobook reader for language learners.
 - **If a plan contradicts a rule here or an ADR, stop and raise the conflict** before continuing. Never depart silently from an approved spec.
 - **The specification describes the app as it is now.** `docs/spec/` holds what each screen does, the `.awen` format and shared test cases in JSON, with no Android detail, so that another app could be built from it. A PR that changes behavior updates it in the same PR. GitHub issues record why and when something changed; when the two disagree about current behavior, `docs/spec/` wins.
 - **UI work is done once someone has looked at it.** After a UI change, own or delegated, open the page and check the layout as well as the criteria (overflow, overlap, clipping), or say plainly that it was not looked at. Read every screenshot a subagent returns the same way. Evidence is taken at the last commit; name the SHA when it is older.
-- **An audio or screen change in `reader/` is tried on the emulator**: run `reader/scripts/device walkthrough`, look at its `overview.png`, and check separately any changed state it does not show.
+- **An audio or screen change in `apps/android/` is tried on the emulator**: run `apps/android/scripts/device walkthrough`, look at its `overview.png`, and check separately any changed state it does not show.
 
 ## GitHub account
 
