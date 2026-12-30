@@ -1,6 +1,6 @@
 # Reach the language model through Claude Code first
 
-Contextual translations, and working out who is speaking, need a language model. The pipeline asks for them through a port whose first and only MVP adapter runs `claude -p` on the subscription of whoever runs it, because quality in context matters most and it needs no API key. The port must not assume a subscription, so that a paid API or a local model can be added as another adapter.
+Contextual translations, reading formulas aloud, working out who is speaking and choosing voices all need a language model. The pipeline asks for them through a port whose first and only MVP adapter runs `claude -p` on the subscription of whoever runs it, because quality in context matters most and it needs no API key. The port must not assume a subscription, so that a paid API or a local model can be added as another adapter.
 
 ## Considered Options
 

@@ -1,5 +1,7 @@
 # Open text-to-speech for a single expressive narrator on a laptop CPU
 
+> The shortlist has since been run and listened to. The results, which correct some of the expectations below, are in [voice-audition.md](voice-audition.md).
+
 Research date: 2026-12-29. Sources are model cards, repositories, papers and licence files. Leaderboard positions and repository states are snapshots from that day. Nothing was installed, run or listened to: every quality statement below comes from someone else's measurement, and the choice still depends on an audition.
 
 ## Answer
