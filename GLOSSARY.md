@@ -8,6 +8,10 @@ Turns books the reader owns into synchronized audiobooks, to practice a language
 A written work the reader owns and brings into awen, unabridged and in its original wording. Its language is a property of the book, and an edition with different text is a different book.
 _Avoid_: Title, document, ebook
 
+**Section**:
+A stretch of a **Book**'s text with a title, such as a chapter, a preface or the copyright page, that is narrated or left out as a whole.
+_Avoid_: Part, item, page
+
 **Voice**:
 A way of sounding that a **Book** can be read in, known by its sex, apparent age, accent and tone.
 _Avoid_: Speaker, model
