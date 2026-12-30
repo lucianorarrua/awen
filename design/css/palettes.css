@@ -1,0 +1,43 @@
+/* A palette is a complete list of color roles, each with its light and its dark value: light-dark(light, dark).
+   It knows nothing about bindings, and any palette works with any binding.
+   To add one, copy a block, give every role a value and add its name to index.html; checks/contrast.mjs must pass. */
+
+/* Bottle green and plum by night, heather and green by day. */
+html[data-palette="heather"] {
+  --ground: light-dark(#e6c6d2, #0e2a2b);
+  --ink: light-dark(#43163a, #b4cbbd);
+  --quiet: light-dark(#8a5377, #5f8583);
+  --rule: light-dark(#d0a5b7, #1f4343);
+  --voice: light-dark(#17494a, #54264a);
+  --edge: light-dark(#17494a, #65375a);
+  --voice-ink: light-dark(#d9eadb, #f0cfdd);
+  --voice-quiet: light-dark(#8fb8b0, #b583a4);
+  --voice-aside: light-dark(#b9d6cb, #d9b0c5);
+  --dock: light-dark(#17494a, #0a1f20);
+  --dock-ink: light-dark(#d9eadb, #a9c2b4);
+  --unheard: light-dark(#2f6765, #234c4c);
+  --heard: light-dark(#efc4d5, #87587a);
+  --lit: light-dark(#efc4d5, #c78cab);
+  --press: light-dark(#e6c6d2, #54264a);
+  --press-ink: light-dark(#43163a, #f0cfdd);
+}
+
+/* Oxblood and duck-egg green by night, the other way round by day, with salmon for the voice. */
+html[data-palette="oxblood"] {
+  --ground: light-dark(#c8ddd7, #27131a);
+  --ink: light-dark(#431a22, #d3b7b0);
+  --quiet: light-dark(#80535a, #92706f);
+  --rule: light-dark(#a3bfb8, #47272e);
+  --voice: light-dark(#f2b9a4, #3b1c25);
+  --edge: light-dark(#d89e8e, #5c303c);
+  --voice-ink: light-dark(#431a22, #a5d3c8);
+  --voice-quiet: light-dark(#7d3f42, #7fa79e);
+  --voice-aside: light-dark(#5a2a30, #d3b7b0);
+  --dock: light-dark(#5a1f2b, #1c0c12);
+  --dock-ink: light-dark(#d5e8e2, #c3a49e);
+  --unheard: light-dark(#8f5059, #5a3a40);
+  --heard: light-dark(#f2b9a4, #5b867d);
+  --lit: light-dark(#f2b9a4, #9ccabf);
+  --press: light-dark(#f2b9a4, #2c4a43);
+  --press-ink: light-dark(#431a22, #b4d6cd);
+}

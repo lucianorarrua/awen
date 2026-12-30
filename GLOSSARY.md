@@ -47,3 +47,11 @@ _Avoid_: Unknown word, vocabulary item, favorite
 **Book Package**:
 A file that carries one or more generated chapters of a **Book** from the laptop to the **Library**, along with the whole book's details and table of contents.
 _Avoid_: Bundle, chunk, export, audiobook file
+
+**Binding**:
+The form a **Book** takes on the reading screen: the shape of the passage being spoken and of the line that shows how much of the chapter was heard. The **Book Package** can suggest one, and the reader's own choice wins.
+_Avoid_: Theme, skin, style
+
+**Palette**:
+A complete set of colors, with a light and a dark version, that can dress any **Binding**.
+_Avoid_: Theme, color scheme

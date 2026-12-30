@@ -1,0 +1,48 @@
+// Every palette, in light and in dark, has to pass this before it is used: node design/checks/contrast.mjs
+import { readFileSync } from "node:fs";
+
+// foreground, background, WCAG minimum: 4.5 for text, 3 for icons
+const PAIRS = [
+  ["ink", "ground", 4.5], ["quiet", "ground", 3], ["voice-ink", "voice", 4.5], ["voice-quiet", "voice", 3], ["edge", "ground", 1.5], ["voice-aside", "voice", 4.5],
+  ["dock-ink", "dock", 4.5], ["lit", "dock", 4.5], ["heard", "dock", 3], ["lit", "unheard", 3], ["press-ink", "press", 4.5],
+];
+// The spoken block has to stand out from the page by its fill or by the line each binding draws around it.
+const EDGES = [["woven", "voice-quiet"], ["ruled", "voice-ink"]];
+const design = readFileSync(new URL("../../DESIGN.md", import.meta.url), "utf8");
+const css = readFileSync(new URL("../css/palettes.css", import.meta.url), "utf8");
+const luminance = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+  .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+
+let failed = false;
+for (const [, palette, body] of css.matchAll(/data-palette="([\w-]+)"\] \{([^}]*)\}/g)) {
+  const roles = Object.fromEntries([...body.matchAll(/--([\w-]+): light-dark\((#\w{6}), (#\w{6})\)/g)].map(([, role, light, dark]) => [role, { light, dark }]));
+  for (const theme of ["light", "dark"]) {
+    // DESIGN.md repeats the values for whoever builds the app, so they cannot drift apart.
+    for (const [role, value] of Object.entries(roles)) {
+      if (design.includes(`${palette}-${theme}-${role}: "${value[theme]}"`)) continue;
+      failed = true;
+      console.log(`${palette} ${theme}: DESIGN.md does not say that ${role} is ${value[theme]}`);
+    }
+    for (const [front, behind, minimum] of PAIRS) {
+      const ratio = roles[front] && roles[behind] ? contrast(roles[front][theme], roles[behind][theme]) : 0;
+      if (ratio >= minimum) continue;
+      failed = true;
+      console.log(`${palette} ${theme}: ${front} on ${behind} is ${ratio.toFixed(2)}, needs ${minimum}`);
+    }
+    // So does the chosen one among the choices of a ruled dock.
+    if (Math.max(...["voice", "voice-ink"].map((role) => contrast(roles[role][theme], roles.dock[theme]))) < 3) {
+      failed = true;
+      console.log(`${palette} ${theme}: the chosen option does not stand out from the dock`);
+    }
+    for (const [binding, edge] of EDGES) {
+      const ratio = Math.max(...["voice", edge].map((role) => contrast(roles[role][theme], roles.ground[theme])));
+      if (ratio >= 3) continue;
+      failed = true;
+      console.log(`${palette} ${theme}: the ${binding} block stands out by ${ratio.toFixed(2)}, needs 3`);
+    }
+  }
+  console.log(`${palette}: ${Object.keys(roles).length} roles checked`);
+}
+process.exitCode = failed ? 1 : 0;
