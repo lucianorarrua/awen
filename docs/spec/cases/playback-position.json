@@ -1,0 +1,45 @@
+[
+  {
+    "name": "the place reached survives a restart",
+    "steps": [
+      { "do": "choose", "audio": "a", "title": "Chapter 1" },
+      { "do": "reach", "audio": "a", "positionMs": 65000 },
+      { "do": "restart" }
+    ],
+    "resume": { "audio": "a", "title": "Chapter 1", "positionMs": 65000 }
+  },
+  {
+    "name": "a late position from the previous audio does not move the new one",
+    "steps": [
+      { "do": "choose", "audio": "a", "title": "Chapter 1" },
+      { "do": "reach", "audio": "a", "positionMs": 65000 },
+      { "do": "choose", "audio": "b", "title": "Chapter 2" },
+      { "do": "reach", "audio": "a", "positionMs": 66000 }
+    ],
+    "resume": { "audio": "b", "title": "Chapter 2", "positionMs": 0 }
+  },
+  {
+    "name": "audio that played to its end starts over",
+    "steps": [
+      { "do": "choose", "audio": "a", "title": "Chapter 1" },
+      { "do": "reach", "audio": "a", "positionMs": 65000 },
+      { "do": "finish", "audio": "a" },
+      { "do": "restart" }
+    ],
+    "resume": { "audio": "a", "title": "Chapter 1", "positionMs": 0 }
+  },
+  {
+    "name": "a saved place that cannot be read counts as none",
+    "steps": [
+      { "do": "choose", "audio": "a", "title": "Chapter 1" },
+      { "do": "damage" },
+      { "do": "restart" }
+    ],
+    "resume": null
+  },
+  {
+    "name": "there is nothing to resume before an audio is chosen",
+    "steps": [],
+    "resume": null
+  }
+]

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">awen</string>
+    <string name="choose_audio">Choose an audio file</string>
+    <string name="nothing_chosen">No audio chosen yet</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="skip_back">Back 10 s</string>
+    <string name="skip_forward">Forward 10 s</string>
+    <string name="cannot_play">This audio cannot be played. Choose the file again.</string>
+    <string name="untitled">Audio</string>
+</resources>
