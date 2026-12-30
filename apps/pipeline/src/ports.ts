@@ -46,8 +46,8 @@ export class UnreadableBook extends Error {
   }
 }
 
-/** Says the text of a Book. */
-export interface Narrator {
+/** Says the text of a Book aloud, whoever each part belongs to. */
+export interface Narration {
   /** How many samples a second of what it says has. */
   readonly sampleRate: number;
   /** Gives one passage for each sentence, in the same order. */

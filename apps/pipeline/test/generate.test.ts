@@ -108,6 +108,9 @@ test("names everyone who wrote the book, and nobody who did something else", asy
   const authors = async (metadata: string) => (await openPackage((await generate(withOpf(`<language>en</language>${metadata}`), ["--chapters", "1"])).path)).index.book.authors;
   assert.deepEqual(await authors('<creator opf:role="aut">Ann</creator><creator>Bob</creator><creator opf:role="ill">Cy</creator>'), ["Ann", "Bob"]);
   assert.deepEqual(await authors('<creator id="a">Ann</creator><creator id="b">Bob</creator><meta refines="#b" property="role">trl</meta>'), ["Ann"]);
+  // Someone can do several things.
+  const both = ["ill", "aut"].map((role) => `<meta refines="#a" property="role">${role}</meta>`).join("");
+  assert.deepEqual(await authors(`<creator id="a">Ann</creator>${both}<creator opf:role="AUT">Bob</creator><creator opf:role="">Cy</creator>`), ["Ann", "Bob", "Cy"]);
   assert.deepEqual(await authors(""), []);
 });
 
@@ -209,6 +212,8 @@ test("replaces a package only once the new one is complete", async () => {
   const broken = await tempFolder();
   await writeFile(join(broken, "ffmpeg"), "#!/bin/sh\necho 'no such encoder' >&2\nexit 1\n", { mode: 0o755 });
   assert.equal((await again({ PATH: broken })).err, "ffmpeg could not write the audio: no such encoder\n");
+  await writeFile(join(broken, "ffmpeg"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  assert.equal((await again({ PATH: broken })).err, "ffmpeg stopped before writing all the audio.\n");
   assert.deepEqual(await readFile(first.path), before);
 
   assert.equal((await again({})).code, 0);
@@ -216,16 +221,38 @@ test("replaces a package only once the new one is complete", async () => {
   assert.deepEqual(await readdir(dirname(first.path)), [basename(first.path)]);
 });
 
+const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+
+/** Generates without saying where, in a folder of its own, and returns what it leaves there. */
+async function generatedIn(file: string, data: string, chapters: string[]): Promise<string[]> {
+  const folder = await tempFolder();
+  for (const list of chapters) {
+    const { status, stderr } = spawnSync(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", list], { cwd: folder, env: { PATH: process.env.PATH, AWEN_DATA_DIR: data }, encoding: "utf8" });
+    assert.equal(status, 0, stderr);
+  }
+  return (await readdir(folder)).sort();
+}
+
 test("names the package after the book and its chapters", async () => {
   const { data } = await generate(alice, []);
-  const file = await save(epub(alice));
-  const folder = await tempFolder();
-  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-  for (const chapters of ["1,3", "2-3", "1-3"]) {
-    const { status } = spawnSync(process.execPath, [cli, "generate", file, "--translate-to", "es", "--chapters", chapters], { cwd: folder, env: { PATH: process.env.PATH, AWEN_DATA_DIR: data } });
-    assert.equal(status, 0);
-  }
-  assert.deepEqual((await readdir(folder)).sort(), ["book 1,3.awen", "book 2-3.awen", "book.awen"]);
+  assert.deepEqual(await generatedIn(await save(epub(alice)), data, ["1,3", "2-3", "1-3"]), ["book 1,3.awen", "book 2-3.awen", "book.awen"]);
+});
+
+test("a default name is never too long to be written", async () => {
+  const pages = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`${i}.xhtml`, `<h1>${i}</h1><p>A.</p>`]));
+  const { data } = await generate({ pages }, []);
+  const file = join(await tempFolder(), `${"ñ".repeat(120)}.epub`);
+  await writeFile(file, epub({ pages }));
+  const odd = Array.from({ length: 40 }, (_, i) => i * 2 + 1).join(",");
+  const [name, ...others] = await generatedIn(file, data, [odd]);
+  assert.match(name!, /^ñ+ 40 chapters\.awen$/);
+  assert.deepEqual(others, []);
+});
+
+test("says when the output has a name that cannot be written", async () => {
+  const result = await generate(alice, ["--chapters", "1", "--output", join(await tempFolder(), `${"a".repeat(250)}.awen`)]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /^awen could not finish: ENAMETOOLONG/);
 });
 
 test("leaves nothing behind when it is stopped", async () => {
@@ -234,8 +261,7 @@ test("leaves nothing behind when it is stopped", async () => {
   const [folder, tools] = [await tempFolder(), await tempFolder()];
   // Never ends by itself, so the command is always stopped in the middle.
   await writeFile(join(tools, "ffmpeg"), "#!/bin/sh\nexec sleep 5\n", { mode: 0o755 });
-  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-  const child = spawn(process.execPath, [cli, "generate", file, "--translate-to", "es", "--chapters", "1"], { cwd: folder, env: { PATH: `${tools}:${process.env.PATH}`, AWEN_DATA_DIR: data } });
+  const child = spawn(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", "1"], { cwd: folder, env: { PATH: `${tools}:${process.env.PATH}`, AWEN_DATA_DIR: data } });
   while (!(await readdir(folder)).length) await new Promise((resolve) => setTimeout(resolve, 20));
   child.kill("SIGTERM");
   assert.deepEqual(await once(child, "exit"), [143, null]);

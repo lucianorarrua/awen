@@ -8,12 +8,13 @@ import { generate, parseChapters, type GenerateOptions } from "./generate.ts";
 import { inspect } from "./inspect.ts";
 import { printable } from "./listing.ts";
 import { languageTag } from "./language.ts";
+import { opusEncoder, type Environment } from "./opus.ts";
 import { Refusal, UnreadableBook, UnreadableChoice } from "./ports.ts";
-import { silentNarrator } from "./silence.ts";
+import { silence } from "./silence.ts";
 
 export type Io = Terminal & {
   stderr: Writable;
-  env: Record<string, string | undefined>;
+  env: Environment;
 };
 
 const USAGE = `Usage:
@@ -93,7 +94,7 @@ export async function main(args: string[], io: Io): Promise<number> {
     return 0;
   }
 
-  const tools = { reader: epubReader, progress: progressIn(dataFolder(io.env)), narrator: silentNarrator, env: io.env };
+  const tools = { reader: epubReader, progress: progressIn(dataFolder(io.env)), narration: silence, encode: opusEncoder(io.env) };
   try {
     return command.name === "inspect" ? await inspect(command.path, tools, io) : await generate(command.path, command.options, tools, io);
   } catch (error) {

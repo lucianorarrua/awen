@@ -9,6 +9,9 @@ export type Terminal = {
   stdout: Writable & { isTTY?: boolean; columns?: number };
 };
 
+/** The exit code of a command when the person cancels. */
+export const CANCELLED = 130;
+
 export type Option = { row: string; chosen: boolean; disabled: boolean };
 
 /** Lets a person mark options in the terminal. Undefined when they cancel. */

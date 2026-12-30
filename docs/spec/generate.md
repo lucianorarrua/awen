@@ -16,7 +16,7 @@ Chapters are numbered from 1, counting only what is narrated.
 
 - `--translate-to` is the language of the Contextual Translations. It has to be said, and goes in the package even though nothing is translated yet.
 - `--language` is the language of the Book. It is needed when the file does not say it, or says it with something other than a language code, and it wins over what the file says.
-- `--output` is the file to write, which has to end in `.awen`. By default it goes in the current folder and is named after the EPUB, with the numbers of its chapters unless it has them all: `alice 1,3-5.awen`.
+- `--output` is the file to write, which has to end in `.awen`. By default it goes in the current folder and is named after the EPUB, with the numbers of its chapters unless it has them all: `alice 1,3-5.awen`. A long list of numbers becomes how many there are, `alice 40 chapters.awen`, and a very long name is cut.
 - `--binding` suggests a Binding by name. Any name is accepted, and without this there is no suggestion.
 
 ## What it does
@@ -25,7 +25,7 @@ It shows each chapter as it is done, with its length, and at the end where the p
 
 The cover is the one that the EPUB names, in JPEG, PNG, GIF or WebP and of up to 20 MB. When there is none like that, it says so and goes on.
 
-The authors are those that the EPUB names, without those it says did something else, such as a translator or an illustrator.
+The authors are those that the EPUB names, without those it says only did something else, such as a translator or an illustrator.
 
 ## When it cannot go on
 

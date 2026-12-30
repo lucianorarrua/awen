@@ -142,11 +142,12 @@ export async function readPackage(archive: Archive): Promise<Package> {
     return element ? textOf(element) : "";
   };
   const metas = findAll(opf, "meta");
-  const roleOf = ({ attribs }: Element): string => {
-    const refined = metas.find((meta) => attribs.id && meta.attribs.refines === `#${attribs.id}` && meta.attribs.property === "role");
-    return attribs["opf:role"] ?? (refined ? textOf(refined) : "aut");
+  const isAuthor = ({ attribs }: Element): boolean => {
+    const refined = metas.filter((meta) => attribs.id && meta.attribs.refines === `#${attribs.id}` && meta.attribs.property === "role").map(textOf);
+    const roles = [attribs["opf:role"] ?? "", ...refined].map((role) => role.trim().toLowerCase()).filter(Boolean);
+    return !roles.length || roles.includes("aut");
   };
-  const authors = findAll(opf, "creator").filter((creator) => roleOf(creator) === "aut").map(textOf).filter(Boolean);
+  const authors = findAll(opf, "creator").filter(isAuthor).map(textOf).filter(Boolean);
 
   const coverName = metas.find(({ attribs }) => attribs.name === "cover")?.attribs.content;
   const cover = all.find((item) => item.properties?.split(/\s+/).includes("cover-image")) ?? (coverName ? (items.get(coverName) ?? all.find(({ href }) => href === coverName)) : undefined);

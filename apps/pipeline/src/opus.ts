@@ -7,8 +7,11 @@ import { Refusal } from "./ports.ts";
 
 export type Environment = Record<string, string | undefined>;
 
-/** Turns one channel of samples into Opus in an Ogg container, with ffmpeg. */
-export async function encodeOpus(samples: AsyncIterable<Int16Array>, sampleRate: number, env: Environment): Promise<Buffer> {
+/** Turns one channel of samples into a file. */
+export type Encode = (samples: AsyncIterable<Int16Array>, sampleRate: number) => Promise<Buffer>;
+
+/** Writes Opus in an Ogg container, with the ffmpeg that the environment has. */
+export const opusEncoder = (env: Environment): Encode => async (samples, sampleRate) => {
   const input = ["-f", "s16le", "-ar", `${sampleRate}`, "-ac", "1", "-i", "pipe:0"];
   // 32 kb/s is plenty for one voice.
   const output = ["-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "pipe:1"];
@@ -16,22 +19,34 @@ export async function encodeOpus(samples: AsyncIterable<Int16Array>, sampleRate:
   const ended = once(ffmpeg, "close").catch((error: NodeJS.ErrnoException) => {
     throw error.code === "ENOENT" ? new Refusal("awen needs ffmpeg to write the audio, and it is not installed.") : error;
   });
+  let failure: { error: unknown } | undefined;
+  async function* watched(): AsyncGenerator<Int16Array> {
+    try {
+      yield* samples;
+    } catch (error) {
+      failure = { error };
+      throw error;
+    }
+  }
+  // A step apart, because when ffmpeg stops listening the pipe throws its complaint into whatever it reads from.
+  async function* bytes(): AsyncGenerator<Buffer> {
+    for await (const { buffer, byteOffset, byteLength } of watched()) yield Buffer.from(buffer, byteOffset, byteLength);
+  }
   const [closed, written, audio, complaint] = await Promise.allSettled([
     ended,
-    pipeline(Readable.from(bytesOf(samples)), ffmpeg.stdin),
+    pipeline(Readable.from(bytes()), ffmpeg.stdin),
     buffer(ffmpeg.stdout),
     text(ffmpeg.stderr),
   ]);
+  if (failure) throw failure.error;
   if (closed.status === "rejected") throw closed.reason;
   const code = closed.value[0] as number | null;
-  // When ffmpeg fails it also stops listening, so its own words come first.
-  if (code !== 0 && complaint.status === "fulfilled" && complaint.value) throw new Refusal(`ffmpeg could not write the audio: ${complaint.value.trim()}`);
+  // When ffmpeg fails it also stops listening, and that is not what went wrong.
+  if (code !== 0) {
+    const said = complaint.status === "fulfilled" && complaint.value.trim();
+    throw new Refusal(said ? `ffmpeg could not write the audio: ${said}` : "ffmpeg stopped before writing all the audio.");
+  }
   if (written.status === "rejected") throw written.reason;
   if (audio.status === "rejected") throw audio.reason;
-  if (code !== 0) throw new Refusal("ffmpeg stopped before writing all the audio.");
   return audio.value;
-}
-
-async function* bytesOf(samples: AsyncIterable<Int16Array>): AsyncGenerator<Buffer> {
-  for await (const { buffer, byteOffset, byteLength } of samples) yield Buffer.from(buffer, byteOffset, byteLength);
-}
+};

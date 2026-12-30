@@ -119,7 +119,7 @@ A block of type `text` has one or more [sentences](book-text.md#sentences):
 The rest is optional, and nothing writes it yet:
 
 - `translation` is what the sentence means.
-- `wordTranslations` has what a word means in this sentence. `words` are its indexes in the sentence's `words`, counted from 0. An expression has several, not always together, and one translation for all. `pronunciation` is in the International Phonetic Alphabet, without slashes. A word that is in none has no meaning of its own.
+- `wordTranslations` has what a word means in this sentence. `words` are its indexes in the sentence's `words`, counted from 0. An expression has several, not always together, and one translation for all. `pronunciation` is in the International Phonetic Alphabet, without slashes. When the list is there, a word that is in none has no meaning of its own, such as an article. When it is absent, the words of the sentence have not been translated.
 - `images` go inside the sentence, such as a formula. `offset` is how many characters of `text` come before it.
 - A block of type `image` goes between two paragraphs. `description` is for who cannot see it.
 

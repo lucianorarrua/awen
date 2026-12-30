@@ -1,10 +1,8 @@
 import { toBook } from "./book.ts";
 import { savedAnswer } from "./choice.ts";
-import { choose, type Terminal } from "./choose.ts";
+import { CANCELLED, choose, type Terminal } from "./choose.ts";
 import { heading, rowsOf, summary, warnings } from "./listing.ts";
 import { UnreadableBook, type BookReader, type Progress } from "./ports.ts";
-
-export const CANCELLED = 130;
 
 /** Shows a book's sections and keeps which ones to narrate. Without a terminal it only shows them. */
 export async function inspect(path: string, { reader, progress }: { reader: BookReader; progress: Progress }, terminal: Terminal): Promise<number> {
