@@ -1,5 +1,10 @@
+import { writePackage } from "../src/book-package.ts";
+import { toBook } from "../src/book.ts";
+import { epubReader } from "../src/epub/reader.ts";
+import { opusEncoder } from "../src/opus.ts";
 import { epub } from "./make-epub.ts";
-import { run, save } from "./run.ts";
+import { save } from "./run.ts";
+import { silence } from "./silence.ts";
 
 /** The sample package that every program tests with. Made again with `pnpm sample` when the format changes. */
 export const SAMPLE = new URL("../../../docs/spec/cases/sample.awen", import.meta.url);
@@ -20,7 +25,7 @@ const pages = {
 };
 const titles = ["Title page", "Down the Rabbit-Hole", "The Pool of Tears", "A Caucus-Race and a Long Tale"];
 
-/** Writes a package with the first two of its three chapters. */
+/** Writes a package with the first two of its three chapters. Its audio is silence, so that no voice goes in the repository. */
 export async function makeSample(path: string): Promise<void> {
   const book = epub({
     title: "Alice’s Adventures in Wonderland",
@@ -29,8 +34,17 @@ export async function makeSample(path: string): Promise<void> {
     manifest: '<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>',
     files: { "OEBPS/cover.png": cover },
   });
-  const file = await save(book);
-  const { data } = await run(["inspect", file], { keys: ["\r"] });
-  const { code, err } = await run(["generate", file, "--translate-to", "es", "--binding", "woven", "--chapters", "1-2", "--output", path], { data });
-  if (code) throw new Error(err);
+  const content = await epubReader.read(await save(book));
+  const full = toBook(content);
+  // Everything but the title page is narrated.
+  const allChapters = full.sections.slice(1);
+  await writePackage(path, {
+    book: full,
+    allChapters,
+    chapters: allChapters.slice(0, 2),
+    details: { language: "en", translationLanguage: "es", cover: await content.cover(), binding: "woven" },
+    narration: silence,
+    encode: opusEncoder(process.env),
+    onChapter() {},
+  });
 }

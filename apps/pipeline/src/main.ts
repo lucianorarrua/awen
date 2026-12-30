@@ -1,4 +1,4 @@
-import { basename, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import type { Terminal } from "./choose.ts";
@@ -7,10 +7,13 @@ import { dataFolder, progressIn } from "./files.ts";
 import { generate, parseChapters, type GenerateOptions } from "./generate.ts";
 import { inspect } from "./inspect.ts";
 import { printable } from "./listing.ts";
+import { narrator, type NarratorOptions } from "./narrator.ts";
 import { languageTag } from "./language.ts";
-import { opusEncoder, type Environment } from "./opus.ts";
-import { Refusal, UnreadableBook, UnreadableChoice } from "./ports.ts";
-import { silence } from "./silence.ts";
+import { mp3Encoder, opusEncoder, type Environment } from "./opus.ts";
+import { DECODERS, Refusal, UnreadableBook, UnreadableChoice, type Decoder } from "./ports.ts";
+import { zonos3 } from "./zonos3/model.ts";
+import { RELEASE, type Release } from "./zonos3/release.ts";
+import { setup } from "./zonos3/setup.ts";
 
 export type Io = Terminal & {
   stderr: Writable;
@@ -18,43 +21,89 @@ export type Io = Terminal & {
 };
 
 const USAGE = `Usage:
+  awen setup [--full-decoder]
   awen inspect <book.epub>
+  awen narrator <book.epub> [options]
   awen generate <book.epub> --translate-to <language> [options]
+
+setup gets the voice model and builds what runs it. About 1.1 GB, once.
+
+  --full-decoder             Also get the full decoder, another 2.2 GB
 
 inspect shows the sections of a book, and lets you choose which to narrate.
 
-generate turns chapters of an inspected book into a .awen file for the phone.
-There is no voice yet, so its audio is silence.
+narrator reads the start of a chapter with several voices, and keeps the one you
+choose as the Narrator of the book.
+
+  --voices <names>           Whose samples to make, such as rupert,imogen. By default, the suggested ones
+  --chapter <number>         Which chapter the samples are read from. By default, 1
+  --choose <name>            Keep this Narrator, without making samples
+  --decoder <small|full>     The decoder of the book. By default, small
+  --language <language>      The language of the book, when its file does not say it well
+
+generate narrates chapters of an inspected book into a .awen file for the phone.
 
   --translate-to <language>  The language of the translations, such as es
   --chapters <numbers>       Which chapters, such as 2 or 1,3-5
   --output <file.awen>       Where to write it. By default, in this folder
   --language <language>      The language of the book, when its file does not say it well
   --binding <name>           How to suggest showing it on the phone: woven or ruled
+  --decoder <small|full>     The decoder of these chapters. By default, that of the book
 `;
 
-const GENERATE_OPTIONS = {
+const OPTIONS = {
   "translate-to": { type: "string" },
   chapters: { type: "string" },
   output: { type: "string" },
   language: { type: "string" },
   binding: { type: "string" },
+  decoder: { type: "string" },
+  voices: { type: "string" },
+  chapter: { type: "string" },
+  choose: { type: "string" },
+  "full-decoder": { type: "boolean" },
 } as const;
 
-type Command = { name: "inspect"; path: string } | { name: "generate"; path: string; options: GenerateOptions };
+/** Which options each command takes. */
+const TAKES: Record<Command["name"], (keyof typeof OPTIONS)[]> = {
+  setup: ["full-decoder"],
+  inspect: [],
+  narrator: ["voices", "chapter", "choose", "decoder", "language"],
+  generate: ["translate-to", "chapters", "output", "language", "binding", "decoder"],
+};
+
+type Command =
+  | { name: "setup"; path: ""; fullDecoder: boolean }
+  | { name: "inspect"; path: string }
+  | { name: "narrator"; path: string; options: NarratorOptions }
+  | { name: "generate"; path: string; options: GenerateOptions };
 
 /** Undefined when what was asked for is help. Throws when it makes no sense. */
 function parseCommand(args: string[]): Command | undefined {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { help: { type: "boolean", short: "h" }, ...GENERATE_OPTIONS } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { help: { type: "boolean", short: "h" }, ...OPTIONS } });
   if (values.help) return undefined;
   const [name, path, ...rest] = positionals;
-  if (name !== "inspect" && name !== "generate") throw new TypeError("Say what to do: inspect or generate.");
-  if (!path || rest.length) throw new TypeError(`Say which book to ${name}.`);
-  if (name === "inspect") {
-    const extra = Object.keys(values)[0];
-    if (extra) throw new TypeError(`--${extra} is only for generate.`);
-    return { name, path };
+  if (name !== "setup" && name !== "inspect" && name !== "narrator" && name !== "generate") throw new TypeError("Say what to do: setup, inspect, narrator or generate.");
+  const extra = Object.keys(values).find((option) => !TAKES[name].includes(option as keyof typeof OPTIONS));
+  if (extra) {
+    const takers = Object.entries(TAKES).filter(([, options]) => options.includes(extra as keyof typeof OPTIONS));
+    throw new TypeError(`--${extra} is only for ${takers.map(([command]) => command).join(" and ")}.`);
   }
+  if (name === "setup") {
+    if (path) throw new TypeError("setup does not take a book.");
+    return { name, path: "", fullDecoder: values["full-decoder"] ?? false };
+  }
+  if (!path || rest.length) throw new TypeError(`Say which book to ${name === "narrator" ? "choose the Narrator of" : name}.`);
+  if (name === "inspect") return { name, path };
+
+  const language = values.language === undefined ? undefined : parseLanguage(values.language);
+  const decoder = values.decoder === undefined ? undefined : parseDecoder(values.decoder);
+  if (name === "narrator") {
+    const { chapter = "1", choose, voices } = values;
+    if (!/^\d{1,6}$/.test(chapter) || Number(chapter) < 1) throw new TypeError(`"${chapter}" is not the number of a chapter.`);
+    return { name, path, options: { choose, voices: voices?.split(",").filter((voice) => voice.trim()), chapter: Number(chapter), decoder, language } };
+  }
+
   const { chapters, output, binding } = values;
   if (!values["translate-to"]) throw new TypeError("Say the language of the translations, such as --translate-to es.");
   // Also keeps a slip from replacing the book itself.
@@ -65,12 +114,19 @@ function parseCommand(args: string[]): Command | undefined {
     path,
     options: {
       translationLanguage: parseLanguage(values["translate-to"]),
-      language: values.language === undefined ? undefined : parseLanguage(values.language),
+      language,
       chapters: chapters === undefined ? undefined : parseChapters(chapters),
       output,
       binding: binding?.trim(),
+      decoder,
     },
   };
+}
+
+function parseDecoder(text: string): Decoder {
+  const decoder = DECODERS.find((one) => one === text);
+  if (!decoder) throw new TypeError(`"${text}" is not a decoder. Use small or full.`);
+  return decoder;
 }
 
 function parseLanguage(text: string): string {
@@ -80,7 +136,7 @@ function parseLanguage(text: string): string {
 }
 
 /** Runs a command and returns its exit code: 1 when it cannot finish, 2 when it was asked wrongly. */
-export async function main(args: string[], io: Io): Promise<number> {
+export async function main(args: string[], io: Io, release: Release = RELEASE): Promise<number> {
   let command: Command | undefined;
   try {
     command = parseCommand(args);
@@ -94,9 +150,20 @@ export async function main(args: string[], io: Io): Promise<number> {
     return 0;
   }
 
-  const tools = { reader: epubReader, progress: progressIn(dataFolder(io.env)), narration: silence, encode: opusEncoder(io.env) };
+  const data = dataFolder(io.env);
+  const tools = { reader: epubReader, progress: progressIn(data), model: zonos3(data, io.env), encode: opusEncoder(io.env) };
+  const samplesFolder = (fingerprint: string) => join(data, "books", fingerprint, "samples");
   try {
-    return command.name === "inspect" ? await inspect(command.path, tools, io) : await generate(command.path, command.options, tools, io);
+    switch (command.name) {
+      case "setup":
+        return await setup(data, release, command, io.env, io.stdout);
+      case "inspect":
+        return await inspect(command.path, tools, io);
+      case "narrator":
+        return await narrator(command.path, command.options, { ...tools, encode: mp3Encoder(io.env), samplesFolder }, io);
+      case "generate":
+        return await generate(command.path, command.options, tools, io);
+    }
   } catch (error) {
     io.stderr.write(`${explain(error, command.path)}\n`);
     return 1;

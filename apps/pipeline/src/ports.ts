@@ -55,7 +55,7 @@ export interface Narration {
 }
 
 /** The words are pieces of the text, in characters (code points). */
-export type ToNarrate = { text: string; words: Range[] };
+export type ToNarrate = { text: string; words: Range[]; /** The last one of its paragraph, heading and so on. */ endsBlock: boolean };
 export type Range = { from: number; to: number };
 
 /** One sentence as it was said, with the silence around it. Everything is counted in samples from its start. */
@@ -65,6 +65,37 @@ export type Passage = {
   spoken: Range;
   /** One for each word, undefined when it is not known where it was said. */
   words: (Range | undefined)[];
+};
+
+/** The speech model that a `Narration` is made with. */
+export interface NarrationModel {
+  /** Changes whenever the same request could sound different, so that nothing said before is mistaken for it. */
+  readonly id: string;
+  /** How many samples a second of what it says has. */
+  readonly sampleRate: number;
+  readonly voices: readonly Voice[];
+  /** Rejects with `Refusal` when it cannot narrate like this, so that a long job fails before it starts. */
+  check(language: string, decoder: Decoder): Promise<void>;
+  /** One channel. The same request with the same seed is meant to sound the same. */
+  say(text: string, how: Saying): Promise<Int16Array>;
+  /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
+  close(): void;
+}
+
+export type Voice = { name: string; description: string; suggestedFor?: "nonfiction" | "novels" };
+
+/** What turns the model's output into sound: the full one is slightly clearer and about three times slower. */
+export type Decoder = (typeof DECODERS)[number];
+export const DECODERS = ["small", "full"] as const;
+
+export type Saying = { voice: string; decoder: Decoder; seed: number };
+
+/** What was decided about the voice of a Book, and what each of its generated chapters has. */
+export type BookNarration = {
+  narrator: string;
+  decoder: Decoder;
+  /** Chapters are known by where they start in the Book. */
+  chapters: { start: number; narrator: string; decoder: Decoder }[];
 };
 
 /** Turns one channel of samples into a file. */
@@ -79,11 +110,18 @@ export interface Progress {
   /** Undefined when nothing was chosen yet. Rejects with `UnreadableChoice` rather than losing a decision. */
   loadChoice(fingerprint: string): Promise<Choice | undefined>;
   saveChoice(fingerprint: string, choice: Choice): Promise<void>;
+  /** Undefined when no Narrator was chosen yet. */
+  loadNarration(fingerprint: string): Promise<BookNarration | undefined>;
+  saveNarration(fingerprint: string, narration: BookNarration): Promise<void>;
+  /** A passage as the model said it, so that it is never asked for twice. Undefined when it was not said yet. */
+  loadPassage(fingerprint: string, key: string): Promise<Int16Array | undefined>;
+  savePassage(fingerprint: string, key: string, samples: Int16Array, sampleRate: number): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */
 export type Choice = { title: string; start: number; end: number; narrate: boolean }[];
 
+/** A decision that was saved and cannot be read back. */
 export class UnreadableChoice extends Error {
   /** @param place where a person can find it */
   constructor(place: string) {

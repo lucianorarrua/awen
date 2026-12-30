@@ -1,9 +1,11 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { UnreadableChoice, type Choice, type Progress } from "./ports.ts";
+import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type Progress } from "./ports.ts";
+import { readWav, wav } from "./wav.ts";
 
 const CHOICE_VERSION = 1;
+const NARRATION_VERSION = 1;
 
 export function dataFolder(env: Record<string, string | undefined>): string {
   if (env.AWEN_DATA_DIR) return resolve(env.AWEN_DATA_DIR);
@@ -14,21 +16,47 @@ export function dataFolder(env: Record<string, string | undefined>): string {
 /** Keeps each Book in its own folder, named after its fingerprint. */
 export function progressIn(folder: string): Progress {
   const pathOf = (fingerprint: string, file: string) => join(folder, "books", fingerprint, file);
+  const passageOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("passages", `${key}.wav`));
+  /** Undefined when nothing was saved. A decision that cannot be read is never replaced. */
+  async function loadDecision<Decision>(path: string, parse: (text: string) => Decision | undefined): Promise<Decision | undefined> {
+    const content = await readIfThere(path);
+    if (content === undefined) return undefined;
+    const decision = parse(content.toString("utf8"));
+    if (decision === undefined) throw new UnreadableChoice(path);
+    return decision;
+  }
   return {
     saveBook: (book) => saveJson(pathOf(book.fingerprint, "book.json"), book),
     saveChoice: (fingerprint, sections) => saveJson(pathOf(fingerprint, "choice.json"), { version: CHOICE_VERSION, sections }),
-    async loadChoice(fingerprint) {
-      const path = pathOf(fingerprint, "choice.json");
-      let text: string;
-      try {
-        text = await readFile(path, "utf8");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        throw error;
-      }
-      return parseChoice(text) ?? Promise.reject(new UnreadableChoice(path));
+    loadChoice: (fingerprint) => loadDecision(pathOf(fingerprint, "choice.json"), parseChoice),
+    saveNarration: (fingerprint, narration) => saveJson(pathOf(fingerprint, "narration.json"), { version: NARRATION_VERSION, ...narration }),
+    loadNarration: (fingerprint) => loadDecision(pathOf(fingerprint, "narration.json"), parseNarration),
+    async loadPassage(fingerprint, key) {
+      const content = await readIfThere(passageOf(fingerprint, key));
+      return content && readWav(content)?.samples;
     },
+    savePassage: (fingerprint, key, samples, sampleRate) => saveFile(passageOf(fingerprint, key), wav(samples, sampleRate)),
   };
+}
+
+async function readIfThere(path: string): Promise<Buffer | undefined> {
+  try {
+    return await readFile(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+function parseNarration(text: string): BookNarration | undefined {
+  try {
+    const { version, narrator, decoder, chapters } = JSON.parse(text);
+    const valid = (one: BookNarration["chapters"][number] | BookNarration) => typeof one.narrator === "string" && DECODERS.includes(one.decoder);
+    const all = version === NARRATION_VERSION && valid({ narrator, decoder, chapters }) && chapters.every(valid);
+    return all ? { narrator, decoder, chapters } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function parseChoice(text: string): Choice | undefined {
@@ -41,12 +69,14 @@ function parseChoice(text: string): Choice | undefined {
   }
 }
 
+const saveJson = (path: string, value: unknown): Promise<void> => saveFile(path, `${JSON.stringify(value)}\n`);
+
 /** Replaces the file in one step, so an interrupted save never leaves half of it. */
-async function saveJson(path: string, value: unknown): Promise<void> {
+export async function saveFile(path: string, content: string | Buffer): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const draft = `${path}.${process.pid}.tmp`;
   try {
-    await writeFile(draft, `${JSON.stringify(value)}\n`, { flush: true });
+    await writeFile(draft, content, { flush: true });
     await rename(draft, path);
   } catch (error) {
     await rm(draft, { force: true });

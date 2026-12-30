@@ -1,0 +1,104 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { closeSync, openSync } from "node:fs";
+import { access, readFile } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
+import { setPriority } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Refusal, type Decoder, type NarrationModel, type Saying } from "../ports.ts";
+import type { Environment } from "../opus.ts";
+import { readWav } from "../wav.ts";
+import { layout } from "./layout.ts";
+import { BACKBONE, DECODER_FILES, RELEASE, VOICES, voiceCodes } from "./release.ts";
+
+const SAMPLE_RATE = 44_100;
+/** What the server calls each decoder. */
+const DECODER_IDS = { small: "keep2_plain", full: "full_mr" } as const;
+
+/** ZONOS3-Mini, run by its own server, which `setup` builds. The server starts with the first thing to say. */
+export function zonos3(dataFolder: string, env: Environment): NarrationModel {
+  const paths = layout(dataFolder);
+  const decoders = new Set<Decoder>();
+  let server: Promise<string> | undefined;
+  let child: ChildProcess | undefined;
+
+  async function start(): Promise<string> {
+    const port = await freePort();
+    const log = openSync(paths.serverLog, "w");
+    const args = [
+      join(paths.models, BACKBONE),
+      ...[...decoders].flatMap((decoder) => ["--zac", join(paths.models, DECODER_FILES[decoder])]),
+      ...["--laci-heads", `en_us=${paths.alignmentHeads}`, "--host", "127.0.0.1", "--port", `${port}`],
+    ];
+    // Waiting threads sleep instead of spinning, which leaves the laptop usable.
+    child = spawn(paths.server, args, { env: { OMP_WAIT_POLICY: "passive", ...env }, stdio: ["ignore", log, log] });
+    closeSync(log);
+    let failed: Error | undefined;
+    child.on("error", (error) => (failed = error));
+    await Promise.race([once(child, "spawn"), once(child, "error")]).catch(() => {});
+    if (child.pid) setPriority(child.pid, 10);
+    const url = `http://127.0.0.1:${port}`;
+    for (const started = Date.now(); Date.now() - started < 180_000; await sleep(50)) {
+      if (failed || child.exitCode !== null || child.signalCode !== null) break;
+      if (await fetch(`${url}/v2/capabilities`).then((response) => response.ok, () => false)) return url;
+    }
+    throw new Refusal(`The voice model did not start. What it said is in ${paths.serverLog}.`);
+  }
+
+  return {
+    id: `zonos3-mini ${RELEASE.commit.slice(0, 7)}`,
+    sampleRate: SAMPLE_RATE,
+    voices: VOICES.map(({ name, description, suggestedFor }) => ({ name, description, suggestedFor })),
+    async check(language, decoder) {
+      if (!/^en(-|$)/i.test(language)) throw new Refusal(`awen can only narrate books in English for now, and this one is in ${language}.`);
+      const needed = [paths.server, paths.alignmentHeads, ...[BACKBONE, DECODER_FILES.small, ...VOICES.map(({ file }) => voiceCodes(file))].map((file) => join(paths.models, file))];
+      if (!(await allThere(needed))) throw new Refusal("The voice model is not set up, or not all of it is there. Run: awen setup");
+      if (decoder === "full" && !(await allThere([join(paths.models, DECODER_FILES.full)]))) {
+        throw new Refusal("The full decoder is not set up. It is a download of 2.2 GB. To get it, run: awen setup --full-decoder");
+      }
+      decoders.add(decoder);
+    },
+    async say(text: string, { voice, decoder, seed }: Saying) {
+      const { file } = VOICES.find(({ name }) => name === voice)!;
+      const codes = readCodes(await readFile(join(paths.models, voiceCodes(file))));
+      decoders.add(decoder);
+      const url = await (server ??= start());
+      const body = { text, seed, decoder: DECODER_IDS[decoder], language: "en_us", laci: true, speaker_mode: "reference", speaker_reference_codes: codes, stream: false, format: "wav" };
+      const response = await fetch(`${url}/v2/generate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+        .then(async (answer) => ({ ok: answer.ok, content: Buffer.from(await answer.arrayBuffer()) }))
+        .catch(() => undefined);
+      if (!response) throw new Refusal(`The voice model stopped. What it said is in ${paths.serverLog}. Run the same command again to continue.`);
+      const sound = response.ok ? readWav(response.content) : undefined;
+      if (!sound || sound.sampleRate !== SAMPLE_RATE || !sound.samples.length) {
+        const why = response.ok ? "it did not answer with audio" : response.content.toString("utf8").slice(0, 500);
+        throw new Refusal(`The voice model could not say a sentence: ${why}`);
+      }
+      return sound.samples;
+    },
+    close() {
+      child?.kill("SIGKILL");
+      child = undefined;
+      server = undefined;
+    },
+  };
+}
+
+const allThere = (files: string[]): Promise<boolean> => Promise.all(files.map((file) => access(file))).then(() => true, () => false);
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  return port;
+}
+
+/** A voice's reference codes: a NumPy file with a table of 32-bit integers, as the model publishes them. */
+function readCodes(file: Buffer): number[][] {
+  const headerEnd = 10 + file.readUInt16LE(8);
+  const header = file.toString("latin1", 10, headerEnd);
+  const [, rows, columns] = /'shape': \((\d+), (\d+)\)/.exec(header) ?? [];
+  if (!header.includes("'<i4'") || !header.includes("False") || !rows) throw new Refusal("A voice of the model is damaged. Run: awen setup");
+  return Array.from({ length: Number(rows) }, (_, row) => Array.from({ length: Number(columns) }, (_, column) => file.readInt32LE(headerEnd + 4 * (row * Number(columns) + column))));
+}

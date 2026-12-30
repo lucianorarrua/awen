@@ -97,7 +97,7 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
 const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n`);
 
 async function narrateChapter({ blocks }: Section, narration: Narration, encode: Encode) {
-  const sentences = blocks.flat().map((sentence) => ({ ...sentence, words: wordsIn(sentence.text) }));
+  const sentences = blocks.flatMap((block) => block.map((sentence, i) => ({ ...sentence, words: wordsIn(sentence.text), endsBlock: i === block.length - 1 })));
   const inMs = (samples: number): number => Math.round((samples / narration.sampleRate) * 1000);
   const timed: object[] = [];
   let said = 0;

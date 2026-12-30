@@ -10,6 +10,7 @@ import { writePackage } from "../src/book-package.ts";
 import { toBook } from "../src/book.ts";
 import type { Encode, Narration } from "../src/ports.ts";
 import { listen, openPackage, wordsOf } from "./packages.ts";
+import { installVoice } from "./fake-voice.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
 import { run, save, tempFolder, type Options, type Result } from "./run.ts";
 
@@ -28,9 +29,17 @@ const alice: EpubOptions = {
 /** Inspects a book, accepts the proposal, and generates with the options given. */
 async function generate(book: EpubOptions, args: string[], options: Options = {}): Promise<Result & { path: string }> {
   const file = await save(epub(book));
-  const { data } = await run(["inspect", file], { keys: [ENTER] });
+  const data = await prepared(file);
   const path = join(await tempFolder(), "out.awen");
   return { ...(await run(["generate", file, "--translate-to", "es", "--output", path, ...args], { data, ...options })), path };
+}
+
+/** A data folder with the voice set up, the proposal accepted for a book and a Narrator chosen. */
+async function prepared(file: string): Promise<string> {
+  const { data } = await run(["inspect", file], { keys: [ENTER] });
+  await installVoice(data);
+  await run(["narrator", file, "--choose", "savannah", "--language", "en"], { data });
+  return data;
 }
 
 test("packages the chosen chapters with the whole book's contents", async () => {
@@ -70,13 +79,6 @@ test("any tool opens a package once renamed", async () => {
   await copyFile(path, renamed);
   const { stdout } = await promisify(execFile)("unzip", ["-t", renamed]);
   assert.match(stdout, /No errors detected/);
-});
-
-test("silence lasts about as long as reading aloud", async () => {
-  const { path } = await generate({ pages: { "1.xhtml": `<p>${"Alice was beginning to get very tired of sitting by her sister on the bank. ".repeat(20)}</p>` } }, ["--chapters", "1"]);
-  const { index } = await openPackage(path);
-  const wordsPerMinute = index.contents[0]!.words / (index.contents[0]!.chapter!.durationMs / 60_000);
-  assert.ok(wordsPerMinute > 120 && wordsPerMinute < 180, `${wordsPerMinute}`);
 });
 
 test("words are counted in characters, not in what they take in memory", async () => {
@@ -157,7 +159,7 @@ test("states both languages as standard tags", async () => {
     return [index.book.language, index.translationLanguage];
   };
   assert.deepEqual(await languages("en_us"), ["en-US", "es"]);
-  assert.deepEqual(await languages("cy", "--translate-to", "pt-br"), ["cy", "pt-BR"]);
+  assert.deepEqual(await languages("en", "--translate-to", "pt-br"), ["en", "pt-BR"]);
   assert.deepEqual(await languages("en", "--language", "en-GB"), ["en-GB", "es"]);
   assert.deepEqual(await languages("English", "--language", "en"), ["en", "es"]);
 });
