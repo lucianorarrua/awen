@@ -43,6 +43,19 @@ Each computer signs the APK with its own key, so an APK built elsewhere installs
 ./gradlew :core:test :app:lintDebug
 ```
 
+## Preparing a book
+
+The pipeline runs on a laptop with [Node](https://nodejs.org) 24.12 or later and [pnpm](https://pnpm.io).
+
+```sh
+pnpm --dir pipeline install
+node pipeline/src/cli.ts inspect book.epub
+```
+
+This shows the sections of a book and lets you choose which to narrate. What it keeps goes to `~/.local/share/awen`, or to the folder in `AWEN_DATA_DIR`. [What it does in detail](docs/spec/inspect.md).
+
+To check a change, run `pnpm typecheck` and `pnpm test` inside `pipeline/`.
+
 ## License
 
 [AGPL-3.0](LICENSE). Files copied from other projects keep their own license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

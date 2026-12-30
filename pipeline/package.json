@@ -1,0 +1,26 @@
+{
+  "name": "awen-pipeline",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test 'test/**/*.test.ts'"
+  },
+  "dependencies": {
+    "@clack/core": "1.6.1",
+    "@clack/prompts": "1.9.1",
+    "domhandler": "6.0.1",
+    "htmlparser2": "12.0.0",
+    "yauzl": "3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/yauzl": "3.4.0",
+    "typescript": "7.1.2"
+  }
+}

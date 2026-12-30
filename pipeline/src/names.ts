@@ -1,0 +1,25 @@
+/** What a section's title says about narrating it. The first match wins. */
+const NAMES: [pattern: RegExp, narrate: boolean][] = [
+  [/^(preface|foreword)\b/, true],
+  [/^(introduction( by .*)?|prologue|epilogue|afterword|dedication|epigraph)$/, true],
+  [/^((front |back |book )?cover( page)?|(half ?)?title ?page|half ?title|imprint|colophon)$/, false],
+  [/^(un)?copyright\b/, false],
+  [/^contents\b|\bcontents$|^(list|table) of (contents|illustrations|tables|figures|plates|maps|cantos)$/, false],
+  [/^(general |subject )?index$|^index of\b/, false],
+  [/^((end|foot)?notes|transcribers? notes?|acknowledge?ments?|glossary|(select )?bibliography)$/, false],
+  [/^appendix\b|^about the (author|publisher)$|^also by\b/, false],
+  [/^(the )?(full )?project gutenberg\b/, false],
+];
+
+export const plain = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Undefined when the title does not decide. */
+export function narrateByName(title: string): boolean | undefined {
+  const name = plain(title);
+  return NAMES.find(([pattern]) => pattern.test(name))?.[1];
+}

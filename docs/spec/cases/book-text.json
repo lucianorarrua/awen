@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "silent text counts for positions and is not read",
+      "blocks": [
+        [
+          {
+            "text": "CHAPTER I."
+          }
+        ],
+        [
+          {
+            "text": "Alice was beginning to get very tired."
+          },
+          {
+            "text": "[1]",
+            "silent": true
+          },
+          {
+            "text": " Café 🐇 ran. So she sat."
+          }
+        ],
+        [
+          {
+            "text": "[1] A note.",
+            "silent": true
+          }
+        ],
+        [
+          {
+            "text": "Down she came."
+          }
+        ]
+      ],
+      "canonical": "CHAPTERI.Alicewasbeginningtogetverytired.[1]Café🐇ran.Soshesat.[1]Anote.Downshecame.",
+      "fingerprint": "1-c51305f0f143fbc31d393443ac87e130075d73a80e8bf7a4b316ec58c273e450",
+      "sentences": [
+        {
+          "at": 0,
+          "text": "CHAPTER I."
+        },
+        {
+          "at": 9,
+          "text": "Alice was beginning to get very tired."
+        },
+        {
+          "at": 44,
+          "text": "Café 🐇 ran."
+        },
+        {
+          "at": 53,
+          "text": "So she sat."
+        },
+        {
+          "at": 71,
+          "text": "Down she came."
+        }
+      ]
+    },
+    {
+      "name": "spaces and invisible characters do not count, and accents are composed",
+      "blocks": [
+        [
+          {
+            "text": "The rab­bit⁠ sat.\n  The café‎ was​ shut."
+          }
+        ]
+      ],
+      "canonical": "Therabbitsat.Thecaféwasshut.",
+      "fingerprint": "1-2865ac792703df89e5b3a3a8a6033a220e74e6932b9dcada222e73911a6a7024",
+      "sentences": [
+        {
+          "at": 0,
+          "text": "The rabbit sat."
+        },
+        {
+          "at": 13,
+          "text": "The café‎ was shut."
+        }
+      ]
+    },
+    {
+      "name": "a position counts the characters of the composed text",
+      "blocks": [
+        [
+          {
+            "text": "xᄒ"
+          }
+        ],
+        [
+          {
+            "text": "ᅡ y. Z came."
+          }
+        ]
+      ],
+      "canonical": "x하y.Zcame.",
+      "fingerprint": "1-9802940fd3b486fa69c856aabbea245efa4bf1035563e29a3ecb4fc03a5f66a9",
+      "sentences": [
+        {
+          "at": 0,
+          "text": "xᄒ"
+        },
+        {
+          "at": 2,
+          "text": "ᅡ y."
+        },
+        {
+          "at": 4,
+          "text": "Z came."
+        }
+      ]
+    },
+    {
+      "name": "abbreviations, initials and quotations do not end a sentence",
+      "blocks": [
+        [
+          {
+            "text": "Mr. Darcy met J. R. Smith of the U.S. Army at St. Ives, No. 5."
+          }
+        ],
+        [
+          {
+            "text": "“Stop!” he said. “Why?” She ran… and fell. Then I. It cost 3.50 pounds."
+          }
+        ],
+        [
+          {
+            "text": "2. The bank"
+          }
+        ]
+      ],
+      "canonical": "Mr.DarcymetJ.R.SmithoftheU.S.ArmyatSt.Ives,No.5.“Stop!”hesaid.“Why?”Sheran…andfell.ThenI.Itcost3.50pounds.2.Thebank",
+      "fingerprint": "1-80c953f97cdecab3e8b57d30fe0fba7dee6e9759364848c13f149ba57195149a",
+      "sentences": [
+        {
+          "at": 0,
+          "text": "Mr. Darcy met J. R. Smith of the U.S. Army at St. Ives, No. 5."
+        },
+        {
+          "at": 48,
+          "text": "“Stop!” he said."
+        },
+        {
+          "at": 62,
+          "text": "“Why?”"
+        },
+        {
+          "at": 68,
+          "text": "She ran… and fell."
+        },
+        {
+          "at": 83,
+          "text": "Then I."
+        },
+        {
+          "at": 89,
+          "text": "It cost 3.50 pounds."
+        },
+        {
+          "at": 106,
+          "text": "2. The bank"
+        }
+      ]
+    },
+    {
+      "name": "a row of asterisks is text but not a sentence",
+      "blocks": [
+        [
+          {
+            "text": "The end."
+          }
+        ],
+        [
+          {
+            "text": "* * *"
+          }
+        ],
+        [
+          {
+            "text": "A line\nbreak."
+          }
+        ]
+      ],
+      "canonical": "Theend.***Alinebreak.",
+      "fingerprint": "1-8d8dabe0706dcb086afee1fea2fe70eb655f7fa6460010dde635c1d790bbf376",
+      "sentences": [
+        {
+          "at": 0,
+          "text": "The end."
+        },
+        {
+          "at": 10,
+          "text": "A line break."
+        }
+      ]
+    }
+  ]
+}

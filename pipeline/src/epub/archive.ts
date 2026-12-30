@@ -1,0 +1,81 @@
+import { readFile } from "node:fs/promises";
+import { crc32 } from "node:zlib";
+import * as yauzl from "yauzl";
+import { UnreadableBook } from "../ports.ts";
+
+/** Far above any real page, and low enough to survive a file made to exhaust memory. */
+const LARGEST_DOCUMENT = 100_000_000;
+
+export type Archive = {
+  /** The decoded text of a file inside, or undefined when there is none at that path. */
+  read(path: string): Promise<string | undefined>;
+};
+
+export async function openArchive(path: string): Promise<Archive> {
+  const data = await readFile(path).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === "ENOENT" ? new UnreadableBook("missing") : error;
+  });
+  if (!data.length) throw new UnreadableBook("damaged", "it is empty");
+  if (data.toString("latin1", 0, 2) !== "PK") throw new UnreadableBook("not-epub", data.toString("latin1", 0, 4) === "%PDF" ? "It looks like a PDF." : "");
+
+  const entries = new Map<string, yauzl.Entry>();
+  let zip: yauzl.ZipFile;
+  try {
+    zip = await yauzl.fromBufferPromise(data, { lazyEntries: true });
+    for await (const entry of zip.eachEntry()) entries.set(entry.fileName, entry);
+  } catch {
+    throw new UnreadableBook("damaged", "it is incomplete");
+  }
+
+  const archive: Archive = {
+    async read(name) {
+      const entry = entries.get(name);
+      if (!entry) return undefined;
+      if (entry.isEncrypted()) throw new UnreadableBook("protected", "a password");
+      if (entry.uncompressedSize > LARGEST_DOCUMENT) throw new UnreadableBook("damaged", `${name} is too large`);
+      const chunks: Buffer[] = [];
+      try {
+        for await (const chunk of await zip.openReadStreamPromise(entry)) chunks.push(chunk as Buffer);
+      } catch {
+        throw new UnreadableBook("damaged", `${name} is corrupt`);
+      }
+      const content = Buffer.concat(chunks);
+      if (crc32(content) !== entry.crc32) throw new UnreadableBook("damaged", `${name} is corrupt`);
+      return decode(content);
+    },
+  };
+  if (!entries.has("META-INF/container.xml")) throw new UnreadableBook("not-epub");
+  await refuseProtected(archive);
+  return archive;
+}
+
+/** Hidden fonts are not copy protection: the text is still in the clear. */
+const FONT_ALGORITHMS = new Set(["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"]);
+
+async function refuseProtected(archive: Archive): Promise<void> {
+  const has = async (path: string, mark: string) => (await archive.read(path))?.includes(mark);
+  if (await has("META-INF/license.lcpl", "")) throw new UnreadableBook("protected", "Readium LCP");
+  if (await has("META-INF/sinf.xml", "fairplay")) throw new UnreadableBook("protected", "Apple FairPlay");
+  if (await has("rights.xml", "kdrm")) throw new UnreadableBook("protected", "Kobo");
+  const encryption = (await archive.read("META-INF/encryption.xml")) ?? "";
+  const algorithms = [...encryption.matchAll(/EncryptionMethod[^>]*\bAlgorithm\s*=\s*["']([^"']+)/g)].map((match) => match[1]!);
+  if (algorithms.every((algorithm) => FONT_ALGORITHMS.has(algorithm))) return;
+  throw new UnreadableBook("protected", (await has("META-INF/rights.xml", "ns.adobe.com/adept")) ? "Adobe DRM" : "");
+}
+
+/** Valid UTF-8 wins over a `<meta>`, which tools often leave behind when they convert a page. */
+function decode(content: Buffer): string {
+  const start = content.subarray(0, 1024).toString("latin1");
+  const mark = start.startsWith("\xFF\xFE") ? "utf-16le" : start.startsWith("\xFE\xFF") ? "utf-16be" : undefined;
+  const declared = /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)/.exec(start.replace(/^\xEF\xBB\xBF/, ""))?.[1];
+  const meta = /<meta[^>]*\bcharset\s*=\s*["']?([\w-]+)/i.exec(start)?.[1];
+  for (const encoding of [mark, declared, "utf-8", meta]) {
+    if (!encoding) continue;
+    try {
+      return new TextDecoder(encoding, { fatal: true }).decode(content);
+    } catch {
+      // Not that encoding, or not one that exists: try the next.
+    }
+  }
+  return new TextDecoder("windows-1252").decode(content);
+}
