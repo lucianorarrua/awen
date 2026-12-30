@@ -1,13 +1,13 @@
 import { isCancel, select } from "@clack/prompts";
 import { join } from "node:path";
-import { toBook, type Section } from "./book.ts";
+import { toBook, type Sentence } from "./book.ts";
 import { CANCELLED, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { saveFile } from "./files.ts";
 import { chosenBefore, languageOf } from "./generate.ts";
 import { printable } from "./listing.ts";
-import { narrationWith } from "./narration.ts";
-import { Refusal, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress, type ToNarrate, type Voice } from "./ports.ts";
+import { narrationWith, toNarrate } from "./narration.ts";
+import { Refusal, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress, type Voice } from "./ports.ts";
 
 /** How long a sample is at least. */
 const SAMPLE_SECONDS = 28;
@@ -53,7 +53,9 @@ export async function narrator(path: string, options: NarratorOptions, { reader,
     () => model.close(),
     async () => {
       for (const voice of voices) {
-        const { audio, text } = await sample(chapter, narrationWith(model, progress, { fingerprint: book.fingerprint, voice: voice.name, decoder }), encode);
+        // A chapter that is too short for a sample goes on into the next ones.
+        const blocks = chapters.slice(options.chapter - 1).flatMap((one) => one.blocks);
+        const { audio, text } = await sample(blocks, narrationWith(model, progress, { fingerprint: book.fingerprint, voice: voice.name, decoder }), encode);
         const file = join(folder, `${voice.name}${decoder === "full" ? " full" : ""}`);
         await saveFile(`${file}.mp3`, audio);
         await saveFile(`${file}.txt`, `${text}\n`);
@@ -89,9 +91,9 @@ function voiceNamed(name: string, { voices }: NarrationModel): Voice {
   throw new Refusal(`There is no voice called "${name}". There are: ${voices.map((one) => one.name).join(", ")}.`);
 }
 
-/** The start of a chapter, sentence by sentence until it is long enough. */
-async function sample(chapter: Section, narration: ReturnType<typeof narrationWith>, encode: Encode): Promise<{ audio: Buffer; text: string }> {
-  const sentences: ToNarrate[] = chapter.blocks.flatMap((block) => block.map(({ text }, i) => ({ text, words: [], endsBlock: i === block.length - 1 })));
+/** The start of some text, sentence by sentence until it is long enough. */
+async function sample(blocks: Sentence[][], narration: ReturnType<typeof narrationWith>, encode: Encode): Promise<{ audio: Buffer; text: string }> {
+  const sentences = toNarrate(blocks);
   const said: string[] = [];
   async function* samples() {
     let length = 0;

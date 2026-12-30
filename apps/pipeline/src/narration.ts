@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { wordsIn, type Sentence } from "./book.ts";
 import { loudness } from "./loudness.ts";
-import type { Decoder, Narration, NarrationModel, Progress } from "./ports.ts";
+import type { Decoder, Narration, NarrationModel, Progress, Saying, ToNarrate } from "./ports.ts";
 
 /** Every passage ends up this loud, in LUFS. */
 const LOUDNESS = -20;
@@ -10,6 +11,10 @@ const KNEE = 10 ** (-1.5 / 20);
 const [SENTENCE_PAUSE, BLOCK_PAUSE] = [0.3, 0.6];
 /** Every first try uses the same one, so that it can be asked for again. */
 export const FIRST_SEED = 1;
+
+/** The sentences of some blocks, as a narration takes them. */
+export const toNarrate = (blocks: Sentence[][]): (Sentence & ToNarrate)[] =>
+  blocks.flatMap((block) => block.map((sentence, i) => ({ ...sentence, words: wordsIn(sentence.text), endsBlock: i === block.length - 1 })));
 
 /** Which Book is being read, and how. */
 export type Reading = { fingerprint: string; voice: string; decoder: Decoder };
@@ -46,7 +51,7 @@ export function narrationWith(model: NarrationModel, progress: Progress, { finge
 }
 
 /** What identifies a passage: everything that changes how it sounds. */
-export const passageKey = (model: string, text: string, { voice, decoder, seed }: { voice: string; decoder: Decoder; seed: number }): string =>
+export const passageKey = (model: string, text: string, { voice, decoder, seed }: Saying): string =>
   createHash("sha256").update(JSON.stringify([model, voice, decoder, seed, text])).digest("hex");
 
 /** Without the silence around what is said, and fading in and out so that the cut is not heard. */

@@ -1,10 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { closeSync, openSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
+import { request } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { setPriority } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Refusal, type Decoder, type NarrationModel, type Saying } from "../ports.ts";
 import type { Environment } from "../opus.ts";
@@ -15,6 +18,11 @@ import { BACKBONE, DECODER_FILES, RELEASE, VOICES, voiceCodes } from "./release.
 const SAMPLE_RATE = 44_100;
 /** What the server calls each decoder. */
 const DECODER_IDS = { small: "keep2_plain", full: "full_mr" } as const;
+
+/** The source of the server and the weights that make the sound: a change to any can change how a passage sounds. */
+const MODEL = createHash("sha256")
+  .update(JSON.stringify([RELEASE.commit, ...RELEASE.files.filter(({ path }) => path.endsWith(".gguf")).map(({ sha256 }) => sha256)]))
+  .digest("hex");
 
 /** ZONOS3-Mini, run by its own server, which `setup` builds. The server starts with the first thing to say. */
 export function zonos3(dataFolder: string, env: Environment): NarrationModel {
@@ -47,7 +55,7 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
   }
 
   return {
-    id: `zonos3-mini ${RELEASE.commit.slice(0, 7)}`,
+    id: `zonos3-mini ${MODEL.slice(0, 12)}`,
     sampleRate: SAMPLE_RATE,
     voices: VOICES.map(({ name, description, suggestedFor }) => ({ name, description, suggestedFor })),
     async check(language, decoder) {
@@ -65,9 +73,7 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
       decoders.add(decoder);
       const url = await (server ??= start());
       const body = { text, seed, decoder: DECODER_IDS[decoder], language: "en_us", laci: true, speaker_mode: "reference", speaker_reference_codes: codes, stream: false, format: "wav" };
-      const response = await fetch(`${url}/v2/generate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
-        .then(async (answer) => ({ ok: answer.ok, content: Buffer.from(await answer.arrayBuffer()) }))
-        .catch(() => undefined);
+      const response = await post(`${url}/v2/generate`, body).catch(() => undefined);
       if (!response) throw new Refusal(`The voice model stopped. What it said is in ${paths.serverLog}. Run the same command again to continue.`);
       const sound = response.ok ? readWav(response.content) : undefined;
       if (!sound || sound.sampleRate !== SAMPLE_RATE || !sound.samples.length) {
@@ -82,6 +88,17 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
       server = undefined;
     },
   };
+}
+
+/** Waits however long it takes, which `fetch` does not: a long sentence with the full decoder is minutes of work. */
+function post(url: string, body: unknown): Promise<{ ok: boolean; content: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const sent = request(url, { method: "POST", headers: { "content-type": "application/json" } }, (answer) => {
+      buffer(answer).then((content) => resolve({ ok: answer.statusCode === 200, content }), reject);
+    });
+    sent.on("error", reject);
+    sent.end(JSON.stringify(body));
+  });
 }
 
 const allThere = (files: string[]): Promise<boolean> => Promise.all(files.map((file) => access(file))).then(() => true, () => false);

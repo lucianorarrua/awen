@@ -101,7 +101,9 @@ function parseCommand(args: string[]): Command | undefined {
   if (name === "narrator") {
     const { chapter = "1", choose, voices } = values;
     if (!/^\d{1,6}$/.test(chapter) || Number(chapter) < 1) throw new TypeError(`"${chapter}" is not the number of a chapter.`);
-    return { name, path, options: { choose, voices: voices?.split(",").filter((voice) => voice.trim()), chapter: Number(chapter), decoder, language } };
+    const names = voices?.split(",").filter((voice) => voice.trim());
+    if (names && !names.length) throw new TypeError("--voices needs a name, such as --voices rupert.");
+    return { name, path, options: { choose, voices: names, chapter: Number(chapter), decoder, language } };
   }
 
   const { chapters, output, binding } = values;

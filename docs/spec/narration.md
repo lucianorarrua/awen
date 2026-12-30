@@ -15,7 +15,7 @@ A Book is read aloud by a speech model on the laptop, [ZONOS3-Mini](../adr/0007-
 
 `narrator <book.epub>` chooses the voice of one Book, which has to be [inspected](inspect.md) first.
 
-It makes a sample of about 30 seconds from the start of a chapter with each of the suggested voices, as an MP3 file with its text beside it in a `.txt`, in the Book's folder of the data folder. In a terminal it then asks which one reads the Book, and cancelling changes nothing.
+It makes a sample of about 30 seconds from the start of a chapter (going on into the next ones when it is too short) with each of the suggested voices, as an MP3 file with its text beside it in a `.txt`, in the Book's folder of the data folder. In a terminal it then asks which one reads the Book, and cancelling changes nothing.
 
 | Voice | Suggested for |
 |---|---|

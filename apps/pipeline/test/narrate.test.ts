@@ -76,6 +76,12 @@ test("makes samples of about half a minute with the suggested voices, and keeps 
   assert.match(listed.out, /choose with --choose, such as --choose Imogen\./);
 });
 
+test("goes on into the next chapter when one is too short for a sample", async () => {
+  const { data, narrator } = await ready();
+  await narrator(["--voices", "rupert"]);
+  assert.match(await readFile(join(await samplesOf(data), "Rupert.txt"), "utf8"), /^One .*She slept until the evening came\.\n$/);
+});
+
 test("refuses a voice, a chapter or a language that it cannot read with", async () => {
   const { data, narrator } = await ready();
   for (const [args, message] of [

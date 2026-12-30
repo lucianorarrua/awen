@@ -83,8 +83,11 @@ export async function generate(path: string, options: GenerateOptions, { reader,
         },
       }),
   );
-  const others = chosen.chapters.filter(({ start }) => !chapters.some((chapter) => chapter.start === start));
-  await progress.saveNarration(book.fingerprint, { ...chosen, chapters: [...others, ...chapters.map(({ start }) => ({ start, narrator, decoder }))] });
+  // Read again: hours may have passed, and another Narrator may have been chosen meanwhile.
+  const latest = (await progress.loadNarration(book.fingerprint)) ?? chosen;
+  const made = new Set(chapters.map(({ start }) => start));
+  const others = latest.chapters.filter(({ start }) => !made.has(start));
+  await progress.saveNarration(book.fingerprint, { ...latest, chapters: [...others, ...[...made].map((start) => ({ start, narrator, decoder }))] });
   const { size } = await stat(output);
   stdout.write(`Saved ${printable(output)} (${(size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\n`);
   return 0;
@@ -92,11 +95,19 @@ export async function generate(path: string, options: GenerateOptions, { reader,
 
 /** A Book should sound the same from one chapter to the next, so a change of Narrator is said. */
 function warnAboutOthers({ narrator, chapters }: BookNarration, narrated: Section[], now: Section[], stdout: Terminal["stdout"]): void {
-  const others = chapters.filter((chapter) => chapter.narrator !== narrator && !now.some(({ start }) => start === chapter.start));
-  for (const other of new Set(others.map((chapter) => chapter.narrator))) {
-    const numbers = others.filter((chapter) => chapter.narrator === other).map(({ start }) => narrated.findIndex((section) => section.start === start) + 1);
-    const list = numbers.filter(Boolean).sort((a, b) => a - b);
-    if (list.length) stdout.write(`Warning: ${list.length === 1 ? "chapter" : "chapters"} ${asRanges(list)} of this book ${list.length === 1 ? "was" : "were"} generated with ${other}, not with ${narrator}.\n`);
+  const made = new Set(now.map(({ start }) => start));
+  const numberOf = new Map(narrated.map(({ start }, i) => [start, i + 1]));
+  const others = new Map<string, number[]>();
+  for (const chapter of chapters) {
+    const number = numberOf.get(chapter.start);
+    if (chapter.narrator === narrator || made.has(chapter.start) || !number) continue;
+    const list = others.get(chapter.narrator);
+    if (list) list.push(number);
+    else others.set(chapter.narrator, [number]);
+  }
+  for (const [other, numbers] of others) {
+    const list = numbers.sort((a, b) => a - b);
+    stdout.write(`Warning: ${list.length === 1 ? "chapter" : "chapters"} ${asRanges(list)} of this book ${list.length === 1 ? "was" : "were"} generated with ${other}, not with ${narrator}.\n`);
   }
 }
 
