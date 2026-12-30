@@ -18,6 +18,7 @@
   const query = new URLSearchParams(location.search);
   const root = document.documentElement;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const sideways = matchMedia("(orientation: landscape) and (max-height: 520px)");
   const id = query.get("book") === "candle" ? "candle" : "willows";
   // The way to the Library keeps what the address says about the phone.
   const library = (more) => `library.html?${new URLSearchParams([...[...query].filter(([name]) => ["theme", "scale", "read", "bars", "new", "gone"].includes(name)), ["last", id], ["palette", root.dataset.palette], ...Object.entries(more)])}`;
@@ -435,10 +436,11 @@
     });
   }
 
-  // Where the dock starts, or the end of the screen when the dock stands at the side.
+  // Where the dock or the settings start, or the end of the screen when they stand at the side.
   function floor() {
-    const box = dock.getBoundingClientRect();
-    return box.width < innerWidth / 2 ? innerHeight : box.top;
+    if (sideways.matches) return innerHeight;
+    // The panel by its height: while it rises, its box is still on the way.
+    return state.tuning ? innerHeight - panel.offsetHeight : dock.getBoundingClientRect().top;
   }
   const barHeight = () => bar.offsetHeight;
   const ceiling = () => Math.max(innerHeight * 0.12, barHeight() + 24);
@@ -587,9 +589,12 @@
     paint();
   }
 
+  // An unknown suggestion, or none, is ruled.
+  const suggested = BINDINGS.includes(book.binding) ? book.binding : "ruled";
+
   // What the address says is what the reader chose. A Binding or a Palette that is not there is what the Book suggests.
   function dress() {
-    const binding = BINDINGS.includes(query.get("binding")) ? query.get("binding") : BINDINGS.includes(book.binding) ? book.binding : "ruled";
+    const binding = BINDINGS.includes(query.get("binding")) ? query.get("binding") : suggested;
     root.dataset.binding = binding;
     root.dataset.palette = PALETTES.includes(query.get("palette")) ? query.get("palette") : OWN_PALETTE[binding];
     if (query.get("theme")) root.dataset.theme = query.get("theme");
@@ -601,7 +606,7 @@
 
   // Changes what the page looks like, and the first sentence in sight stays where it is: the spoken one, if it can be seen.
   function hold(change) {
-    const seen = ({ el }) => { const box = el.getBoundingClientRect(); return box.bottom > 0 && box.top < (panel.offsetWidth < innerWidth / 2 ? innerHeight : panel.getBoundingClientRect().top || innerHeight); };
+    const seen = ({ el }) => { const box = el.getBoundingClientRect(); return box.bottom > 0 && box.top < floor(); };
     const { el } = seen(current()) ? current() : sentences.find(seen) ?? current();
     const top = el.getBoundingClientRect().top;
     byHand = false;
@@ -616,8 +621,6 @@
     hold(() => {
       if (value) query.set(name, value);
       else query.delete(name);
-      // A Binding brings its own Palette unless the reader chose another one.
-      if (name === "binding" && query.get("palette") === OWN_PALETTE[root.dataset.binding]) query.delete("palette");
       dress();
     });
     history.replaceState(null, "", `?${query}`);
@@ -637,13 +640,13 @@
     slider.value = size;
     slider.style.setProperty("--at", `${((size - SIZE.least) / (SIZE.most - SIZE.least)) * 100}%`);
     $(".size-value", panel).textContent = size;
-    $(".smaller", panel).disabled = size === SIZE.least;
-    $(".larger", panel).disabled = size === SIZE.most;
+    // Not `disabled`, which would drop the focus out of the panel.
+    $(".smaller", panel).setAttribute("aria-disabled", size === SIZE.least);
+    $(".larger", panel).setAttribute("aria-disabled", size === SIZE.most);
     // The words never pass 48px, so with a large font the last steps change nothing.
-    $(".capped", panel).hidden = !(size < SIZE.most && parseFloat(getComputedStyle($(".original")).fontSize) >= 48);
+    $(".capped", panel).hidden = parseFloat(getComputedStyle($(".original")).fontSize) < 48;
     const chosen = { theme: query.get("theme") || "", binding: root.dataset.binding, palette: root.dataset.palette };
     for (const button of panel.querySelectorAll(".options button")) button.setAttribute("aria-pressed", button.value === chosen[button.parentNode.dataset.of]);
-    const suggested = BINDINGS.includes(book.binding) ? book.binding : "ruled";
     $(".suggested", panel).hidden = chosen.binding === suggested && chosen.palette === OWN_PALETTE[suggested];
   }
 
@@ -660,7 +663,7 @@
         button.value = value;
         button.innerHTML = (of === "palette" ? `<span class="swatch" data-palette="${value}" aria-hidden="true"><i></i><i></i></span>` : "") + label;
         // Choosing the Book's own look is choosing nothing, so that a later suggestion can still arrive.
-        const own = of === "binding" ? book.binding || "ruled" : of === "palette" ? null : "";
+        const own = of === "binding" ? suggested : of === "palette" ? null : "";
         button.onclick = () => set(of, value === (own ?? OWN_PALETTE[root.dataset.binding]) ? null : value);
         return button;
       }));
@@ -672,6 +675,12 @@
     $(".suggested", panel).onclick = () => { set("palette", null); set("binding", null); panel.focus({ preventScroll: true }); };
     $(".done", panel).onclick = () => closeSettings();
     $(".bar .settings").onclick = openSettings;
+    // Turning the phone moves the panel, and with it what is in sight.
+    addEventListener("resize", () => {
+      if (!state.tuning) return;
+      showSettings();
+      reveal();
+    });
     // A touch on the page above closes the settings and does nothing else. Scrolling it does not.
     document.addEventListener("click", (event) => {
       if (!state.tuning || panel.contains(event.target)) return;
@@ -695,12 +704,13 @@
     showSettings();
     paint();
     panel.focus({ preventScroll: true });
-    if (!sighted) return;
-    // What was being read comes to the part of the page that stays in sight, if the panel would cover it.
-    const box = current().el.getBoundingClientRect();
-    const floorOfPage = panel.offsetWidth < innerWidth / 2 ? innerHeight : innerHeight - panel.offsetHeight;
-    const top = parseFloat(getComputedStyle(root).getPropertyValue("--inset-top")) || 0;
-    if (box.top < top + 8 || box.bottom > floorOfPage - 16) glide(scrollY + box.top - top - 24);
+    if (sighted) reveal();
+  }
+  // What was being read comes to the part of the page that stays in sight, if the panel would cover it.
+  function reveal() {
+    const { top, bottom } = place();
+    const inset = parseFloat(getComputedStyle(root).getPropertyValue("--inset-top")) || 0;
+    if (top < inset + 8 || bottom > floor() - 16) glide(scrollY + top - inset - 24);
   }
   function closeSettings() {
     cancelAnimationFrame(gliding);
