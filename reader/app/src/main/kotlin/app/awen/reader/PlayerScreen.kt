@@ -29,7 +29,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.Util
 import kotlinx.coroutines.delay
 
-private data class PlayerView(
+private data class PlayerSnapshot(
     val title: String,
     val positionMs: Long,
     val durationMs: Long?,
@@ -39,10 +39,11 @@ private data class PlayerView(
 
 @Composable
 fun PlayerScreen(player: Player?, onChooseAudio: () -> Unit) {
-    var view by remember { mutableStateOf<PlayerView?>(null) }
+    if (player == null) return // Still connecting, so whether an audio was chosen is not known yet.
+    var snapshot by remember(player) { mutableStateOf(player.snapshot()) }
     LaunchedEffect(player) {
-        while (player != null) {
-            view = player.view()
+        while (true) {
+            snapshot = player.snapshot()
             delay(REFRESH_MS)
         }
     }
@@ -55,21 +56,19 @@ fun PlayerScreen(player: Player?, onChooseAudio: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val current = view
-        if (player == null || current == null) {
-            Text(stringResource(R.string.nothing_chosen))
-        } else {
-            Playback(player, current)
+        when (val now = snapshot) {
+            null -> Text(stringResource(R.string.nothing_chosen))
+            else -> Playback(player, now)
         }
         OutlinedButton(onClick = onChooseAudio) { Text(stringResource(R.string.choose_audio)) }
     }
 }
 
 @Composable
-private fun Playback(player: Player, view: PlayerView) {
-    Text(view.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-    Text(listOfNotNull(view.positionMs, view.durationMs).joinToString(" / ", transform = ::clock))
-    if (view.failed) {
+private fun Playback(player: Player, now: PlayerSnapshot) {
+    Text(now.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+    Text(listOfNotNull(now.positionMs, now.durationMs).joinToString(" / ", transform = ::clock))
+    if (now.failed) {
         Text(
             stringResource(R.string.cannot_play),
             color = MaterialTheme.colorScheme.error,
@@ -77,7 +76,7 @@ private fun Playback(player: Player, view: PlayerView) {
         )
     }
     Button(onClick = { Util.handlePlayPauseButtonAction(player) }) {
-        Text(stringResource(if (view.showsPlay) R.string.play else R.string.pause))
+        Text(stringResource(if (now.showsPlay) R.string.play else R.string.pause))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         OutlinedButton(onClick = player::seekBack) { Text(stringResource(R.string.skip_back)) }
@@ -85,8 +84,8 @@ private fun Playback(player: Player, view: PlayerView) {
     }
 }
 
-private fun Player.view(): PlayerView? = currentMediaItem?.let {
-    PlayerView(
+private fun Player.snapshot(): PlayerSnapshot? = currentMediaItem?.let {
+    PlayerSnapshot(
         title = it.mediaMetadata.title.toString(),
         positionMs = currentPosition,
         durationMs = duration.takeIf { length -> length != C.TIME_UNSET },

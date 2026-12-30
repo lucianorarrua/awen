@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -54,12 +55,12 @@ class MainActivity : ComponentActivity() {
 
     private fun connect() {
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token).buildAsync()
-        connection = future
-        future.addListener(
-            { if (connection === future) controller = future.get() },
-            ContextCompat.getMainExecutor(this),
-        )
+        connection = MediaController.Builder(this, token).buildAsync()
+        whenConnected {
+            // A restored audio is not open yet, and cannot be skipped until it is.
+            if (it.playbackState == Player.STATE_IDLE) it.prepare()
+            controller = it
+        }
     }
 
     private fun play(audio: Uri) {
@@ -70,17 +71,18 @@ class MainActivity : ComponentActivity() {
             .setMediaMetadata(MediaMetadata.Builder().setTitle(titleOf(audio)).build())
             .build()
         // The file picker covers this screen, so its answer can arrive before the player is connected.
+        whenConnected {
+            it.setMediaItem(item)
+            it.prepare()
+            it.play()
+        }
+    }
+
+    /** Does nothing if the screen is left before the connection is ready. */
+    private fun whenConnected(action: (MediaController) -> Unit) {
         val future = connection ?: return
         future.addListener(
-            {
-                if (connection === future) {
-                    future.get().run {
-                        setMediaItem(item)
-                        prepare()
-                        play()
-                    }
-                }
-            },
+            { if (connection === future) action(future.get()) },
             ContextCompat.getMainExecutor(this),
         )
     }

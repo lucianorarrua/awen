@@ -35,9 +35,8 @@
             </intent-filter>
         </service>
 
-        <!-- Lets the lock screen and headset buttons start playback after Android stopped the service. -->
         <receiver
-            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:name=".PlayButtonReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />

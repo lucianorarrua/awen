@@ -7,11 +7,14 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -38,7 +41,9 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         memory = PlaybackMemory(PreferencesPlaybackStorage(this))
-        player = ExoPlayer.Builder(this)
+        // Without constant bitrate seeking, a plain AAC or MP3 file could not skip or resume.
+        val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+        player = ExoPlayer.Builder(this, DefaultMediaSourceFactory(this, extractors))
             .setAudioAttributes(SPEECH, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -47,7 +52,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
         memory.resumePoint?.let { player.setMediaItem(it.toMediaItem(), it.positionMs) }
         player.addListener(PositionSaver())
-        session = MediaLibrarySession.Builder(this, player, SessionCallback())
+        session = MediaLibrarySession.Builder(this, SkippingPlayer(player), SessionCallback())
             .setSessionActivity(openApp())
             .setMediaButtonPreferences(
                 listOf(
@@ -90,6 +95,14 @@ class PlaybackService : MediaLibraryService() {
             .setPlayerCommand(command)
             .setSlots(slot)
             .build()
+
+    /**
+     * Skips back when a headset or a car asks for the previous track. With one audio there is no
+     * previous track, and Media3 would jump to the beginning and lose the listener's place.
+     */
+    private class SkippingPlayer(player: Player) : ForwardingPlayer(player) {
+        override fun seekToPrevious() = seekBack()
+    }
 
     /** Saves at every pause and jump, and regularly in between in case the process is killed. */
     private inner class PositionSaver : Player.Listener {

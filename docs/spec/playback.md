@@ -13,6 +13,7 @@ The reader plays one audio file chosen from the phone's storage. There is no Lib
 
 - Audio keeps playing with the phone locked, with another app open, and after the app is closed while it plays.
 - The lock screen has play, pause, back 10 seconds and forward 10 seconds.
+- A headset or car button for the previous track goes back 10 seconds. It never restarts the audio.
 - Unplugging the headphones pauses the audio. It stays paused.
 - An incoming call pauses the audio, which continues when the call ends. Another app that needs the sound for a moment has the same effect.
 
@@ -22,6 +23,7 @@ The reader remembers one audio and the position reached in it. Play continues fr
 
 - The position is saved at every pause and every jump, and every 5 seconds while playing. If the app is killed while it plays, at most those 5 seconds are heard again.
 - Audio that played to its end starts over.
+- A file whose format does not allow jumping starts over, and its skip buttons do nothing.
 - A saved position that cannot be read counts as none.
 
 The rules for what is remembered are in [`cases/playback-position.json`](cases/playback-position.json). Every reader runs them as tests. Each case starts with nothing saved, takes its `steps` in order and ends with the expected `resume`, where `null` means there is nothing to continue. The steps are:

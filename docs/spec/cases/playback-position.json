@@ -41,5 +41,14 @@
     "name": "there is nothing to resume before an audio is chosen",
     "steps": [],
     "resume": null
+  },
+  {
+    "name": "choosing the same audio again starts it from the beginning",
+    "steps": [
+      { "do": "choose", "audio": "a", "title": "Chapter 1" },
+      { "do": "reach", "audio": "a", "positionMs": 65000 },
+      { "do": "choose", "audio": "a", "title": "Chapter 1" }
+    ],
+    "resume": { "audio": "a", "title": "Chapter 1", "positionMs": 0 }
   }
 ]
