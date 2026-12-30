@@ -223,7 +223,7 @@ components:
 
 # Design System: awen
 
-This is the visual reference for the Android app (`apps/android/`, Kotlin and Jetpack Compose). It was designed as mobile web: `design/reader.html` shows it working, and the browser prototype itself is never shipped. 1px there is 1dp here, and 1rem is 16sp. The reading screen and its word card are designed so far; the Library and the settings will be built on this same system. What the screen does is in `.impeccable/surfaces/design-reader-html.md`.
+This is the visual reference for the Android app (`apps/android/`, Kotlin and Jetpack Compose). It was designed as mobile web: `design/library.html` and `design/reader.html` show it working, and the browser prototype itself is never shipped. 1px there is 1dp here, and 1rem is 16sp. The reading screen with its word card, and the Library, are designed so far; the settings will be built on this same system. What each screen does is in `.impeccable/surfaces/`.
 
 ## Overview
 
@@ -313,6 +313,7 @@ In Compose, a Palette is an immutable class with these sixteen colors, provided 
 - **Word card:** the word (600) at 1.1765 of the card's text, its pronunciation (phonetic, 400) at 0.8824, and its meaning (italic 400, the slant of every translation). The card's text is 0.7 of the reading text, from 17sp to 26dp, with a line height of 1.4.
 - **Control value** (500, 18/28sp, tabular lining figures) and **control label** (400, 13sp).
 - **Top bar** (400, 13/18sp).
+- **Library:** the screen's name (600, 20sp), the title of a Book in the list and of a chapter (600, 17/22sp), its title on its own page (600, 22/28sp), and authors, notes and progress (400, 14/20sp). These are content and follow the phone's font scale up to 200%. Dock, top bar and import panel stop where those of the reading screen stop.
 
 ### Named Rules
 **The Words Come First Rule.** The reading text and the translation follow the phone's font scale up to 48dp. The type of the dock and the bars stops earlier, so that it never collides: values at 21dp, notices and choices at 18dp, labels at 16dp.
@@ -335,6 +336,13 @@ One column of text between two columns of controls: 48dp, the words, 48dp, with 
 The spoken sentence is comfortable between 12% of the screen from the top, or 24dp under the top bar if that is lower, and 10% above the dock. When it is not, the page brings its top to 24% of the screen, or to the upper limit if the sentence is long.
 
 Every target is at least 48 by 48dp, and those of the sentences fill their margin. Draw edge to edge, and keep the page, the top bar and the dock clear of the camera and the system bars.
+
+### Library
+The Library belongs to no Book, so it wears what a Book that suggests nothing wears: `ruled` and `oxblood`. The theme is the reader's, as everywhere.
+
+- **Row:** a cover 64dp wide at 2:3, 16dp, and the words; 16dp of margin and padding, with a 1dp `rule` between rows.
+- **A Book's page:** a cover 96dp wide beside the title, then its chapters, rows of at least 64dp with 28dp at the sides. When there is no room for 20 characters of 16sp beside the cover, the title goes under it.
+- **Dock:** 16dp on the left and 12dp on the right, the words and a play button 88 by 64dp. On its side they stack, in 168dp.
 
 ## Elevation & Depth
 
@@ -405,6 +413,24 @@ One at a time, in `voice` and `voice-ink`, across the top of the dock. What happ
 ### Top bar
 Library on the left; the chapter, the share heard and the minutes left in the center; settings on the right. On `ground`, with a line of `rule` below. It is there only while the voice is not leading.
 
+### Book row
+Cover, title (up to 3 lines), author (up to 2), progress line and a note: "56% heard · 7 of 12 chapters here", or "Not started". The whole row opens the Book.
+
+### Progress line
+4dp, `rule` for the whole Book and `quiet` for what was heard, closed by 3dp of `ink`: the Dim Progress Rule. The note says it in words.
+
+### Cover
+The image of the Book Package, never cropped to another shape than 2:3 without keeping its center. In the dark it is drawn at 65% of its brightness. A Book without one gets a double frame of `ink`, 4dp in all, around the first letter of its title.
+
+### Chapter row
+Title and a note: its minutes, "Heard" before them once it was, or "You are here" and the minutes left. The chapter the voice is in is turned over like the spoken sentence, with the edges of the Binding. A chapter that is not on the phone has its title in regular weight and says "Not on this phone · Import"; touching it imports.
+
+### Continue
+The dock of the Library: "Continue" (or "Start"), the Book and its chapter with the minutes left, and play. The whole dock answers. On a Book's page it is about that Book, and names the chapter. With an empty Library it is one button, "Import a book", in `press`.
+
+### Import panel
+On top of the dock, in `voice`: what is happening or what happened, in bold, then why, and its actions at the lower right. While importing it has a 6dp bar, outlined in `voice-quiet` and filled with `voice-ink`, the share done and "Cancel". On its side it opens to the left of the dock. It is the Library's notice, with room for a sentence.
+
 ### Focus
 A 2dp outline in the color of the content, 4dp inside the edge.
 
@@ -436,3 +462,4 @@ A 2dp outline in the color of the content, 4dp inside the edge.
 - **Don't** put shadows, gradients, glass, paper or cloth textures on anything. The pattern is drawn, not imitated.
 - **Don't** round, blur or tilt the woven edge, and don't use either pattern where it says nothing.
 - **Don't** move the text to make room for a control.
+- **Don't** turn the Library into a catalog: no search, shelves, ratings or recommendations.
