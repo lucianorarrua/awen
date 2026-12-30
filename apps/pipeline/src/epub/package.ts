@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { ChildNode, Document, Element, ParentNode } from "domhandler";
 import { DomHandler, Parser, type ParserOptions } from "htmlparser2";
-import { UnreadableBook } from "../ports.ts";
+import { UnreadableBook, type Image } from "../ports.ts";
 import type { Archive } from "./archive.ts";
 import { childElements, cleanText, elements, findAll, nameOf, textOf, typesOf } from "./markup.ts";
 
@@ -15,7 +15,17 @@ export type Page = {
   /** The file marks it as outside the reading order. */
   auxiliary: boolean;
 };
-export type Package = { title: string; author: string; language: string; pages: Page[]; contents: ContentsEntry[] };
+export type Package = {
+  title: string;
+  /** The first one named, whatever they did. */
+  author: string;
+  /** Without those who did something else, such as the illustrator. */
+  authors: string[];
+  language: string;
+  pages: Page[];
+  contents: ContentsEntry[];
+  cover(): Promise<Image | undefined>;
+};
 
 /** Far above any real book, and low enough for what walks the tree to finish. */
 const DEEPEST = 1_000;
@@ -116,14 +126,26 @@ export async function readPackage(archive: Archive): Promise<Package> {
   const ncx = items.get(spine.attribs.toc) ?? all.find((item) => item["media-type"] === "application/x-dtbncx+xml");
   if (!contents.length && ncx?.href) {
     const path = resolve(root, ncx.href).page;
+    const map = findAll(parse(path, (await archive.read(path)) ?? "", XML), "navmap")[0];
+    // The first text inside each element, and what it says. Points can be deep inside each other, so none looks for its own.
+    const labels = new Map<ParentNode, Element>();
+    for (const text of map ? findAll(map, "text") : []) {
+      for (let node = text.parent; node && !labels.has(node); node = node.parent) labels.set(node, text);
+    }
+    const titles = new Map<Element, string>();
+    const titleOf = (point: Element): string => {
+      const label = labels.get(point);
+      if (!label) return "";
+      const title = titles.get(label) ?? textOf(label);
+      titles.set(label, title);
+      return title;
+    };
     const walk = (node: ParentNode, parent: ContentsEntry | undefined) => {
       for (const point of childElements(node).filter((child) => nameOf(child) === "navpoint")) {
-        const label = findAll(point, "text")[0];
         const source = childElements(point).find((child) => nameOf(child) === "content")?.attribs.src;
-        walk(point, add(path, source, label ? textOf(label) : "", parent));
+        walk(point, add(path, source, titleOf(point), parent));
       }
     };
-    const map = findAll(parse(path, (await archive.read(path)) ?? "", XML), "navmap")[0];
     if (map) walk(map, undefined);
   }
 
@@ -131,5 +153,41 @@ export async function readPackage(archive: Archive): Promise<Package> {
     const element = findAll(opf, name)[0];
     return element ? textOf(element) : "";
   };
-  return { title: metadata("title") || "Untitled", author: metadata("creator"), language: metadata("language"), pages: [...pages.values()], contents };
+  const metas = findAll(opf, "meta");
+  const isRole = (element: Element): boolean => nameOf(element) === "meta" && element.attribs.property === "role";
+  for (const outer of elements(opf)) {
+    if (nameOf(outer) !== "creator" && !isRole(outer)) continue;
+    // Stopping at the first one keeps this to a single pass: until then, none is inside another.
+    for (const inner of elements(outer)) {
+      if (nameOf(inner) === "creator" || isRole(inner)) throw new UnreadableBook("damaged", "it has authors or roles inside each other");
+    }
+  }
+  /** What the file says apart that each id did. */
+  const refined = new Map<string, Set<string>>();
+  for (const meta of metas) {
+    const { refines } = meta.attribs;
+    if (!refines?.startsWith("#") || !isRole(meta)) continue;
+    const role = textOf(meta).toLowerCase();
+    if (!role) continue;
+    const id = refines.slice(1);
+    refined.set(id, (refined.get(id) ?? new Set()).add(role));
+  }
+  const isAuthor = ({ attribs }: Element): boolean => {
+    const role = (attribs["opf:role"] ?? "").trim().toLowerCase();
+    const others = attribs.id ? refined.get(attribs.id) : undefined;
+    return (!role && !others) || role === "aut" || Boolean(others?.has("aut"));
+  };
+  const authors = findAll(opf, "creator").filter(isAuthor).map(textOf).filter(Boolean);
+
+  const coverName = metas.find(({ attribs }) => attribs.name === "cover")?.attribs.content;
+  const cover = all.find((item) => item.properties?.split(/\s+/).includes("cover-image")) ?? (coverName ? (items.get(coverName) ?? all.find(({ href }) => href === coverName)) : undefined);
+  return {
+    title: metadata("title") || "Untitled",
+    author: metadata("creator"),
+    authors: [...new Set(authors)],
+    language: metadata("language"),
+    pages: [...pages.values()],
+    contents,
+    cover: async () => (cover?.href ? archive.readImage(resolve(root, cover.href).page) : undefined),
+  };
 }

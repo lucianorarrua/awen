@@ -29,8 +29,30 @@ test("refuses a file made to exhaust the computer, and says why", { timeout: 60_
   await refuses(pages(2, "<b/>".repeat(2_600_000)), /^book\.epub is damaged: it has too many tags\./);
 });
 
+test("refuses authors and roles inside each other, whose text would be read again for each", { timeout: 10_000 }, async () => {
+  const role = '<meta refines="#a" property="role">';
+  const wrong: [string, string][] = [["<creator>", "</creator>"], [role, "</meta>"], [`<creator>${role}`, "</meta></creator>"], [`${role}<x><creator>`, "</creator></x></meta>"]];
+  for (const [open, close] of wrong) {
+    const metadata = `${open.repeat(200)}${"Ann ".repeat(200_000)}${close.repeat(200)}`;
+    const opf = `<package><metadata>${metadata}</metadata><manifest><item id="p" href="0.xhtml"/></manifest><spine><itemref idref="p"/></spine></package>`;
+    await refuses(withFiles({ "OEBPS/book.opf": opf, "OEBPS/0.xhtml": "<p>Alice sat.</p>" }), /^book\.epub is damaged: it has authors or roles inside each other\./);
+  }
+});
+
 test("reads deeply nested tables without slowing down", { timeout: 10_000 }, async () => {
   assert.match((await inspect({ pages: { "1.xhtml": `${"<table><tr><td>".repeat(300)}Alice sat.` } })).out, /1 of 1 section, 2 words/);
+});
+
+test("reads a book with countless authors and roles, or contents deep inside each other, without slowing down", { timeout: 10_000 }, async () => {
+  const opf = (metadata: string, item = "") =>
+    `<package><metadata>${metadata}</metadata><manifest><item id="p" href="0.xhtml"/>${item}</manifest><spine><itemref idref="p"/></spine></package>`;
+  const read = async (files: Files) => assert.match((await inspect({ pages: { "0.xhtml": "<p>Alice sat.</p>" }, files })).out, /1 of 1 section, 2 words/);
+  // Reading every role again for each author, or every point again for each one around it, would take minutes.
+  await read({ "OEBPS/book.opf": opf('<creator id="a">Ann</creator><meta refines="#a" property="role">ill</meta>'.repeat(10_000)) });
+  await read({
+    "OEBPS/book.opf": opf("", '<item id="n" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'),
+    "OEBPS/toc.ncx": `<ncx><navMap>${'<navPoint><content src="0.xhtml"/>'.repeat(900)}${"<b/>".repeat(300_000)}${"</navPoint>".repeat(900)}</navMap></ncx>`,
+  });
 });
 
 test("says when there is no file", async () => {

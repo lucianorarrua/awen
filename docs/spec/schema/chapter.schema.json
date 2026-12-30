@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The text of a chapter in a Book Package",
+  "description": "Fields and types of block that are not listed here are allowed, and a reader ignores them. See ../book-package.md.",
+  "type": "object",
+  "required": ["blocks"],
+  "properties": {
+    "blocks": {
+      "type": "array",
+      "contains": { "type": "object", "properties": { "type": { "const": "text" } }, "required": ["type"] },
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "properties": { "type": { "type": "string", "minLength": 1 } },
+        "allOf": [
+          { "if": { "properties": { "type": { "const": "text" } } }, "then": { "$ref": "#/$defs/textBlock" } },
+          { "if": { "properties": { "type": { "const": "image" } } }, "then": { "$ref": "#/$defs/imageBlock" } }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "textBlock": {
+      "description": "A paragraph, heading, list item and so on.",
+      "type": "object",
+      "required": ["sentences"],
+      "properties": { "sentences": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/sentence" } } }
+    },
+    "imageBlock": {
+      "description": "An image between two paragraphs.",
+      "type": "object",
+      "required": ["image"],
+      "properties": {
+        "image": { "$ref": "#/$defs/imagePath" },
+        "description": { "description": "What it shows, for who cannot see it.", "type": "string" },
+        "caption": { "type": "string" }
+      }
+    },
+    "sentence": {
+      "type": "object",
+      "required": ["at", "text", "startMs", "endMs", "words"],
+      "properties": {
+        "at": { "description": "The position where it starts, which identifies it.", "$ref": "#/$defs/count" },
+        "text": { "type": "string", "minLength": 1 },
+        "startMs": { "$ref": "#/$defs/count" },
+        "endMs": { "$ref": "#/$defs/count" },
+        "words": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/word" } },
+        "translation": { "description": "What the sentence means.", "type": "string", "minLength": 1 },
+        "wordTranslations": { "description": "Absent when the words have not been translated.", "type": "array", "items": { "$ref": "#/$defs/wordTranslation" } },
+        "images": {
+          "description": "Images inside the sentence, such as formulas.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["offset", "image"],
+            "properties": {
+              "offset": { "description": "How many characters of the text come before it.", "$ref": "#/$defs/count" },
+              "image": { "$ref": "#/$defs/imagePath" },
+              "description": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "word": {
+      "type": "object",
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "description": "How many characters of the sentence come before it.", "$ref": "#/$defs/count" },
+        "to": { "description": "The same, counting the word too.", "$ref": "#/$defs/count" },
+        "startMs": { "$ref": "#/$defs/count" },
+        "endMs": { "$ref": "#/$defs/count" }
+      },
+      "dependentRequired": { "startMs": ["endMs"], "endMs": ["startMs"] }
+    },
+    "wordTranslation": {
+      "description": "What a word, or an expression of several, means in this sentence.",
+      "type": "object",
+      "required": ["words", "translation"],
+      "properties": {
+        "words": { "description": "Which ones, as indexes of the sentence's words.", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/count" } },
+        "translation": { "type": "string", "minLength": 1 },
+        "pronunciation": { "description": "In the International Phonetic Alphabet, without slashes.", "type": "string", "minLength": 1 }
+      }
+    },
+    "count": { "type": "integer", "minimum": 0 },
+    "imagePath": { "description": "A path inside the package.", "type": "string", "pattern": "^images/[a-z0-9-]+\\.(jpg|png|gif|webp)$" }
+  }
+}

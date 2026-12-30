@@ -53,7 +53,7 @@ It starts the emulator, creates it if needed, and leaves screenshots and a log i
 
 ## Preparing a book
 
-The pipeline runs on a laptop with [Node](https://nodejs.org) 24.12 or later and [pnpm](https://pnpm.io).
+The pipeline runs on a laptop with [Node](https://nodejs.org) 24.12 or later, [pnpm](https://pnpm.io) and [ffmpeg](https://ffmpeg.org) with Opus (`libopus`), as most systems package it.
 
 ```sh
 pnpm --dir apps/pipeline install
@@ -62,7 +62,13 @@ node apps/pipeline/src/cli.ts inspect book.epub
 
 This shows the sections of a book and lets you choose which to narrate. What it keeps goes to `~/.local/share/awen`, or to the folder in `AWEN_DATA_DIR`. [What it does in detail](docs/spec/inspect.md).
 
-To check a change, run `pnpm typecheck` and `pnpm test` inside `apps/pipeline/`.
+```sh
+node apps/pipeline/src/cli.ts generate book.epub --translate-to es
+```
+
+This lets you choose chapters and writes them to a `.awen` file in the current folder. There is no voice yet, so the audio is silence. [What it does in detail](docs/spec/generate.md), and [what is in the file](docs/spec/book-package.md).
+
+To check a change, run `pnpm typecheck` and `pnpm test` inside `apps/pipeline/`. When the format of the file changes on purpose, `pnpm sample` updates the shared sample.
 
 ## License
 

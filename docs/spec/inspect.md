@@ -78,6 +78,7 @@ A file made to exhaust the computer counts as damaged. The limits are far above 
 - 50 MB for all of them together
 - 1,000 elements inside each other
 - 5 million elements, pieces of text and comments in all
+- no author (`creator`) or role (`meta` with `property="role"`) inside another author or role, in the file that describes the book
 
 A MB is a million bytes, uncompressed. Images, fonts and sound are not read, so they do not count.
 
@@ -87,5 +88,5 @@ It exits with 0 when it finishes, 1 when it cannot, 2 when it was called wrongly
 
 Everything is in the user's data folder, never next to the program: the folder in `AWEN_DATA_DIR`, or `awen` inside `XDG_DATA_HOME` when that is an absolute path, or `~/.local/share/awen`. Each Book has a folder there, `books/<fingerprint>/`:
 
-- `book.json`: title, language and sections, each with its position, word count and [sentences](book-text.md). It is written again on every run.
+- `book.json`: title, authors, language and sections, each with its position, word count and [sentences](book-text.md), grouped by paragraph. It is written again on every run.
 - `choice.json`: what the person decided about each section that has something to read, with its position. It is only written when they confirm.

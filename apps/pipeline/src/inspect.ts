@@ -1,9 +1,8 @@
-import { toBook, type Section } from "./book.ts";
-import { choose, type Terminal } from "./choose.ts";
+import { toBook } from "./book.ts";
+import { savedAnswer } from "./choice.ts";
+import { CANCELLED, choose, type Terminal } from "./choose.ts";
 import { heading, rowsOf, summary, warnings } from "./listing.ts";
-import { UnreadableBook, type BookReader, type Choice, type Progress } from "./ports.ts";
-
-const CANCELLED = 130;
+import { UnreadableBook, type BookReader, type Progress } from "./ports.ts";
 
 /** Shows a book's sections and keeps which ones to narrate. Without a terminal it only shows them. */
 export async function inspect(path: string, { reader, progress }: { reader: BookReader; progress: Progress }, terminal: Terminal): Promise<number> {
@@ -34,7 +33,7 @@ export async function inspect(path: string, { reader, progress }: { reader: Book
   }
 
   stdout.write(`${warnings(sections)}${changed}\n`);
-  const answer = await choose(rows.map((row, i) => ({ row, chosen: narrated[i]!, disabled: !sections[i]!.words })), terminal);
+  const answer = await choose(rows.map((row, i) => ({ row, chosen: narrated[i]!, disabled: !sections[i]!.words })), { question: "Which sections should be narrated?", enter: "save", one: "section" }, terminal);
   if (!answer) {
     stdout.write("Nothing changed.\n");
     return CANCELLED;
@@ -43,10 +42,4 @@ export async function inspect(path: string, { reader, progress }: { reader: Book
   await progress.saveChoice(book.fingerprint, choice);
   stdout.write(`Saved. ${summary(sections.filter((_, i) => answer[i]), sections)} will be narrated.\n`);
   return 0;
-}
-
-/** Another copy of the Book can be divided differently: an answer holds when everything chosen in that stretch agrees. */
-function savedAnswer({ start, end }: Section, choice: Choice): boolean | undefined {
-  const answers = new Set(choice.filter((section) => section.start < end && section.end > start).map(({ narrate }) => narrate));
-  return answers.size === 1 ? answers.has(true) : undefined;
 }

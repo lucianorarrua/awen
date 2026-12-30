@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import type { BookContent, Unread, Run } from "./ports.ts";
+import type { BookContent, Range, Unread, Run } from "./ports.ts";
 import { splitSentences } from "./sentences.ts";
 
 /** Everything derived from a Book's text. Positions count the characters of the canonical text. */
-export type Book = { fingerprint: string; title: string; language: string; sections: Section[] };
+export type Book = { fingerprint: string; title: string; authors: string[]; language: string; sections: Section[] };
 export type Section = {
   title: string;
   /** Where it starts in the canonical text, and where the next one starts. */
@@ -12,7 +12,8 @@ export type Section = {
   /** Counts only what would be read aloud. */
   words: number;
   unread: Unread;
-  sentences: Sentence[];
+  /** The sentences of each paragraph, heading and so on. Those with nothing to read aloud are not here. */
+  blocks: Sentence[][];
 };
 export type Sentence = { at: number; text: string };
 
@@ -37,7 +38,22 @@ const JOINS_PREVIOUS = /[\p{M}\u1160-\u11FF\u{16D63}-\u{16D6A}]/u;
 /** A block as it is read aloud: silent runs and invisible characters gone, spaces collapsed. */
 export const readableText = (block: Run[]): string => readable(block).text;
 
-export const countWords = (text: string): number => text.match(/[\p{L}\p{M}\p{N}]+(?:['’\-.,][\p{L}\p{M}\p{N}]+)*/gu)?.length ?? 0;
+const WORD = /[\p{L}\p{M}\p{N}]+(?:['’\-.,][\p{L}\p{M}\p{N}]+)*/gu;
+
+export const countWords = (text: string): number => text.match(WORD)?.length ?? 0;
+
+/** Where each word of a text starts and ends, in characters (code points). */
+export function wordsIn(text: string): Range[] {
+  let [unit, character] = [0, 0];
+  const charactersUntil = (end: number): number => {
+    for (const { length } of text.slice(unit, end)) {
+      unit += length;
+      character++;
+    }
+    return character;
+  };
+  return Array.from(text.matchAll(WORD), ({ index, 0: word }) => ({ from: charactersUntil(index), to: charactersUntil(index + word.length) }));
+}
 
 /** Also says where each UTF-16 unit of the readable text came from in the block. */
 function readable(block: Run[]): { text: string; origins: number[] } {
@@ -87,35 +103,37 @@ class CanonicalText {
   }
 }
 
-export function toBook({ title, language, sections }: BookContent): Book {
+export function toBook({ title, authors, language, sections }: BookContent): Book {
   const canonical = new CanonicalText();
   // Positions need the text that follows them, so offsets are collected first.
   const drafts = sections.map((section) => {
     const start = canonical.offset;
-    const sentences: { offset: number; text: string }[] = [];
+    const blocks: { offset: number; text: string }[][] = [];
     for (const block of section.blocks) {
       const raw = block.map((run) => run.text).join("");
       const { text, origins } = readable(block);
       let done = 0;
+      const sentences = [];
       for (const [from, to] of splitSentences(text)) {
         canonical.add(raw.slice(done, origins[from]));
         done = origins[from]!;
         sentences.push({ offset: canonical.offset, text: text.slice(from, to) });
       }
       canonical.add(raw.slice(done));
+      if (sentences.length) blocks.push(sentences);
     }
-    return { section, start, sentences };
+    return { section, start, blocks };
   });
 
-  const result = drafts.map(({ section, start, sentences }) => ({
+  const result = drafts.map(({ section, start, blocks }) => ({
     title: section.title,
     start: canonical.positionAt(start),
     end: 0,
-    words: sentences.reduce((sum, { text }) => sum + countWords(text), 0),
+    words: blocks.flat().reduce((sum, { text }) => sum + countWords(text), 0),
     unread: section.unread,
-    sentences: sentences.map(({ offset, text }) => ({ at: canonical.positionAt(offset), text })),
+    blocks: blocks.map((sentences) => sentences.map(({ offset, text }) => ({ at: canonical.positionAt(offset), text }))),
   }));
   const end = canonical.positionAt(canonical.offset);
   result.forEach((section, i) => (section.end = result[i + 1]?.start ?? end));
-  return { fingerprint: canonical.fingerprint(), title, language, sections: result };
+  return { fingerprint: canonical.fingerprint(), title, authors, language, sections: result };
 }

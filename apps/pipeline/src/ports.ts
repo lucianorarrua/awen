@@ -8,11 +8,16 @@ export interface BookReader {
 
 export type BookContent = {
   title: string;
-  /** BCP 47, empty when the file does not say. */
+  authors: string[];
+  /** As the file says it, which may not be a valid BCP 47 tag. Empty when it does not say. */
   language: string;
   /** Together they hold the whole text exactly once, in reading order. */
   sections: SectionContent[];
+  /** Read only when asked for. Undefined when there is none, or none that can be used. */
+  cover(): Promise<Image | undefined>;
 };
+
+export type Image = { data: Buffer; type: "jpg" | "png" | "gif" | "webp" };
 
 export type SectionContent = {
   title: string;
@@ -40,6 +45,33 @@ export class UnreadableBook extends Error {
     this.reason = reason;
   }
 }
+
+/** Says the text of a Book aloud, whoever each part belongs to. */
+export interface Narration {
+  /** How many samples a second of what it says has. */
+  readonly sampleRate: number;
+  /** Gives one passage for each sentence, in the same order. */
+  narrate(sentences: ToNarrate[]): AsyncIterable<Passage>;
+}
+
+/** The words are pieces of the text, in characters (code points). */
+export type ToNarrate = { text: string; words: Range[] };
+export type Range = { from: number; to: number };
+
+/** One sentence as it was said, with the silence around it. Everything is counted in samples from its start. */
+export type Passage = {
+  /** One channel. */
+  samples: Int16Array;
+  spoken: Range;
+  /** One for each word, undefined when it is not known where it was said. */
+  words: (Range | undefined)[];
+};
+
+/** Turns one channel of samples into a file. */
+export type Encode = (samples: AsyncIterable<Int16Array>, sampleRate: number) => Promise<Buffer>;
+
+/** Something that a person can solve. The message tells them how. */
+export class Refusal extends Error {}
 
 /** Keeps what has been worked out and decided about each Book between runs. */
 export interface Progress {
