@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { ChildNode, Document, Element, ParentNode } from "domhandler";
 import { DomHandler, Parser, type ParserOptions } from "htmlparser2";
-import { UnreadableBook } from "../ports.ts";
+import { UnreadableBook, type Image } from "../ports.ts";
 import type { Archive } from "./archive.ts";
 import { childElements, cleanText, elements, findAll, nameOf, textOf, typesOf } from "./markup.ts";
 
@@ -15,7 +15,17 @@ export type Page = {
   /** The file marks it as outside the reading order. */
   auxiliary: boolean;
 };
-export type Package = { title: string; author: string; language: string; pages: Page[]; contents: ContentsEntry[] };
+export type Package = {
+  title: string;
+  /** The first one named, whatever they did. */
+  author: string;
+  /** Without those who did something else, such as the illustrator. */
+  authors: string[];
+  language: string;
+  pages: Page[];
+  contents: ContentsEntry[];
+  cover(): Promise<Image | undefined>;
+};
 
 /** Far above any real book, and low enough for what walks the tree to finish. */
 const DEEPEST = 1_000;
@@ -131,5 +141,22 @@ export async function readPackage(archive: Archive): Promise<Package> {
     const element = findAll(opf, name)[0];
     return element ? textOf(element) : "";
   };
-  return { title: metadata("title") || "Untitled", author: metadata("creator"), language: metadata("language"), pages: [...pages.values()], contents };
+  const metas = findAll(opf, "meta");
+  const roleOf = ({ attribs }: Element): string => {
+    const refined = metas.find((meta) => attribs.id && meta.attribs.refines === `#${attribs.id}` && meta.attribs.property === "role");
+    return attribs["opf:role"] ?? (refined ? textOf(refined) : "aut");
+  };
+  const authors = findAll(opf, "creator").filter((creator) => roleOf(creator) === "aut").map(textOf).filter(Boolean);
+
+  const coverName = metas.find(({ attribs }) => attribs.name === "cover")?.attribs.content;
+  const cover = all.find((item) => item.properties?.split(/\s+/).includes("cover-image")) ?? (coverName ? (items.get(coverName) ?? all.find(({ href }) => href === coverName)) : undefined);
+  return {
+    title: metadata("title") || "Untitled",
+    author: metadata("creator"),
+    authors: [...new Set(authors)],
+    language: metadata("language"),
+    pages: [...pages.values()],
+    contents,
+    cover: async () => (cover?.href ? archive.readImage(resolve(root, cover.href).page) : undefined),
+  };
 }

@@ -17,6 +17,7 @@ export type Options = {
   redirected?: "stdin" | "stdout";
   /** How wide the terminal is. */
   columns?: number;
+  env?: Record<string, string>;
 };
 
 /** Runs a command as a person would, without a terminal unless `keys` say otherwise. */
@@ -41,7 +42,7 @@ export async function run(args: string[], options: Options = {}): Promise<Result
     setTimeout(next, 5);
   });
   stderr.on("data", (chunk) => (err += chunk));
-  const code = await main(args, { stdin, stdout, stderr, env: { AWEN_DATA_DIR: data } });
+  const code = await main(args, { stdin, stdout, stderr, env: { PATH: process.env.PATH, AWEN_DATA_DIR: data, ...options.env } });
   await new Promise(setImmediate);
   return { code, out, err, data };
 }
@@ -72,7 +73,9 @@ export type SavedBook = {
 export async function savedBook(data: string): Promise<SavedBook> {
   const [folder, ...others] = await readdir(join(data, "books"));
   if (!folder || others.length) throw new Error("expected exactly one saved book");
-  return JSON.parse(await readFile(join(data, "books", folder, "book.json"), "utf8"));
+  const book = JSON.parse(await readFile(join(data, "books", folder, "book.json"), "utf8"));
+  for (const section of book.sections) section.sentences = section.blocks.flat();
+  return book;
 }
 
 export const sentences = async (result: Result): Promise<string[]> =>

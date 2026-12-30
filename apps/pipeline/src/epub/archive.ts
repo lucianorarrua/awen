@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { crc32 } from "node:zlib";
 import * as yauzl from "yauzl";
-import { UnreadableBook } from "../ports.ts";
+import { UnreadableBook, type Image } from "../ports.ts";
 
 /** In bytes, for one file and for all that are read. Far above any real book, and low enough to survive one made to exhaust memory. */
 const LARGEST_DOCUMENT = 20_000_000;
@@ -10,6 +10,8 @@ const LARGEST_TEXT = 50_000_000;
 export type Archive = {
   /** The decoded text of a file inside, or undefined when there is none at that path. */
   read(path: string): Promise<string | undefined>;
+  /** An image inside. Undefined when it is missing, damaged, too large or in a format that is not supported. */
+  readImage(path: string): Promise<Image | undefined>;
 };
 
 export async function openArchive(path: string): Promise<Archive> {
@@ -32,6 +34,18 @@ export async function openArchive(path: string): Promise<Archive> {
     throw new UnreadableBook("damaged", "its list of contents is not valid");
   }
 
+  const bytesOf = async (entry: yauzl.Entry): Promise<Buffer> => {
+    const chunks: Buffer[] = [];
+    try {
+      for await (const chunk of await zip.openReadStreamPromise(entry)) chunks.push(chunk as Buffer);
+    } catch {
+      throw new UnreadableBook("damaged", `${entry.fileName} is corrupt`);
+    }
+    const content = Buffer.concat(chunks);
+    if (crc32(content) !== entry.crc32) throw new UnreadableBook("damaged", `${entry.fileName} is corrupt`);
+    return content;
+  };
+
   const sizes = new Map<string, number>();
   const archive: Archive = {
     async read(name) {
@@ -41,20 +55,28 @@ export async function openArchive(path: string): Promise<Archive> {
       if (entry.uncompressedSize > LARGEST_DOCUMENT) throw new UnreadableBook("damaged", `${name} is too large`);
       sizes.set(name, entry.uncompressedSize);
       if (sizes.values().reduce((sum, size) => sum + size, 0) > LARGEST_TEXT) throw new UnreadableBook("damaged", "it has too much text");
-      const chunks: Buffer[] = [];
-      try {
-        for await (const chunk of await zip.openReadStreamPromise(entry)) chunks.push(chunk as Buffer);
-      } catch {
-        throw new UnreadableBook("damaged", `${name} is corrupt`);
-      }
-      const content = Buffer.concat(chunks);
-      if (crc32(content) !== entry.crc32) throw new UnreadableBook("damaged", `${name} is corrupt`);
-      return decode(content);
+      return decode(await bytesOf(entry));
+    },
+    async readImage(name) {
+      const entry = entries.get(name);
+      if (!entry || entry.isEncrypted() || entry.uncompressedSize > LARGEST_DOCUMENT) return undefined;
+      const data = await bytesOf(entry).catch(() => undefined);
+      const type = data && imageTypeOf(data);
+      return type && { data, type };
     },
   };
   if (!entries.has("META-INF/container.xml")) throw new UnreadableBook("not-epub");
   await refuseProtected(archive);
   return archive;
+}
+
+/** What an image is, whatever its name says. */
+function imageTypeOf(data: Buffer): Image["type"] | undefined {
+  const start = data.toString("latin1", 0, 12);
+  if (start.startsWith("\xFF\xD8\xFF")) return "jpg";
+  if (start.startsWith("\x89PNG\r\n\x1A\n")) return "png";
+  if (/^GIF8[79]a/.test(start)) return "gif";
+  return /^RIFF[^]{4}WEBP$/.test(start) ? "webp" : undefined;
 }
 
 /** Where the ZIP ends. Some downloads carry a few bytes more, which is no damage. */

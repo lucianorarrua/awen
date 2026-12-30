@@ -12,6 +12,10 @@ _Avoid_: Title, document, ebook
 A stretch of a **Book**'s text with a title, such as a chapter, a preface or the copyright page, that is narrated or left out as a whole.
 _Avoid_: Part, item, page
 
+**Chapter**:
+A **Section** that is narrated.
+_Avoid_: Track, episode
+
 **Voice**:
 A way of sounding that a **Book** can be read in, known by its sex, apparent age, accent and tone.
 _Avoid_: Speaker, model

@@ -45,6 +45,8 @@ export type EpubOptions = {
   contents?: string;
   /** Attributes added to a page's `itemref`, such as `linear="no"`. */
   spine?: Record<string, string>;
+  /** More `<item>` elements, such as a cover. */
+  manifest?: string;
   title?: string;
   author?: string;
   /** Extra or replacement files, by full path. */
@@ -64,7 +66,7 @@ export function epubFiles(options: EpubOptions): Files {
   return {
     mimetype: "application/epub+zip",
     "META-INF/container.xml": container,
-    "OEBPS/book.opf": `<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${options.title ?? "Alice's Adventures in Wonderland"}</dc:title><dc:creator>${options.author ?? "Lewis Carroll"}</dc:creator><dc:language>en</dc:language></metadata><manifest>${items.join("")}</manifest><spine>${refs.join("")}</spine></package>`,
+    "OEBPS/book.opf": `<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${options.title ?? "Alice's Adventures in Wonderland"}</dc:title><dc:creator>${options.author ?? "Lewis Carroll"}</dc:creator><dc:language>en</dc:language></metadata><manifest>${items.join("")}${options.manifest ?? ""}</manifest><spine>${refs.join("")}</spine></package>`,
     ...(options.contents && { "OEBPS/nav.xhtml": page(`<nav epub:type="toc"><h1>Contents</h1><ol>${options.contents}</ol></nav>`) }),
     ...Object.fromEntries(names.map((name) => [`OEBPS/${name}`, page(options.pages[name]!)])),
     ...options.files,

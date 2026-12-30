@@ -1,0 +1,112 @@
+import { rmSync } from "node:fs";
+import { open, rename } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
+import { ZipFile } from "yazl";
+import { wordsIn, type Book, type Section } from "./book.ts";
+import { cleaningUp } from "./cleanup.ts";
+import { encodeOpus, type Environment } from "./opus.ts";
+import type { Image, Narrator, Range } from "./ports.ts";
+
+/** Goes up only when a reader made for the one before would get something wrong. See `docs/spec/book-package.md`. */
+const FORMAT_VERSION = 1;
+
+export type PackageDetails = {
+  /** BCP 47. */
+  language: string;
+  translationLanguage: string;
+  cover: Image | undefined;
+  binding: string | undefined;
+};
+
+type Job = {
+  book: Book;
+  /** Every chapter of the Book. */
+  narrated: Section[];
+  /** The ones that go in the package. */
+  chapters: Section[];
+  details: PackageDetails;
+  narrator: Narrator;
+  env: Environment;
+  onChapter(chapter: Section, durationMs: number): void;
+};
+
+/** Narrates chapters and writes them as a Book Package. The file only appears, or is replaced, once it is complete. */
+export async function writePackage(path: string, job: Job): Promise<void> {
+  const draft = `${path}.${process.pid}.tmp`;
+  await cleaningUp(
+    () => rmSync(draft, { force: true }),
+    async () => {
+      await writeDraft(draft, job);
+      await rename(draft, path);
+    },
+  );
+}
+
+async function writeDraft(path: string, { book, narrated, chapters, details, narrator, env, onChapter }: Job): Promise<void> {
+  const file = (await open(path, "w")).createWriteStream({ flush: true });
+  const zip = new ZipFile();
+  const written = pipeline(zip.outputStream, file);
+  // Awaited at the end. A disk that fills up earlier must not end the program before that.
+  written.catch(() => {});
+  try {
+    const { language, translationLanguage, cover, binding } = details;
+    const coverPath = cover && `cover.${cover.type}`;
+    if (cover) zip.addBuffer(cover.data, coverPath!, { compress: false });
+
+    const packed = new Map<Section, { text: string; audio: string; durationMs: number }>();
+    for (const chapter of chapters) {
+      const { text, audio, durationMs } = await narrateChapter(chapter, narrator, env);
+      const paths = { text: `chapters/${chapter.start}.json`, audio: `chapters/${chapter.start}.opus` };
+      zip.addBuffer(json(text), paths.text);
+      // Not compressed again, so that a reader can play it from any place inside the package.
+      zip.addBuffer(audio, paths.audio, { compress: false });
+      packed.set(chapter, { ...paths, durationMs });
+      onChapter(chapter, durationMs);
+    }
+
+    const { fingerprint, title, authors, sections } = book;
+    const index = {
+      version: FORMAT_VERSION,
+      book: { fingerprint, title, authors, language, cover: coverPath, binding },
+      translationLanguage,
+      contents: sections.map((section) => ({
+        title: section.title,
+        start: section.start,
+        end: section.end,
+        words: section.words,
+        narrated: narrated.includes(section),
+        chapter: packed.get(section),
+      })),
+    };
+    zip.addBuffer(json(index), "awen.json");
+    zip.end();
+    await written;
+  } catch (error) {
+    file.destroy();
+    await written.catch(() => {});
+    throw error;
+  }
+}
+
+const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n`);
+
+async function narrateChapter({ blocks }: Section, narrator: Narrator, env: Environment) {
+  const sentences = blocks.flat().map((sentence) => ({ ...sentence, words: wordsIn(sentence.text) }));
+  const inMs = (samples: number): number => Math.round((samples / narrator.sampleRate) * 1000);
+  const timed: object[] = [];
+  let said = 0;
+  async function* samples() {
+    for await (const passage of narrator.narrate(sentences)) {
+      const { at, text, words } = sentences[timed.length]!;
+      const timesOf = ({ from, to }: Range) => ({ startMs: inMs(said + from), endMs: inMs(said + to) });
+      timed.push({ at, text, ...timesOf(passage.spoken), words: words.map((word, i) => ({ ...word, ...(passage.words[i] && timesOf(passage.words[i])) })) });
+      said += passage.samples.length;
+      yield passage.samples;
+    }
+  }
+  const audio = await encodeOpus(samples(), narrator.sampleRate, env);
+  if (timed.length !== sentences.length) throw new Error(`${timed.length} of ${sentences.length} sentences were narrated`);
+  let packed = 0;
+  const text = { blocks: blocks.map(({ length }) => ({ type: "text", sentences: timed.slice(packed, (packed += length)) })) };
+  return { text, audio, durationMs: inMs(said) };
+}

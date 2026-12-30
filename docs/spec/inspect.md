@@ -87,5 +87,5 @@ It exits with 0 when it finishes, 1 when it cannot, 2 when it was called wrongly
 
 Everything is in the user's data folder, never next to the program: the folder in `AWEN_DATA_DIR`, or `awen` inside `XDG_DATA_HOME` when that is an absolute path, or `~/.local/share/awen`. Each Book has a folder there, `books/<fingerprint>/`:
 
-- `book.json`: title, language and sections, each with its position, word count and [sentences](book-text.md). It is written again on every run.
+- `book.json`: title, authors, language and sections, each with its position, word count and [sentences](book-text.md), grouped by paragraph. It is written again on every run.
 - `choice.json`: what the person decided about each section that has something to read, with its position. It is only written when they confirm.

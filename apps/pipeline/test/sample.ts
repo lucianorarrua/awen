@@ -1,0 +1,36 @@
+import { epub } from "./make-epub.ts";
+import { run, save } from "./run.ts";
+
+/** The sample package that every program tests with. Made again with `pnpm sample` when the format changes. */
+export const SAMPLE = new URL("../../../docs/spec/cases/sample.awen", import.meta.url);
+
+const cover = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAADwAAABaCAMAAADTj8UHAAAACXBIWXMAAAABAAAAAQBPJcTWAAADAFBMVEUAAAAkAABIAABsAACQAAC0AADYAAD8AAAAJAAkJABIJABsJACQJAC0JADYJAD8JAAASAAkSABISABsSACQSAC0SADYSAD8SAAAbAAkbABIbABsbACQbAC0bADYbAD8bAAAkAAkkABIkABskACQkAC0kADYkAD8kAAAtAAktABItABstACQtAC0tADYtAD8tAAA2AAk2ABI2ABs2ACQ2AC02ADY2AD82AAA/AAk/ABI/ABs/ACQ/AC0/ADY/AD8/AAAAFUkAFVIAFVsAFWQAFW0AFXYAFX8AFUAJFUkJFVIJFVsJFWQJFW0JFXYJFX8JFUASFUkSFVISFVsSFWQSFW0SFXYSFX8SFUAbFUkbFVIbFVsbFWQbFW0bFXYbFX8bFUAkFUkkFVIkFVskFWQkFW0kFXYkFX8kFUAtFUktFVItFVstFWQtFW0tFXYtFX8tFUA2FUk2FVI2FVs2FWQ2FW02FXY2FX82FUA/FUk/FVI/FVs/FWQ/FW0/FXY/FX8/FUAAKokAKpIAKpsAKqQAKq0AKrYAKr8AKoAJKokJKpIJKpsJKqQJKq0JKrYJKr8JKoASKokSKpISKpsSKqQSKq0SKrYSKr8SKoAbKokbKpIbKpsbKqQbKq0bKrYbKr8bKoAkKokkKpIkKpskKqQkKq0kKrYkKr8kKoAtKoktKpItKpstKqQtKq0tKrYtKr8tKoA2Kok2KpI2Kps2KqQ2Kq02KrY2Kr82KoA/Kok/KpI/Kps/KqQ/Kq0/KrY/Kr8/KoAAP8kAP9IAP9sAP+QAP+0AP/YAP/8AP8AJP8kJP9IJP9sJP+QJP+0JP/YJP/8JP8ASP8kSP9ISP9sSP+QSP+0SP/YSP/8SP8AbP8kbP9IbP9sbP+QbP+0bP/YbP/8bP8AkP8kkP9IkP9skP+QkP+0kP/YkP/8kP8AtP8ktP9ItP9stP+QtP+0tP/YtP/8tP8A2P8k2P9I2P9s2P+Q2P+02P/Y2P/82P8A/P8k/P9I/P9s/P+Q/P+0/P/Y/P/8/P+BTFLuAAAA/ElEQVR4nO2YPQ6DMAyFQWIwYw/RO2QiuQfdqh6LG/QOJBuciIy101aqCD/GCx2sp/AkBscvX7K4vLhgvSMd9wpX6UgCr95VZKqwRi1dlTTvd2dRXvJTM7/7vxoovIE4MLydc8b/wF0Z51QzkvY9yzzV5jHhd4LYbfrTQMZ5NGD7JjTe+sZveMC9M87YU+Dwpc4zzpjF9gy2i5nxHDsOWzrvjPNAmRn3GbsusvecMjPuc1zhLM+MnCWZfzgz3jEoZ+WsnJWzclbOylk5K2flrJyVs3L+Q86pdtK6r3F2bX0D0rYvcy7Gzxxkz5c4y+ckdwbjuXQedjzzSXPPFwTta/5mDxxGAAAAAElFTkSuQmCC", "base64");
+
+/** The start of three chapters of Lewis Carroll's book of 1865, which is in the public domain. */
+const pages = {
+  "title.xhtml": "<h1>Alice’s Adventures in Wonderland</h1><p>by Lewis Carroll</p>",
+  "1.xhtml": `<h2>Down the Rabbit-Hole</h2>
+    <p>Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do: once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it, “and what is the use of a book,” thought Alice “without pictures or conversations?”</p>
+    <p>There was nothing so <i>very</i> remarkable in that; nor did Alice think it so <i>very</i> much out of the way to hear the Rabbit say to itself, “Oh dear! Oh dear! I shall be late!”</p>`,
+  "2.xhtml": `<h2>The Pool of Tears</h2>
+    <p>“Curiouser and curiouser!” cried Alice (she was so much surprised, that for the moment she quite forgot how to speak good English).</p>
+    <p>“Oh, my poor little feet, I wonder who will put on your shoes and stockings for you now, dears?”</p>`,
+  "3.xhtml": `<h2>A Caucus-Race and a Long Tale</h2>
+    <p>They were indeed a queer-looking party that assembled on the bank.</p>`,
+};
+const titles = ["Title page", "Down the Rabbit-Hole", "The Pool of Tears", "A Caucus-Race and a Long Tale"];
+
+/** Writes a package with the first two of its three chapters. */
+export async function makeSample(path: string): Promise<void> {
+  const book = epub({
+    title: "Alice’s Adventures in Wonderland",
+    pages,
+    contents: Object.keys(pages).map((page, i) => `<li><a href="${page}">${titles[i]}</a></li>`).join(""),
+    manifest: '<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>',
+    files: { "OEBPS/cover.png": cover },
+  });
+  const file = await save(book);
+  const { data } = await run(["inspect", file], { keys: ["\r"] });
+  const { code, err } = await run(["generate", file, "--translate-to", "es", "--binding", "woven", "--chapters", "1-2", "--output", path], { data });
+  if (code) throw new Error(err);
+}
