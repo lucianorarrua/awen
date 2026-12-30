@@ -25,3 +25,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+The Gradle wrapper (`reader/gradlew`, `reader/gradlew.bat` and `reader/gradle/wrapper/gradle-wrapper.jar`) is copied from [Gradle](https://github.com/gradle/gradle) and is under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
