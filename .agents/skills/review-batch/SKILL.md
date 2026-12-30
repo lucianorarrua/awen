@@ -39,9 +39,9 @@ A message to another session can be held until the user approves it in that sess
 Every review session builds, typechecks and tests on the user's workstation (16 cores, 37 GB, 8 GB swap). In another repo, four sessions launched at once froze it into a hard reboot.
 
 - **Launch window: at most three live review sessions.** In stack mode they are the lowest three unlanded PRs; launch the bottom two first and the third once the admission check passes. A further PR is launched when one of the three ends its flow, so its review overlaps the landing of the PR below.
-- **Admission check before every launch**, read from `/proc/meminfo`, `/proc/pressure/memory` and `/proc/loadavg`: available memory at least 12 GB, swap used under 1 GB, memory pressure `some avg10` under 5, load under the core count. Failing any: do not launch, and retry when the monitor reports recovery.
-- **Resource monitor for the whole batch**: arm a `Monitor` that emits an alarm when available memory drops under 8 GB, swap passes 2 GB or `some avg10` reaches 10, and a recovery line when it is back over the admission thresholds. On an alarm, grant no slot and launch nothing, tell the user in one line, and ask the session holding the test slot what it runs; resume on recovery.
-- **Test slot**: one heavy run at a time across the batch, through the coordinator rule below. Grant it in arrival order, separately from the exploratory slot.
+- **Admission check before every launch**: `.agents/skills/review-batch/scripts/workstation check`. On `WAIT`, do not launch, and retry when the monitor reports recovery.
+- **Resource monitor for the whole batch**: arm a `Monitor` on `.agents/skills/review-batch/scripts/workstation watch` with the longest timeout, and re-arm it on expiry without telling the user. On an `ALARM`, grant no slot and launch nothing, tell the user in one line, and ask the session holding the test slot what it runs; resume on `RECOVERED`.
+- **Test slot**: one heavy run at a time across the batch, heavy being a Gradle run or anything that takes over a minute. It is granted through the coordinator rule below, in arrival order, separately from the exploratory slot.
 
 Your own session name is the first line of `ListAgents` (*"This session is …"*): it is `<coordinator>` below.
 
@@ -49,7 +49,7 @@ Your own session name is the first line of `ListAgents` (*"This session is …"*
 
 > The coordinator of this review batch is `<coordinator>`. Send it a message (`SendMessage`) only at these points, each one a few lines that say what happened and what is next, never routine progress:
 > - exploratory: the local app stack is shared, so one exploratory runs at a time. Ask `<coordinator>` before starting the app, and tell it when you are done and what you left running;
-> - test slot: the review sessions share one workstation, so one heavy run goes at a time. Ask `<coordinator>` before a full test suite, wait for its grant, and tell it pass or fail when done, which releases the slot. Lint, typecheck, the builds and the affected test files need no slot;
+> - test slot: the review sessions share one workstation, so one heavy run goes at a time. Ask `<coordinator>` before a Gradle run or any command that takes over a minute, wait for its grant, and tell it pass or fail when done, which releases the slot. Everything quicker needs no slot, a full test suite included;
 > - the flow ends: the final push's old and new SHA, what you published on the PR, and anything left open outside it.
 > A message to another session that already has `<coordinator>` in copy counts as the report.
 > The push this prompt authorizes is never a gate, but it is one push, the flow's last step: the rebase and the fix commits stay local until the fixes, the full validation gate and the exploratory are done. Do not ask about removing the worktree at the end: the coordinator's `/land-pr` removes it.
@@ -75,10 +75,10 @@ While the sessions run, answer the exploratory turns in arrival order and relay 
 
 ## 3. Land
 
-A session's flow-end message is the go to land its PR: wait for that push's checks, when the repo has CI, then land, without asking the user whether the session finished. Land one PR at a time: in parallel mode in arrival order, in stack mode bottom-up. Before each `/land-pr`, on that PR's review worktree:
+A session's flow-end message is the go to land its PR: wait for that push's checks, then land, without asking the user whether the session finished. Land one PR at a time: in parallel mode in arrival order, in stack mode bottom-up. Before each `/land-pr`, on that PR's review worktree:
 
 1. **Finished.** `git status --porcelain` is empty and `HEAD` equals `origin/<branch>`. Otherwise the session has not finished: tell the user and skip this PR (in stack mode, stop the stack there).
-2. **Fresh green.** When `main` gained commits after the PR was last validated (its last CI run, or its session's full validation gate when the repo has no CI), the green may be stale: two PRs can clash on types without sharing a file. Verify the combined tree in the review worktree: `git merge --no-commit --no-ff origin/main`, the full validation gate (every lint, typecheck, test and build command the repo defines), then `git merge --abort`. When one fails, show the user the cause and wait for their call before fixing anything. With execution not cleared for that PR, ask the user instead.
-3. **Land.** Follow `.agents/skills/land-pr/SKILL.md` for the PR. In stack mode its cascade rebases the PRs above in their review worktrees and CI, when the repo has it, re-runs on each new head, and the next PR's land waits for it to pass. With no CI, `/land-pr` asks the user before each merge.
+2. **Fresh green.** When `main` gained commits after the PR was last validated (its last CI run), the green may be stale: two PRs can clash on types without sharing a file. Verify the combined tree in the review worktree: `git merge --no-commit --no-ff origin/main`, the full validation gate (every lint, typecheck, test and build command the repo defines), then `git merge --abort`. When one fails, show the user the cause and wait for their call before fixing anything. With execution not cleared for that PR, ask the user instead.
+3. **Land.** Follow `.agents/skills/land-pr/SKILL.md` for the PR. In stack mode its cascade rebases the PRs above in their review worktrees and CI re-runs on each new head, and the next PR's land waits for it to pass.
 
 Report the table: `Resultado` (merged with its commit, or skipped) and `Detalle` (issue state and rebased PRs, or the skip reason and what finishes it).

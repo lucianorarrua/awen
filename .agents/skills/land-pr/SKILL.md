@@ -7,7 +7,7 @@ argument-hint: "<PR>"
 
 Merge one pull request into `main`, then leave the stack and the local repo as if the branch never existed. The user invoking this skill with a PR is the authorization to merge that PR, to force-push the rebased branches of the PRs stacked on it, to delete its remote branch, to close and comment on the issue it resolves, to remove its local worktree and branch, and to fast-forward the local `main`; nothing else.
 
-The repo is `lucianorarrua/awen`, under the personal `lucianorarrua` account, which may not be the active `gh` account: prefix every `gh` call with `GH_TOKEN="$(gh auth token --user lucianorarrua)"`. `main` has no branch protection, so the checks below are the only gate: nothing on GitHub stops a bad merge.
+The repo is `lucianorarrua/awen`, under the personal `lucianorarrua` account, which may not be the active `gh` account: prefix every `gh` call with `GH_TOKEN="$(gh auth token --user lucianorarrua)"`. `main` requires the `reader` and `pipeline` checks, but that does not bind an admin's token, so the gate below is what stops a bad merge.
 
 Run the git commands from the repo root. Every rebase happens in a worktree of the branch being rebased; the main checkout receives only step 6's fast-forward of `main`.
 
@@ -15,9 +15,9 @@ Run the git commands from the repo root. Every rebase happens in a worktree of t
 
 Read the PR: `gh pr view <N> --json number,state,isDraft,baseRefName,headRefName,title,url,mergeable,mergeStateStatus,headRefOid,body,closingIssuesReferences`. Every check below passes, or stop and report which one failed:
 
-- Open, not a draft, base `main`, `mergeable: MERGEABLE`. A PR stacked on another branch lands only after its base has: merge the stack bottom-up.
+- Open, not a draft, base `main`, `mergeable: MERGEABLE`, `mergeStateStatus: CLEAN`. A PR stacked on another branch lands only after its base has: merge the stack bottom-up.
 - Every `Depends on #<M>` line in the body names a PR that reads MERGED (`gh pr view <M> --json state`). A dependency still open means this PR breaks `main` until that one lands.
-- `gh pr checks <N>`: every check passes on the current head. A run of a few seconds with no steps is Actions refusing to start, not a pass. **No checks at all** (the repo has no CI yet): tell the user that nothing verified this head on GitHub, and continue only with their answer.
+- `gh pr checks <N>`: `reader` and `pipeline` are both listed, and every check passes on the current head. A missing check fails this gate, and so does a run of a few seconds with no steps: that is Actions refusing to start.
 - The title follows the commit-title rules of `AGENTS.md` on `origin/main` (`git show origin/main:AGENTS.md`); without one, Conventional Commits (`type(scope): subject`). When it fails, propose a conforming title and continue only with the user's answer.
 
 **Quote the title in single quotes** in every command, never in double quotes: a backtick or `$` in it would run in the shell. A title that itself contains a `'` goes through a quoted heredoc instead, which keeps every character as text:
@@ -54,7 +54,7 @@ That commit is usually the `headRefOid` you merged. When `git merge-base --is-an
 1. **Worktree.** Reuse the worktree that already has the branch checked out (`git worktree list`); otherwise create `.claude/worktrees/rebase-<M>` on it and remove it after the push. A reused worktree is someone's working copy: skip the PR when `git -C <wt> status --porcelain` is not empty.
 2. **Preconditions.** Skip the PR unless its `HEAD` equals `origin/<branch>` (no unpushed or missing commits), `git rev-list --merges <cut>..HEAD` is empty (a merge commit needs a manual rebase), and every commit in `git log <cut>..HEAD` belongs to the stacked PR (a wrong cut shows up there as a commit of this PR).
 3. **Rebase.** Record `<old tip>` = `HEAD`, then `git -C <wt> rebase --onto <new base> <cut>`. On a conflict, `git rebase --abort` and skip the PR.
-4. **Push.** `git -C <wt> push --force-with-lease=<branch>:<old tip> origin <branch>`. CI, when the repo has it, re-runs on the new head: it is the gate for a rebase that applied cleanly.
+4. **Push.** `git -C <wt> push --force-with-lease=<branch>:<old tip> origin <branch>`. CI re-runs on the new head: it is the gate for a rebase that applied cleanly.
 5. **Cascade.** The PRs whose base is this branch (`gh pr list --base <branch>`) now carry its old commits: repeat these steps for each, with `<new base>` = `origin/<branch>` after a fetch and `<cut>` = `<old tip>`. A skipped PR stops its own cascade.
 
 A skipped PR is reported with the reason and the exact command to finish it by hand.
