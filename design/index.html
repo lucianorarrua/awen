@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>awen: reading screen prototype</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0 auto; max-width: 30rem; padding: 32px 20px 48px; font: 1.0625rem/1.5 system-ui, sans-serif; background: light-dark(#fff, #161616); color: light-dark(#1c1c1c, #cfcfcf); }
+h1 { font-size: 1.375rem; line-height: 1.25; margin: 0 0 8px; }
+p { margin: 0 0 12px; }
+fieldset { border: 0; margin: 20px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 20px; }
+legend { font-weight: 600; padding: 0; }
+label { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; }
+input { width: 20px; height: 20px; margin: 0; accent-color: currentColor; }
+button { width: 100%; min-height: 56px; margin-top: 24px; border: 0; border-radius: 4px; font: inherit; font-weight: 600; background: light-dark(#1c1c1c, #cfcfcf); color: light-dark(#fff, #161616); }
+</style>
+</head>
+<body>
+<h1>Reading screen prototype</h1>
+<p>It stands in for the Library and the settings, which are not designed yet. There is no audio: a clock plays the part of the voice. Words do not open their card yet.</p>
+<form action="reader.html" id="form"></form>
+<script>
+  const choices = {
+    Book: ["book", [["A novel", "willows"], ["A science book", "candle"]]],
+    Binding: ["binding", [["As the book says", ""], ["Woven", "woven"], ["Ruled", "ruled"]]],
+    Palette: ["palette", [["As the binding says", ""], ["Heather", "heather"], ["Oxblood", "oxblood"]]],
+    Theme: ["theme", [["As the phone", ""], ["Dark", "dark"], ["Light", "light"]]],
+    "Text size": ["read", [["Normal", ""], ["Larger", "24"], ["Largest", "36"]]],
+    "Start at": ["at", [["The beginning", ""], ["A dialogue", "7"], ["The end", "36"]]],
+    "Controls of the other sentences, while the voice leads": ["controls", [["In view", ""], ["Out of sight", "spoken"]]],
+    "Next chapter (novel)": ["next", [["Missing", ""], ["On the phone", "here"]]],
+  };
+  document.getElementById("form").innerHTML = Object.entries(choices).map(([legend, [name, options]]) =>
+    `<fieldset><legend>${legend}</legend>${options.map(([label, value], i) => `<label><input type="radio" name="${name}" value="${value}"${i ? "" : " checked"}>${label}</label>`).join("")}</fieldset>`).join("") + "<button>Read</button>";
+</script>
+</body>
+</html>

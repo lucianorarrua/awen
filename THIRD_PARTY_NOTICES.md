@@ -27,3 +27,27 @@ SOFTWARE.
 ```
 
 The Gradle wrapper (`reader/gradlew`, `reader/gradlew.bat` and `reader/gradle/wrapper/gradle-wrapper.jar`) is copied from [Gradle](https://github.com/gradle/gradle) and is under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+The [Besley](https://github.com/indestructible-type/Besley) typeface in `design/fonts/` is under the SIL Open Font License 1.1, copied in [`design/fonts/OFL.txt`](design/fonts/OFL.txt).
+
+Some icons in `design/js/reader.js` come from [Lucide](https://github.com/lucide-icons/lucide) and keep their own license:
+
+```text
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+Its three arrows are derived from [Feather](https://github.com/feathericons/feather), Copyright (c) 2013-present Cole Bemis, under the MIT License, whose text is the one above.

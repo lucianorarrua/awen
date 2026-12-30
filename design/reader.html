@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>awen: reading screen</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/palettes.css">
+<link rel="stylesheet" href="css/bindings.css">
+<link rel="stylesheet" href="css/reader.css">
+</head>
+<body>
+<header class="bar">
+  <div>
+    <a class="library" href="index.html"></a>
+    <p><span class="title"></span><span class="left"></span></p>
+    <a class="settings" href="index.html"></a>
+  </div>
+</header>
+<main class="page">
+</main>
+<p class="name announce" role="status"></p>
+<div class="dock" role="group" aria-label="Playback">
+  <div class="choices" role="group" hidden></div>
+  <div class="notice" hidden><span></span><button></button></div>
+  <div>
+    <div class="line" role="img"><i></i><i class="heard"></i></div>
+    <div class="controls">
+      <button class="speed" aria-expanded="false"><span class="value"></span><span>Speed</span></button>
+      <button class="timer" aria-expanded="false"><span class="value"></span><span>Sleep</span></button>
+      <button class="repeat"></button>
+      <button class="toggle"></button>
+    </div>
+  </div>
+</div>
+<script>
+  // The book is chosen in the address: reader.html?book=candle
+  const book = new URLSearchParams(location.search).get("book") === "candle" ? "candle" : "willows";
+  document.write(`<script src="books/${book}.js"><\/script>`);
+</script>
+<script src="js/reader.js"></script>
+</body>
+</html>

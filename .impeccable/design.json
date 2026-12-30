@@ -1,0 +1,1146 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-30T20:34:44Z",
+  "title": "Design System: awen",
+  "extensions": {
+    "colorMeta": {
+      "heather-light-ground": {
+        "role": "ground",
+        "displayName": "Heather light: the page",
+        "canonical": "#e6c6d2",
+        "tonalRamp": [
+          "#28161c",
+          "#4e2233",
+          "#75334c",
+          "#a04668",
+          "#bc6787",
+          "#cf91a8",
+          "#e3bfcd",
+          "#f4ebef"
+        ]
+      },
+      "heather-light-ink": {
+        "role": "ink",
+        "displayName": "Heather light: words on the page",
+        "canonical": "#43163a",
+        "tonalRamp": [
+          "#2a1326",
+          "#541c49",
+          "#7f2a6e",
+          "#ad3996",
+          "#c95ab3",
+          "#d888c8",
+          "#e8badf",
+          "#f6eaf3"
+        ]
+      },
+      "heather-light-quiet": {
+        "role": "quiet",
+        "displayName": "Heather light: controls of the other sentences",
+        "canonical": "#8a5377",
+        "tonalRamp": [
+          "#241920",
+          "#462a3c",
+          "#693f5b",
+          "#8f567c",
+          "#ad769a",
+          "#c49cb6",
+          "#ddc6d5",
+          "#f3edf1"
+        ]
+      },
+      "heather-light-rule": {
+        "role": "rule",
+        "displayName": "Heather light: lines beside the words",
+        "canonical": "#d0a5b7",
+        "tonalRamp": [
+          "#26171d",
+          "#4a2635",
+          "#6f3a50",
+          "#974f6d",
+          "#b46f8c",
+          "#c997ac",
+          "#e0c3cf",
+          "#f3ecef"
+        ]
+      },
+      "heather-light-voice": {
+        "role": "voice",
+        "displayName": "Heather light: the block being spoken",
+        "canonical": "#17494a",
+        "tonalRamp": [
+          "#132a2b",
+          "#1b5456",
+          "#287f80",
+          "#36adaf",
+          "#58c9cb",
+          "#86d8da",
+          "#b9e8e9",
+          "#eaf5f6"
+        ]
+      },
+      "heather-light-edge": {
+        "role": "edge",
+        "displayName": "Heather light: teeth of the woven edge",
+        "canonical": "#17494a",
+        "tonalRamp": [
+          "#132a2b",
+          "#1b5456",
+          "#287f80",
+          "#36adaf",
+          "#58c9cb",
+          "#86d8da",
+          "#b9e8e9",
+          "#eaf5f6"
+        ]
+      },
+      "heather-light-voice-ink": {
+        "role": "voice-ink",
+        "displayName": "Heather light: words on the block",
+        "canonical": "#d9eadb",
+        "tonalRamp": [
+          "#18251a",
+          "#28482c",
+          "#3c6c42",
+          "#529459",
+          "#72b179",
+          "#99c79f",
+          "#c4dec7",
+          "#ecf3ed"
+        ]
+      },
+      "heather-light-voice-quiet": {
+        "role": "voice-quiet",
+        "displayName": "Heather light: icons on the block and its thread",
+        "canonical": "#8fb8b0",
+        "tonalRamp": [
+          "#192422",
+          "#2c4540",
+          "#416760",
+          "#598c82",
+          "#79aaa0",
+          "#9ec2bb",
+          "#c7dbd7",
+          "#edf2f1"
+        ]
+      },
+      "heather-light-voice-aside": {
+        "role": "voice-aside",
+        "displayName": "Heather light: translation on the block",
+        "canonical": "#b9d6cb",
+        "tonalRamp": [
+          "#192520",
+          "#29473c",
+          "#3e6a59",
+          "#55917a",
+          "#75ae98",
+          "#9bc5b5",
+          "#c5ddd4",
+          "#edf3f0"
+        ]
+      },
+      "heather-light-dock": {
+        "role": "dock",
+        "displayName": "Heather light: bottom zone",
+        "canonical": "#17494a",
+        "tonalRamp": [
+          "#132a2b",
+          "#1b5456",
+          "#287f80",
+          "#36adaf",
+          "#58c9cb",
+          "#86d8da",
+          "#b9e8e9",
+          "#eaf5f6"
+        ]
+      },
+      "heather-light-dock-ink": {
+        "role": "dock-ink",
+        "displayName": "Heather light: values and labels of the dock",
+        "canonical": "#d9eadb",
+        "tonalRamp": [
+          "#18251a",
+          "#28482c",
+          "#3c6c42",
+          "#529459",
+          "#72b179",
+          "#99c79f",
+          "#c4dec7",
+          "#ecf3ed"
+        ]
+      },
+      "heather-light-unheard": {
+        "role": "unheard",
+        "displayName": "Heather light: chapter left",
+        "canonical": "#2f6765",
+        "tonalRamp": [
+          "#162727",
+          "#234d4c",
+          "#357471",
+          "#489e9b",
+          "#68bab7",
+          "#92cdcb",
+          "#c0e2e1",
+          "#ebf4f4"
+        ]
+      },
+      "heather-light-heard": {
+        "role": "heard",
+        "displayName": "Heather light: chapter heard",
+        "canonical": "#efc4d5",
+        "tonalRamp": [
+          "#2c111c",
+          "#581831",
+          "#84244a",
+          "#b53165",
+          "#d05284",
+          "#dd83a6",
+          "#ebb7cc",
+          "#f6e9ee"
+        ]
+      },
+      "heather-light-lit": {
+        "role": "lit",
+        "displayName": "Heather light: last mark heard and active values",
+        "canonical": "#efc4d5",
+        "tonalRamp": [
+          "#2c111c",
+          "#581831",
+          "#84244a",
+          "#b53165",
+          "#d05284",
+          "#dd83a6",
+          "#ebb7cc",
+          "#f6e9ee"
+        ]
+      },
+      "heather-light-press": {
+        "role": "press",
+        "displayName": "Heather light: play and pause button",
+        "canonical": "#e6c6d2",
+        "tonalRamp": [
+          "#28161c",
+          "#4e2233",
+          "#75334c",
+          "#a04668",
+          "#bc6787",
+          "#cf91a8",
+          "#e3bfcd",
+          "#f4ebef"
+        ]
+      },
+      "heather-light-press-ink": {
+        "role": "press-ink",
+        "displayName": "Heather light: its icon",
+        "canonical": "#43163a",
+        "tonalRamp": [
+          "#2a1326",
+          "#541c49",
+          "#7f2a6e",
+          "#ad3996",
+          "#c95ab3",
+          "#d888c8",
+          "#e8badf",
+          "#f6eaf3"
+        ]
+      },
+      "heather-dark-ground": {
+        "role": "ground",
+        "displayName": "Heather dark: the page",
+        "canonical": "#0e2a2b",
+        "tonalRamp": [
+          "#13292a",
+          "#1c5355",
+          "#297c7f",
+          "#38a9ad",
+          "#5ac5c9",
+          "#88d5d8",
+          "#bae7e8",
+          "#eaf5f6"
+        ]
+      },
+      "heather-dark-ink": {
+        "role": "ink",
+        "displayName": "Heather dark: words on the page",
+        "canonical": "#b4cbbd",
+        "tonalRamp": [
+          "#1a231e",
+          "#2e4236",
+          "#456351",
+          "#5e886e",
+          "#7da58d",
+          "#a2bead",
+          "#c9d9cf",
+          "#eef2ef"
+        ]
+      },
+      "heather-dark-quiet": {
+        "role": "quiet",
+        "displayName": "Heather dark: controls of the other sentences",
+        "canonical": "#5f8583",
+        "tonalRamp": [
+          "#1b2222",
+          "#2f4140",
+          "#466261",
+          "#608684",
+          "#7fa4a2",
+          "#a3bdbc",
+          "#c9d9d8",
+          "#eef2f1"
+        ]
+      },
+      "heather-dark-rule": {
+        "role": "rule",
+        "displayName": "Heather dark: lines beside the words",
+        "canonical": "#1f4343",
+        "tonalRamp": [
+          "#162727",
+          "#234d4d",
+          "#357373",
+          "#499d9d",
+          "#69baba",
+          "#93cdcd",
+          "#c0e2e2",
+          "#ebf4f4"
+        ]
+      },
+      "heather-dark-voice": {
+        "role": "voice",
+        "displayName": "Heather dark: the block being spoken",
+        "canonical": "#54264a",
+        "tonalRamp": [
+          "#271623",
+          "#4d2344",
+          "#743466",
+          "#9e478b",
+          "#bb68a9",
+          "#ce92c1",
+          "#e2c0db",
+          "#f4ebf2"
+        ]
+      },
+      "heather-dark-edge": {
+        "role": "edge",
+        "displayName": "Heather dark: teeth of the woven edge",
+        "canonical": "#65375a",
+        "tonalRamp": [
+          "#251822",
+          "#492841",
+          "#6d3b61",
+          "#955184",
+          "#b271a2",
+          "#c799bc",
+          "#dfc4d8",
+          "#f3ecf1"
+        ]
+      },
+      "heather-dark-voice-ink": {
+        "role": "voice-ink",
+        "displayName": "Heather dark: words on the block",
+        "canonical": "#f0cfdd",
+        "tonalRamp": [
+          "#2b131d",
+          "#551b34",
+          "#80284d",
+          "#af376a",
+          "#cb5889",
+          "#d987aa",
+          "#e9b9cd",
+          "#f6eaef"
+        ]
+      },
+      "heather-dark-voice-quiet": {
+        "role": "voice-quiet",
+        "displayName": "Heather dark: icons on the block and its thread",
+        "canonical": "#b583a4",
+        "tonalRamp": [
+          "#241920",
+          "#462a3d",
+          "#693f5b",
+          "#90567c",
+          "#ad769a",
+          "#c49cb6",
+          "#ddc6d5",
+          "#f3edf1"
+        ]
+      },
+      "heather-dark-voice-aside": {
+        "role": "voice-aside",
+        "displayName": "Heather dark: translation on the block",
+        "canonical": "#d9b0c5",
+        "tonalRamp": [
+          "#27171f",
+          "#4c2439",
+          "#723755",
+          "#9b4b74",
+          "#b86b92",
+          "#cc94b1",
+          "#e1c1d1",
+          "#f4ecf0"
+        ]
+      },
+      "heather-dark-dock": {
+        "role": "dock",
+        "displayName": "Heather dark: bottom zone",
+        "canonical": "#0a1f20",
+        "tonalRamp": [
+          "#132a2b",
+          "#1b5355",
+          "#287c80",
+          "#37a9af",
+          "#58c6cb",
+          "#87d6d9",
+          "#b9e7e9",
+          "#eaf5f6"
+        ]
+      },
+      "heather-dark-dock-ink": {
+        "role": "dock-ink",
+        "displayName": "Heather dark: values and labels of the dock",
+        "canonical": "#a9c2b4",
+        "tonalRamp": [
+          "#1b231e",
+          "#2f4237",
+          "#466252",
+          "#5f8670",
+          "#7fa48f",
+          "#a3bdae",
+          "#c9d9d0",
+          "#eef2ef"
+        ]
+      },
+      "heather-dark-unheard": {
+        "role": "unheard",
+        "displayName": "Heather dark: chapter left",
+        "canonical": "#234c4c",
+        "tonalRamp": [
+          "#162727",
+          "#234d4d",
+          "#357373",
+          "#489d9d",
+          "#69baba",
+          "#93cdcd",
+          "#c0e2e2",
+          "#ebf4f4"
+        ]
+      },
+      "heather-dark-heard": {
+        "role": "heard",
+        "displayName": "Heather dark: chapter heard",
+        "canonical": "#87587a",
+        "tonalRamp": [
+          "#231a21",
+          "#442c3d",
+          "#66425c",
+          "#8b5b7e",
+          "#a87a9c",
+          "#c19fb7",
+          "#dbc7d5",
+          "#f2edf1"
+        ]
+      },
+      "heather-dark-lit": {
+        "role": "lit",
+        "displayName": "Heather dark: last mark heard and active values",
+        "canonical": "#c78cab",
+        "tonalRamp": [
+          "#27171f",
+          "#4b2539",
+          "#713756",
+          "#9a4b75",
+          "#b76c93",
+          "#cb95b1",
+          "#e1c1d2",
+          "#f4ecf0"
+        ]
+      },
+      "heather-dark-press": {
+        "role": "press",
+        "displayName": "Heather dark: play and pause button",
+        "canonical": "#54264a",
+        "tonalRamp": [
+          "#271623",
+          "#4d2344",
+          "#743466",
+          "#9e478b",
+          "#bb68a9",
+          "#ce92c1",
+          "#e2c0db",
+          "#f4ebf2"
+        ]
+      },
+      "heather-dark-press-ink": {
+        "role": "press-ink",
+        "displayName": "Heather dark: its icon",
+        "canonical": "#f0cfdd",
+        "tonalRamp": [
+          "#2b131d",
+          "#551b34",
+          "#80284d",
+          "#af376a",
+          "#cb5889",
+          "#d987aa",
+          "#e9b9cd",
+          "#f6eaef"
+        ]
+      },
+      "oxblood-light-ground": {
+        "role": "ground",
+        "displayName": "Oxblood light: the page",
+        "canonical": "#c8ddd7",
+        "tonalRamp": [
+          "#192421",
+          "#2b453e",
+          "#40685d",
+          "#588e7e",
+          "#77ab9c",
+          "#9dc3b8",
+          "#c6dcd6",
+          "#edf2f1"
+        ]
+      },
+      "oxblood-light-ink": {
+        "role": "ink",
+        "displayName": "Oxblood light: words on the page",
+        "canonical": "#431a22",
+        "tonalRamp": [
+          "#291418",
+          "#511f29",
+          "#792f3e",
+          "#a54054",
+          "#c26174",
+          "#d38d9b",
+          "#e5bdc5",
+          "#f5ebed"
+        ]
+      },
+      "oxblood-light-quiet": {
+        "role": "quiet",
+        "displayName": "Oxblood light: controls of the other sentences",
+        "canonical": "#80535a",
+        "tonalRamp": [
+          "#231a1b",
+          "#442c30",
+          "#664248",
+          "#8b5a62",
+          "#a97a81",
+          "#c19fa4",
+          "#dbc7ca",
+          "#f2edee"
+        ]
+      },
+      "oxblood-light-rule": {
+        "role": "rule",
+        "displayName": "Oxblood light: lines beside the words",
+        "canonical": "#a3bfb8",
+        "tonalRamp": [
+          "#1a2321",
+          "#2e423d",
+          "#45635c",
+          "#5e877d",
+          "#7ea59b",
+          "#a2beb7",
+          "#c9d9d5",
+          "#eef2f1"
+        ]
+      },
+      "oxblood-light-voice": {
+        "role": "voice",
+        "displayName": "Oxblood light: the block being spoken",
+        "canonical": "#f2b9a4",
+        "tonalRamp": [
+          "#30170d",
+          "#62250e",
+          "#933715",
+          "#c94b1d",
+          "#e46b3f",
+          "#eb9575",
+          "#f4c1af",
+          "#f8ece7"
+        ]
+      },
+      "oxblood-light-edge": {
+        "role": "edge",
+        "displayName": "Oxblood light: teeth of the woven edge",
+        "canonical": "#d89e8e",
+        "tonalRamp": [
+          "#2a1813",
+          "#53291d",
+          "#7d3d2b",
+          "#ab533b",
+          "#c7735c",
+          "#d69a89",
+          "#e7c4bb",
+          "#f5edea"
+        ]
+      },
+      "oxblood-light-voice-ink": {
+        "role": "voice-ink",
+        "displayName": "Oxblood light: words on the block",
+        "canonical": "#431a22",
+        "tonalRamp": [
+          "#291418",
+          "#511f29",
+          "#792f3e",
+          "#a54054",
+          "#c26174",
+          "#d38d9b",
+          "#e5bdc5",
+          "#f5ebed"
+        ]
+      },
+      "oxblood-light-voice-quiet": {
+        "role": "voice-quiet",
+        "displayName": "Oxblood light: icons on the block and its thread",
+        "canonical": "#7d3f42",
+        "tonalRamp": [
+          "#261718",
+          "#4b2627",
+          "#70383b",
+          "#994d51",
+          "#b66d71",
+          "#ca9698",
+          "#e0c2c3",
+          "#f3ecec"
+        ]
+      },
+      "oxblood-light-voice-aside": {
+        "role": "voice-aside",
+        "displayName": "Oxblood light: translation on the block",
+        "canonical": "#5a2a30",
+        "tonalRamp": [
+          "#271618",
+          "#4d2429",
+          "#73363d",
+          "#9c4953",
+          "#b96973",
+          "#cd939a",
+          "#e2c0c5",
+          "#f4eced"
+        ]
+      },
+      "oxblood-light-dock": {
+        "role": "dock",
+        "displayName": "Oxblood light: bottom zone",
+        "canonical": "#5a1f2b",
+        "tonalRamp": [
+          "#2a1318",
+          "#531d28",
+          "#7d2b3c",
+          "#ab3b52",
+          "#c75c72",
+          "#d68999",
+          "#e7bbc4",
+          "#f5eaec"
+        ]
+      },
+      "oxblood-light-dock-ink": {
+        "role": "dock-ink",
+        "displayName": "Oxblood light: values and labels of the dock",
+        "canonical": "#d5e8e2",
+        "tonalRamp": [
+          "#182521",
+          "#28483e",
+          "#3c6d5d",
+          "#51947f",
+          "#71b19d",
+          "#99c7b8",
+          "#c4dfd6",
+          "#ecf3f1"
+        ]
+      },
+      "oxblood-light-unheard": {
+        "role": "unheard",
+        "displayName": "Oxblood light: chapter left",
+        "canonical": "#8f5059",
+        "tonalRamp": [
+          "#25181a",
+          "#48282d",
+          "#6c3c43",
+          "#93525c",
+          "#b0727b",
+          "#c69aa0",
+          "#dec4c8",
+          "#f3eced"
+        ]
+      },
+      "oxblood-light-heard": {
+        "role": "heard",
+        "displayName": "Oxblood light: chapter heard",
+        "canonical": "#f2b9a4",
+        "tonalRamp": [
+          "#30170d",
+          "#62250e",
+          "#933715",
+          "#c94b1d",
+          "#e46b3f",
+          "#eb9575",
+          "#f4c1af",
+          "#f8ece7"
+        ]
+      },
+      "oxblood-light-lit": {
+        "role": "lit",
+        "displayName": "Oxblood light: last mark heard and active values",
+        "canonical": "#f2b9a4",
+        "tonalRamp": [
+          "#30170d",
+          "#62250e",
+          "#933715",
+          "#c94b1d",
+          "#e46b3f",
+          "#eb9575",
+          "#f4c1af",
+          "#f8ece7"
+        ]
+      },
+      "oxblood-light-press": {
+        "role": "press",
+        "displayName": "Oxblood light: play and pause button",
+        "canonical": "#f2b9a4",
+        "tonalRamp": [
+          "#30170d",
+          "#62250e",
+          "#933715",
+          "#c94b1d",
+          "#e46b3f",
+          "#eb9575",
+          "#f4c1af",
+          "#f8ece7"
+        ]
+      },
+      "oxblood-light-press-ink": {
+        "role": "press-ink",
+        "displayName": "Oxblood light: its icon",
+        "canonical": "#431a22",
+        "tonalRamp": [
+          "#291418",
+          "#511f29",
+          "#792f3e",
+          "#a54054",
+          "#c26174",
+          "#d38d9b",
+          "#e5bdc5",
+          "#f5ebed"
+        ]
+      },
+      "oxblood-dark-ground": {
+        "role": "ground",
+        "displayName": "Oxblood dark: the page",
+        "canonical": "#27131a",
+        "tonalRamp": [
+          "#27171c",
+          "#4b2532",
+          "#71374b",
+          "#9a4b67",
+          "#b76c86",
+          "#cb95a8",
+          "#e1c1cc",
+          "#f4ecef"
+        ]
+      },
+      "oxblood-dark-ink": {
+        "role": "ink",
+        "displayName": "Oxblood dark: words on the page",
+        "canonical": "#d3b7b0",
+        "tonalRamp": [
+          "#251b18",
+          "#482f28",
+          "#6c463c",
+          "#935f52",
+          "#b17f72",
+          "#c6a299",
+          "#dec9c4",
+          "#f3eeec"
+        ]
+      },
+      "oxblood-dark-quiet": {
+        "role": "quiet",
+        "displayName": "Oxblood dark: controls of the other sentences",
+        "canonical": "#92706f",
+        "tonalRamp": [
+          "#221c1b",
+          "#403130",
+          "#604949",
+          "#836463",
+          "#a18382",
+          "#bba6a5",
+          "#d7cbcb",
+          "#f1eeee"
+        ]
+      },
+      "oxblood-dark-rule": {
+        "role": "rule",
+        "displayName": "Oxblood dark: lines beside the words",
+        "canonical": "#47272e",
+        "tonalRamp": [
+          "#25181b",
+          "#48282f",
+          "#6d3c46",
+          "#945160",
+          "#b1717f",
+          "#c799a3",
+          "#dec4ca",
+          "#f3ecee"
+        ]
+      },
+      "oxblood-dark-voice": {
+        "role": "voice",
+        "displayName": "Oxblood dark: the block being spoken",
+        "canonical": "#3b1c25",
+        "tonalRamp": [
+          "#27161b",
+          "#4c2430",
+          "#723648",
+          "#9c4a62",
+          "#b86a81",
+          "#cc94a4",
+          "#e1c1ca",
+          "#f4ecee"
+        ]
+      },
+      "oxblood-dark-edge": {
+        "role": "edge",
+        "displayName": "Oxblood dark: teeth of the woven edge",
+        "canonical": "#5c303c",
+        "tonalRamp": [
+          "#26171b",
+          "#4a2630",
+          "#6f3a48",
+          "#974f62",
+          "#b46f82",
+          "#c997a5",
+          "#e0c3cb",
+          "#f3ecee"
+        ]
+      },
+      "oxblood-dark-voice-ink": {
+        "role": "voice-ink",
+        "displayName": "Oxblood dark: words on the block",
+        "canonical": "#a5d3c8",
+        "tonalRamp": [
+          "#172623",
+          "#254b42",
+          "#377163",
+          "#4b9a87",
+          "#6cb7a5",
+          "#95cbbe",
+          "#c1e1d9",
+          "#ecf4f2"
+        ]
+      },
+      "oxblood-dark-voice-quiet": {
+        "role": "voice-quiet",
+        "displayName": "Oxblood dark: icons on the block and its thread",
+        "canonical": "#7fa79e",
+        "tonalRamp": [
+          "#1a2321",
+          "#2e423e",
+          "#45645d",
+          "#5e887e",
+          "#7da69d",
+          "#a1bfb8",
+          "#c9dad6",
+          "#eef2f1"
+        ]
+      },
+      "oxblood-dark-voice-aside": {
+        "role": "voice-aside",
+        "displayName": "Oxblood dark: translation on the block",
+        "canonical": "#d3b7b0",
+        "tonalRamp": [
+          "#251b18",
+          "#482f28",
+          "#6c463c",
+          "#935f52",
+          "#b17f72",
+          "#c6a299",
+          "#dec9c4",
+          "#f3eeec"
+        ]
+      },
+      "oxblood-dark-dock": {
+        "role": "dock",
+        "displayName": "Oxblood dark: bottom zone",
+        "canonical": "#1c0c12",
+        "tonalRamp": [
+          "#28151c",
+          "#4f2232",
+          "#76324c",
+          "#a14567",
+          "#bd6586",
+          "#d090a8",
+          "#e3bfcd",
+          "#f4ebef"
+        ]
+      },
+      "oxblood-dark-dock-ink": {
+        "role": "dock-ink",
+        "displayName": "Oxblood dark: values and labels of the dock",
+        "canonical": "#c3a49e",
+        "tonalRamp": [
+          "#241b19",
+          "#452f2b",
+          "#684740",
+          "#8e6058",
+          "#ab8078",
+          "#c3a39d",
+          "#dccac6",
+          "#f2eeed"
+        ]
+      },
+      "oxblood-dark-unheard": {
+        "role": "unheard",
+        "displayName": "Oxblood dark: chapter left",
+        "canonical": "#5a3a40",
+        "tonalRamp": [
+          "#241a1b",
+          "#442c31",
+          "#664249",
+          "#8c5a63",
+          "#a97a83",
+          "#c19fa5",
+          "#dbc7cb",
+          "#f2edee"
+        ]
+      },
+      "oxblood-dark-heard": {
+        "role": "heard",
+        "displayName": "Oxblood dark: chapter heard",
+        "canonical": "#5b867d",
+        "tonalRamp": [
+          "#1a2321",
+          "#2d433e",
+          "#44645e",
+          "#5d8980",
+          "#7ca69e",
+          "#a1bfb9",
+          "#c8dad6",
+          "#eef2f1"
+        ]
+      },
+      "oxblood-dark-lit": {
+        "role": "lit",
+        "displayName": "Oxblood dark: last mark heard and active values",
+        "canonical": "#9ccabf",
+        "tonalRamp": [
+          "#182622",
+          "#274941",
+          "#3b6e61",
+          "#509585",
+          "#70b3a3",
+          "#98c8bc",
+          "#c3dfd8",
+          "#ecf3f2"
+        ]
+      },
+      "oxblood-dark-press": {
+        "role": "press",
+        "displayName": "Oxblood dark: play and pause button",
+        "canonical": "#2c4a43",
+        "tonalRamp": [
+          "#192422",
+          "#2a4640",
+          "#3f6a60",
+          "#569082",
+          "#75ada0",
+          "#9cc4bb",
+          "#c5ddd7",
+          "#edf3f1"
+        ]
+      },
+      "oxblood-dark-press-ink": {
+        "role": "press-ink",
+        "displayName": "Oxblood dark: its icon",
+        "canonical": "#b4d6cd",
+        "tonalRamp": [
+          "#182522",
+          "#284940",
+          "#3b6d60",
+          "#519483",
+          "#71b1a0",
+          "#99c7bb",
+          "#c4dfd7",
+          "#ecf3f1"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "reading": {
+        "displayName": "Reading text",
+        "purpose": "The original. The reader sets it from 18sp to 36sp."
+      },
+      "translation": {
+        "displayName": "Translation",
+        "purpose": "Always 0.9444 of the reading text, in italics."
+      },
+      "chapter-title": {
+        "displayName": "Chapter title",
+        "purpose": "Once per chapter."
+      },
+      "control-value": {
+        "displayName": "Control value",
+        "purpose": "Speed and minutes, up to 21dp."
+      },
+      "control-label": {
+        "displayName": "Control label",
+        "purpose": "Under each control, up to 16dp."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "turn",
+        "value": "600ms cubic-bezier(0.65, 0, 0.35, 1)",
+        "purpose": "The spoken block is uncovered from left to right while the previous one is covered."
+      },
+      {
+        "name": "glide",
+        "value": "700ms cubic-bezier(0.37, 0, 0.63, 1)",
+        "purpose": "The page follows the voice. It starts 750ms before the next sentence."
+      },
+      {
+        "name": "fold",
+        "value": "250ms cubic-bezier(0.65, 0, 0.35, 1)",
+        "purpose": "A translation opens and closes."
+      },
+      {
+        "name": "appear",
+        "value": "150ms ease",
+        "purpose": "Choices and notices."
+      },
+      {
+        "name": "bar",
+        "value": "200ms ease",
+        "purpose": "The top bar."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "side",
+        "value": "(orientation: landscape) and (max-height: 520px)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Spoken sentence, woven",
+      "kind": "custom",
+      "refersTo": "spoken-sentence",
+      "description": "The block over the sentence being spoken in a novel.",
+      "html": "<p class=\"ds-woven\">“They wouldn’t hear of my going before.</p>",
+      "css": ".ds-woven { position: relative; margin: 14px 0; padding: 12px 60px 12px 62px; font-family:Besley,serif; font-size: 18px; line-height: 28px; background: #54264a; color: #f0cfdd; border: solid #b583a4; border-width: 1.5px 0; } .ds-woven::before, .ds-woven::after { content: ''; position: absolute; left: 0; right: 0; height: 9px; background: #65375a; mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='12' viewBox='0 0 16 6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h16v1h-16zM1 1h6v1h-6zM9 1h6v1h-6zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h3v1h-3zM7 3h2v1h-2zM10 3h3v1h-3zM4 4h2v1h-2zM7 4h2v1h-2zM10 4h2v1h-2zM5 5h1v1h-1zM10 5h1v1h-1z'/%3E%3C/svg%3E\") 50% 0 / 24px 9px repeat-x; } .ds-woven::after { top: calc(100% + 2px); } .ds-woven::before { bottom: calc(100% + 2px); transform: scaleY(-1); }"
+    },
+    {
+      "name": "Spoken sentence, ruled",
+      "kind": "custom",
+      "refersTo": "spoken-sentence",
+      "description": "The bar over the sentence being spoken in a technical book.",
+      "html": "<p class=\"ds-ruled\">Candles cannot always be cast.</p>",
+      "css": ".ds-ruled { margin: 0 47px; padding: 12px 12px 12px 13px; font-family:Besley,serif; font-size: 18px; line-height: 28px; background: #3b1c25; color: #a5d3c8; border: solid #a5d3c8; border-width: 0 5px 0 2px; border-right-style: double; }"
+    },
+    {
+      "name": "Play and pause",
+      "kind": "button",
+      "refersTo": "play-button",
+      "description": "The only filled button, under the right thumb.",
+      "html": "<button class=\"ds-press\" aria-label=\"Pause\"><svg width=\"28\" height=\"28\" viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M7 5h3v14H7zM14 5h3v14h-3z\"/></svg></button>",
+      "css": ".ds-press { width: 88px; height: 64px; display: grid; place-items: center; border: 0; border-radius: 4px; background: #54264a; color: #f0cfdd; } .ds-press:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; } .ds-press:active { background: #65375a; }"
+    },
+    {
+      "name": "Dock control",
+      "kind": "button",
+      "refersTo": "dock-control",
+      "description": "A value over its label. Active ones turn to lit.",
+      "html": "<button class=\"ds-control\"><b>18 min</b><span>Sleep</span></button>",
+      "css": ".ds-control { min-width: 84px; height: 64px; border: 0; border-radius: 4px; background: #0a1f20; color: #c78cab; font-family:Besley,serif; font-size: 13px; } .ds-control b { display: block; font-size: 18px; line-height: 28px; font-weight: 500; font-variant-numeric: tabular-nums lining-nums; } .ds-control:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }"
+    },
+    {
+      "name": "Choices, woven",
+      "kind": "custom",
+      "refersTo": "choice",
+      "description": "What Speed offers in a novel. The chosen one is a patch turned back over.",
+      "html": "<div class=\"ds-choices\"><button>0.5x</button><button>0.75x</button><button class=\"ds-chosen\" aria-pressed=\"true\">1x</button><button>1.25x</button><button>1.5x</button></div>",
+      "css": ".ds-choices { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 12px 12px 10px; background: #54264a; border-top: 1.5px solid #b583a4; } .ds-choices button { min-height: 48px; border: 0; background: none; color: #f0cfdd; font-family:Besley,serif; font-size: 15px; font-weight: 500; } .ds-choices .ds-chosen { background: #0e2a2b; color: #b4cbbd; font-weight: 700; border: solid #b583a4; border-width: 1.5px 0; } .ds-choices button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }"
+    },
+    {
+      "name": "Notice",
+      "kind": "custom",
+      "refersTo": "notice",
+      "description": "One at a time, on top of the dock.",
+      "html": "<div class=\"ds-notice\"><span>The timer ended</span><button>Back to where you set it</button></div>",
+      "css": ".ds-notice { display: flex; align-items: center; min-height: 48px; background: #54264a; color: #f0cfdd; border-top: 1px solid #b583a4; font-family:Besley,serif; font-size: 15px; } .ds-notice span { flex: 1; padding-left: 16px; } .ds-notice button { min-height: 48px; padding: 6px 16px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; } .ds-notice button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }"
+    },
+    {
+      "name": "Chapter line, woven",
+      "kind": "custom",
+      "refersTo": "dock-control",
+      "description": "How much of the chapter was heard.",
+      "html": "<div class=\"ds-line\" role=\"img\" aria-label=\"40% of the chapter heard\"><i></i></div>",
+      "css": ".ds-line { position: relative; height: 24px; background: #0a1f20; } .ds-line i { position: absolute; inset: 12px 0 0; background: linear-gradient(90deg, #87587a 112px, #c78cab 112px 128px, #234c4c 128px); mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='12' viewBox='0 0 16 6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h16v1h-16zM1 1h6v1h-6zM9 1h6v1h-6zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h3v1h-3zM7 3h2v1h-2zM10 3h3v1h-3zM4 4h2v1h-2zM7 4h2v1h-2zM10 4h2v1h-2zM5 5h1v1h-1zM10 5h1v1h-1z'/%3E%3C/svg%3E\") 0 0 / 32px 12px repeat-x; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Book That Turns Over",
+    "overview": "A blanket woven on both faces shows its reverse wherever it is folded back. Here the page is the cloth and the voice is the hand: the sentence being spoken is turned over, whole, to the other color, and turned back when the voice leaves it. Nothing around it moves. There is no marker sliding over grey text, no waveform, no album cover standing in for the book.\n\nThe reader is in bed, in the dark, with the phone in one hand. Colors are deep and close to each other at night, and even the light theme avoids white. The page stays still until it has to move, and then it glides. The words lead; the controls sit outside them, small and plain, and the few that matter wait at the bottom under the right thumb.\n\nOne layout serves every Book. Its look is made of three independent choices:\n\n- **Binding**, the form: `woven` for novels, `ruled` for technical books. It decides shapes and no color.\n- **Palette**, the colors: `heather` or `oxblood` today. It decides colors and no shape.\n- **Theme**: light, dark, or the phone's.\n\nThe Book Package may suggest a Binding by name; what the reader chooses wins; unknown or missing means `ruled`. For now `woven` wears `heather` and `ruled` wears `oxblood`, but every Palette works with every Binding.",
+    "keyCharacteristics": [
+      "The spoken sentence is a solid block of another color, never an underline or a tint.",
+      "Pattern is drawn, flat and functional: it marks the voice, the chapter heard and the chosen option.",
+      "One typeface, Besley, for the text and for the controls.",
+      "Square corners, thin rules, no shadows.",
+      "Deep, low-glare colors in both themes."
+    ],
+    "rules": [
+      {
+        "name": "The Voice Owns the Color Rule",
+        "body": "The second color means the voice. Do not use it for decoration, headings or links.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dim Progress Rule",
+        "body": "In the dark, what was heard is drawn dim and only its last mark is bright. The screen must not get brighter as the reader gets sleepier.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sixteen Roles Rule",
+        "body": "A Palette is these sixteen roles, each with a light and a dark value. To add one, write its block in `design/css/palettes.css` and here, and run `node design/checks/contrast.mjs`. It requires 4.5:1 for text, 3:1 for icons and for the outline of the spoken block, and 1.5:1 for a woven edge, and that this file repeats the same values.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words Come First Rule",
+        "body": "The reading text and the translation follow the phone's font scale up to 48dp. The type of the dock and the bars stops earlier, so that it never collides: values at 21dp, notices and choices at 18dp, labels at 16dp.",
+        "section": "typography"
+      },
+      {
+        "name": "The Big Text Rule",
+        "body": "From 26dp of reading text up, the side columns go away, the words take the whole width with a 16dp margin, and play and translate move to a row under their sentence. Hyphenation is on from there, in the language of the text.",
+        "section": "typography"
+      },
+      {
+        "name": "The Still Page Rule",
+        "body": "Text moves only when the spoken words would leave the comfortable zone, or because the reader asked for something. Never two movements of the page at once.",
+        "section": "motion"
+      }
+    ],
+    "dos": [
+      "**Do** keep every Palette usable with every Binding, and let the check prove it.",
+      "**Do** mark every state with a shape, a line, a weight or a word, as well as with color.",
+      "**Do** say what happened and offer the way back when a slip can cost the reader their place.",
+      "**Do** keep what is used most in the dock, in reach of the right thumb.",
+      "**Do** look at each screen at 36sp, at 200% font scale, on a 360dp phone and on its side."
+    ],
+    "donts": [
+      "**Don't** use pure white or pure black, or a bright area larger than the play button at night.",
+      "**Don't** use Material's default shapes, elevation, ripples, switches or dynamic color.",
+      "**Don't** add streaks, points, reminders, confetti or anything that makes reading a task.",
+      "**Don't** put shadows, gradients, glass, paper or cloth textures on anything. The pattern is drawn, not imitated.",
+      "**Don't** round, blur or tilt the woven edge, and don't use either pattern where it says nothing.",
+      "**Don't** move the text to make room for a control."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "1d0be7cf5a2f123624731222db7d9af2cd804f0b88078eada6f198ec2adfff69"
+  }
+}
