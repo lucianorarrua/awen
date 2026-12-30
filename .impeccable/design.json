@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-30T21:00:11Z",
+  "generatedAt": "2026-12-30T21:28:38Z",
   "title": "Design System: awen",
   "extensions": {
     "colorMeta": {
@@ -1135,6 +1135,7 @@
       "**Do** mark every state with a shape, a line, a weight or a word, as well as with color.",
       "**Do** say what happened and offer the way back when a slip can cost the reader their place.",
       "**Do** keep what is used most in the dock, in reach of the right thumb.",
+      "**Do** make a control that can be out of sight answer in an area that needs no aim.",
       "**Do** look at each screen at 36sp, at 200% font scale, on a 360dp phone and on its side."
     ],
     "donts": [
@@ -1149,6 +1150,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "701e6854890242e575ae00b2cd1bb4d0d2a350b498fff99f7f7a1276074f75a4"
+    "digest": "b547311ef374ff3352842682e9137d7c2327b9254755411614b8c97ddff4079c"
   }
 }

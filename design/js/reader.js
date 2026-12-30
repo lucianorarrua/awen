@@ -118,8 +118,8 @@
     el.innerHTML = `<button class="play"></button><p class="original" lang="en">${html(marked)}</p>` + (translation === null ? "" :
       `<button class="translate" aria-expanded="false">${icon("translate", 18)}<span class="name">Translate: ${name}</span></button>
       <p class="translation" lang="es" hidden>${html(translation)}</p>`);
-    $(".play", el).onclick = () => jump(index);
-    if (translation !== null) $(".translate", el).onclick = () => (state.open === index ? shut(true) : open(index));
+    $(".play", el).onclick = () => (unseen(index) ? close() : jump(index));
+    if (translation !== null) $(".translate", el).onclick = () => (unseen(index) ? close() : state.open === index ? shut(true) : open(index));
     sentences.push({ el, name, chapter, entries, translated: translation !== null, words: plain(original).split(/\s+/).length });
     mark(index, "play");
     return el;
@@ -346,6 +346,10 @@
     goOn();
     paint();
   }
+  // With a card open, a margin whose control is out of sight only closes it, like the rest of the page.
+  function unseen(index) {
+    return state.card !== null && index !== state.at && index !== state.open && root.dataset.controls !== "always" && page.classList.contains("leading");
+  }
   // A tap that falls beside a word counts for the nearest one, unless there is a card to close.
   function touch(event) {
     if (event.target.closest("button, a") || !getSelection().isCollapsed) return;
@@ -532,10 +536,11 @@
   }
   function scrolled() {
     if (byHand) state.follow = comfortable(place());
-    // Looking something up does not bring the bar, which could fall on what was touched.
-    const looking = state.resume && (state.card || state.open !== null);
-    bar.classList.toggle("shown", !state.follow || (!state.playing && !looking));
-    page.classList.toggle("leading", state.playing && state.follow);
+    // Looking something up brings neither the bar, which could fall on what was touched, nor the controls of the sentences.
+    const looking = state.resume && (state.card !== null || state.open !== null);
+    const leading = state.follow && (state.playing || looking);
+    bar.classList.toggle("shown", !leading);
+    page.classList.toggle("leading", leading);
     advise();
   }
 

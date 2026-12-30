@@ -334,7 +334,7 @@ One column of text between two columns of controls: 48dp, the words, 48dp, with 
 
 The spoken sentence is comfortable between 12% of the screen from the top, or 24dp under the top bar if that is lower, and 10% above the dock. When it is not, the page brings its top to 24% of the screen, or to the upper limit if the sentence is long.
 
-Every target is at least 48 by 48dp. Draw edge to edge, and keep the page, the top bar and the dock clear of the camera and the system bars.
+Every target is at least 48 by 48dp, and those of the sentences fill their margin. Draw edge to edge, and keep the page, the top bar and the dock clear of the camera and the system bars.
 
 ## Elevation & Depth
 
@@ -380,6 +380,10 @@ The signature. An opaque layer over its sentence with the block, a copy of the w
 ### Sentence controls
 Play on the left and translate on the right, 18dp icons in `quiet`, aligned with the first line. The spoken sentence shows the repeat sign instead of play. An open translation boxes its icon in `ink`, or in `voice-ink` on the block. Without a translation there is no icon.
 
+**The Whole Margin Rule.** The target is not the icon but the whole margin beside the sentence: its full height, out to the edge of the screen, and halfway to the next paragraph. The left one plays from there and the right one translates. With large text, the target is each half of the row under the sentence.
+
+While the voice leads, only the spoken sentence shows its icons. The others fade out in 300ms and keep answering; a touch shows the icon at once, and it fades again. They all come back when the voice pauses or the page is scrolled away from it, but not for a word card or an open translation, which only shows its own boxed icon. In Compose, hide an icon by not drawing it, instead of giving each one a transparent layer: a chapter has about a thousand.
+
 For TalkBack each sentence is one element that reads its text, with "Play from here" and "Translate" as custom actions, so that a long chapter does not have a thousand stops.
 
 ### Dock controls
@@ -422,6 +426,7 @@ A 2dp outline in the color of the content, 4dp inside the edge.
 - **Do** mark every state with a shape, a line, a weight or a word, as well as with color.
 - **Do** say what happened and offer the way back when a slip can cost the reader their place.
 - **Do** keep what is used most in the dock, in reach of the right thumb.
+- **Do** make a control that can be out of sight answer in an area that needs no aim.
 - **Do** look at each screen at 36sp, at 200% font scale, on a 360dp phone and on its side.
 
 ### Don't:

@@ -29,7 +29,7 @@ button { width: 100%; min-height: 56px; margin-top: 24px; border: 0; border-radi
     Theme: ["theme", [["As the phone", ""], ["Dark", "dark"], ["Light", "light"]]],
     "Text size": ["read", [["Normal", ""], ["Larger", "24"], ["Largest", "36"]]],
     "Start at": ["at", [["The beginning", ""], ["A dialogue", "7"], ["The end", "36"]]],
-    "Controls of the other sentences, while the voice leads": ["controls", [["In view", ""], ["Out of sight", "spoken"]]],
+    "Controls of the other sentences, while the voice leads": ["controls", [["Out of sight", ""], ["In view", "always"]]],
     "Next chapter (novel)": ["next", [["Missing", ""], ["On the phone", "here"]]],
   };
   document.getElementById("form").innerHTML = Object.entries(choices).map(([legend, [name, options]]) =>

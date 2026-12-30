@@ -49,7 +49,15 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .sentence .translation[hidden] { display: none; }
 .sentence .translation.folding { overflow: hidden; }
 .sentence.now .translation { color: var(--voice-aside); }
-.sentence > button, .turned .sign { position: relative; grid-row: 1; min-height: 48px; max-height: 6rem; display: grid; justify-items: center; align-items: start; padding-top: calc(var(--pad) + (var(--read) * var(--lead) - 18px) / 2); color: var(--quiet); transition: opacity 300ms; }
+.sentence > button, .turned .sign { position: relative; grid-row: 1; min-height: 48px; display: grid; justify-items: center; align-items: start; padding-top: calc(var(--pad) + (var(--read) * var(--lead) - 18px) / 2); color: var(--quiet); transition: color 300ms; }
+.sentence > button { grid-row: 1 / 3; }
+/* The whole margin beside a sentence answers, out to the edge of the screen and halfway to the next paragraph. */
+html, body { overflow-x: clip; }
+.sentence > button::after { content: ""; position: absolute; inset: 0; }
+.sentence > .play::after { left: -100vw; }
+.sentence > .translate::after { right: -100vw; }
+.sentence:last-child > button::after { bottom: -12px; }
+html:not(.large) .sentence:first-child > button::after { top: -12px; }
 .sentence .original { grid-row: 1; }
 .sentence .translation { grid-row: 2; }
 .turned .sign { color: var(--sign); }
@@ -60,8 +68,10 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .opened > .translate .icon { background: var(--ink); color: var(--ground); border-radius: 2px; box-shadow: 0 0 0 6px var(--ink); }
 .opened .turned .sign:last-child .icon { background: var(--open-sign, var(--voice-ink)); color: var(--under-sign); border-radius: 2px; box-shadow: 0 0 0 6px var(--open-sign, var(--voice-ink)); }
 [data-binding="ruled"]:not(.large) { --open-sign: var(--ink); }
-/* To compare: with ?controls=spoken, the other sentences keep their controls out of sight while the voice leads. */
-[data-controls="spoken"] .leading .sentence > button:not(:focus-visible) { opacity: 0; }
+/* While the voice leads, the other sentences keep their controls out of sight. They still answer, and show for a moment when
+   touched. ?controls=always leaves them in view, to compare. */
+html:not([data-controls="always"]) .leading .sentence:not(.opened) > button:not(:focus-visible, :active) { color: transparent; }
+.sentence > button:active { transition-duration: 0s; }
 
 /* From 26dp of text up, the controls leave the margins to the words and go under them. */
 .large { --gutter: 16px; }
@@ -70,9 +80,12 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .large .sentence p { grid-column: auto; padding-inline: 10px 8px; hyphens: auto; hyphenate-limit-chars: 8 3 3; }
 .large .sentence .original { grid-area: words; padding-bottom: 0; }
 .large .sentence .translation { grid-area: meaning; padding-block: 8px 0; }
-.large .sentence > button, .large .turned .sign { width: 48px; height: 48px; padding: 0; place-items: center; }
+.large .sentence > button, .large .turned .sign { height: 48px; padding: 0 15px; align-items: center; justify-items: start; }
+.large .turned .sign { width: 48px; }
+.large .sentence > .translate { justify-items: end; }
 .large .sentence > .play, .large .turned .sign { grid-area: play; }
-.large .sentence > .translate, .large .turned .sign:last-child { grid-area: translate; justify-self: end; }
+.large .sentence > .translate, .large .turned .sign:last-child { grid-area: translate; }
+.large .turned .sign:last-child { justify-self: end; }
 
 /* The voice turns the page over, sentence by sentence: an opaque block with its own copy of the words sweeps in from the
    left while the previous one leaves to the right. It is painted over the text, so nothing around it moves. */

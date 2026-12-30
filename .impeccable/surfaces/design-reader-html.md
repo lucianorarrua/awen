@@ -11,7 +11,7 @@ related_targets: ["design/index.html"]
 - **Mode:** Read. The text leads; the playback controls follow Operate rules.
 - **Audience and job:** someone in bed, in the dark, with the phone in the right hand, following the text with their eyes while it is spoken. They pause little, and looking something up is a short interruption.
 - **Success:** a whole chapter without losing the line, and pausing or repeating without looking for a control.
-- **Always at hand:** pause and repeat with one tap, sleep timer and speed with two. Each sentence has play on its left and translate on its right.
+- **Always at hand:** pause and repeat with one tap, sleep timer and speed with two. Each sentence has play on its left and translate on its right, and the whole margin answers, not only the icon.
 - **Must not:** fill the page with competing buttons, move the text abruptly, look like a study tool, feel cold, look AI-generated or like stock Material 3.
 - **Medium:** HTML and CSS as the visual reference for a Compose app. 1px is 1dp and 1rem is 16sp.
 
@@ -19,11 +19,12 @@ related_targets: ["design/index.html"]
 
 - **Following.** The text rests while the spoken sentence is comfortably in view and glides (700 ms) only when it is not, starting 750 ms before the next sentence, so that the page is still when the block turns. A sentence that does not fit is followed line by line, from the time of each word. Scrolling by hand stops the following until "Back to the voice", until the reader plays or repeats, or until following would not move the page.
 - **Repeat** always speaks. It goes back to the start of the sentence and its label becomes "Previous" for 2 seconds; a tap in that window goes to the sentence before the repeated one.
+- **Controls of the sentences.** While the voice leads, only the spoken sentence shows its icons, and the others stay out of sight. Their margins keep answering, and a touch shows the icon for a moment. They come back when the voice pauses or the page is scrolled away from it. `?controls=always` leaves them in view.
 - **Play in a sentence** moves the voice there. After a jump of more than one sentence, "Back to where you were" stays for 10 seconds, and a second jump in that time keeps the first place. Its time does not run while the choices of Speed or Sleep, or the card of a word, cover it. The sentence being spoken shows the repeat sign instead.
 - **Speed** opens its choices on top of the dock: 0.5x, 0.75x, 1x, 1.25x and 1.5x. Choosing one applies it and closes them; so do a second tap on the control and scrolling, without changing anything. The voice goes on meanwhile.
 - **Sleep** opens its choices the same way, under a line that says what it does: 10, 20, 30 or 45 minutes, off, or the end of the chapter. The control then shows the minutes left, also for the end of the chapter. The voice fades out when it ends (the prototype has no sound), and a notice says so until something is played and leads back to the sentence where it was set.
 - **Translate** pauses and opens under its sentence, one at a time, with its icon boxed. It opens and closes by its height (250 ms) while the touched sentence stays where it is. It never scrolls past its own first line. Closing it resumes only if the voice was speaking. A sentence without a translation has no control.
-- **Words.** Touching a word pauses and opens its card on top of the dock: the word, or the whole expression it belongs to, its pronunciation, its meaning in that sentence, and controls to hear it and to save it. The word is marked in the text and the card never covers it. A touch up to 20dp beside a word counts for it. Touching another word changes the card; touching the same word, anywhere else in the text, or Back closes it, and the voice goes on only if it was speaking. Play closes it and speaks. The card stays while the page is scrolled.
+- **Words.** Touching a word pauses and opens its card on top of the dock: the word, or the whole expression it belongs to, its pronunciation, its meaning in that sentence, and controls to hear it and to save it. The word is marked in the text and the card never covers it. A touch up to 20dp beside a word counts for it. Touching another word changes the card; touching the same word, anywhere else in the text, or Back closes it, and the voice goes on only if it was speaking. So does a margin whose icon is out of sight, without jumping or translating. Play closes it and speaks. The card stays while the page is scrolled.
 - **Words with less to say.** One with no meaning of its own, such as an article, says so and offers to translate the sentence instead of saving. Without the times of its words there is no control to hear. A word with nothing to offer does not respond.
 - **Saving** keeps the word with its sentence for later practice; a second tap takes it back. Saved words are not marked in the text.
 - **Top bar.** The way to the Library, the title, the share heard, the minutes left and the settings appear only while the voice is not leading: paused, or scrolled away. Looking something up while the voice leads does not bring it, because it could fall on what was touched.
@@ -38,7 +39,6 @@ Playing, paused, scrolled away, after a jump, translation open, card of a word, 
 
 ## Open decisions
 
-- Whether the controls of the other sentences stay in view while the voice leads (`?controls=spoken` compares).
 - How the settings open.
 
 ## Direction contract
