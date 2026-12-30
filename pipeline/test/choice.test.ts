@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
-import { inspect, rows, savedBook, tempFolder } from "./run.ts";
+import { epub } from "./make-epub.ts";
+import { inspect, rows, save, savedBook, tempFolder } from "./run.ts";
 
 const [SPACE, ENTER, DOWN, ESCAPE, CTRL_C, CTRL_D] = [" ", "\r", "\x1b[B", "\x1b", "\x03", "\x04"];
 const alice = {
@@ -97,6 +100,55 @@ test("a section with nothing to read cannot be chosen", async () => {
   const { data, out } = await inspect(alice, { keys: ["a", DOWN, DOWN, DOWN, SPACE, SPACE, ENTER] });
   assert.match(out, /Saved\. 3 of 4 sections/);
   assert.deepEqual(rows(await inspect(alice, { data })), ["[x] 1 Copyright", "[x] 2 One", "[x] 2 Two", "[ ] 0 Plates"]);
+});
+
+const [WRAP_OFF, WRAP_ON] = ["\x1b[?7l", "\x1b[?7h"];
+
+test("a terminal does not wrap lines while choosing, and does again however it ends", async () => {
+  for (const key of [ENTER, ESCAPE, CTRL_C, CTRL_D]) {
+    const { out } = await inspect(alice, { keys: [DOWN, key] });
+    assert.equal(out.split(WRAP_OFF).length, 2);
+    assert.equal(out.split(WRAP_ON).length, 2);
+    assert.ok(out.indexOf("Warnings") < out.indexOf(WRAP_OFF) && out.indexOf(WRAP_OFF) < out.indexOf("Which sections"));
+    assert.ok(out.indexOf(WRAP_ON) > out.lastIndexOf("Two") && out.indexOf(WRAP_ON) < out.search(/Saved|Nothing changed/));
+  }
+  assert.doesNotMatch((await inspect(alice)).out, /\x1b/);
+  assert.doesNotMatch((await inspect(alice, { redirected: "stdout" })).out, /\x1b/);
+});
+
+test("a terminal wraps lines again when the program is stopped or fails while choosing", async () => {
+  const path = await save(epub(alice));
+  const program = `
+    import { main } from ${JSON.stringify(new URL("../src/main.ts", import.meta.url).href)};
+    Object.assign(process.stdin, { isTTY: true, setRawMode() {} });
+    Object.assign(process.stdout, { isTTY: true, columns: 100, rows: 30 });
+    process.stdin.on("keypress", (_, key) => { if (key.name === "x") throw new Error("boom"); });
+    process.exitCode = await main(["inspect", ${JSON.stringify(path)}], process);`;
+  for (const [end, code] of [["SIGTERM", 143], ["SIGHUP", 129], ["SIGINT", 130], ["x", 1]] as const) {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", program], { env: { AWEN_DATA_DIR: await tempFolder() } });
+    let out = "";
+    child.stdout.on("data", (chunk) => {
+      const asked = out.includes("space to change");
+      out += chunk;
+      if (asked || !out.includes("space to change")) return;
+      if (end === "x") child.stdin.write("x");
+      else child.kill(end);
+    });
+    const [exit] = await once(child, "close");
+    assert.equal(exit, code, end);
+    assert.ok(out.includes(WRAP_OFF) && out.lastIndexOf(WRAP_ON) > out.lastIndexOf(WRAP_OFF), end);
+  }
+});
+
+test("a row too long for a narrow terminal goes on in the next line, also when its vowel signs take a column", async () => {
+  const hindi = "\u0915\u0940".repeat(10);
+  const { out } = await inspect({ pages: { "1.xhtml": '<p>Alice sat.</p><img src="a.png"/><math><mi>x</mi></math>' }, contents: `<li><a href="1.xhtml">${hindi}</a></li>` }, { keys: [ESCAPE], columns: 40 });
+  const shown = stripVTControlCharacters(out.slice(out.indexOf(WRAP_OFF), out.indexOf(WRAP_ON))).split("\n");
+  const first = shown.findIndex((line) => line.includes(hindi));
+  assert.ok(first > 0);
+  // Each of these letters has one vowel sign that the terminal gives a column.
+  assert.ok([...shown[first]!].length <= 40, shown[first]);
+  assert.equal(shown.slice(first, first + 2).join(" ").replace(/\s+/g, " ").trim(), `\u276f \u25fc 2 ${hindi} 1 image, 1 formula`);
 });
 
 test("only asks when both ends are a terminal", async () => {

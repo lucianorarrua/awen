@@ -37,7 +37,9 @@ export function rowsOf(sections: Section[], width: number): string[] {
 
 /** What a person sees as one character, and how many columns it takes. */
 type Character = { text: string; width: number };
-const charactersOf = (text: string): Character[] => visibleCharacters(text).map((character) => ({ text: character, width: stringWidth(character) }));
+const charactersOf = (text: string): Character[] => visibleCharacters(text).map((character) => ({ text: character, width: widthOnScreen(character) }));
+/** Vowel signs such as those of Hindi take a column of their own in a terminal, but the library gives them none. */
+const widthOnScreen = (text: string): number => stringWidth(text) + (text.match(/\p{Mc}/gu) ?? []).filter((mark) => !stringWidth(mark)).length;
 const widthOf = (characters: Character[]): number => characters.reduce((sum, { width }) => sum + width, 0);
 
 /** As many characters from the start as fit in a width. */
@@ -45,6 +47,17 @@ function fitting(characters: Character[], width: number): Character[] {
   let used = 0;
   const end = characters.findIndex((character) => (used += character.width) > width);
   return end < 0 ? characters : characters.slice(0, end);
+}
+
+/** Breaks a row at its spaces where the terminal ends, when it has signs that the library which draws the list would not count. */
+export function breakRow(row: string, columns: number): string {
+  if (widthOnScreen(row) === stringWidth(row)) return row;
+  const lines = [""];
+  for (const word of row.split(/(?<= )/)) {
+    if (widthOnScreen(lines.at(-1)! + word.trimEnd()) > columns) lines.push("");
+    lines[lines.length - 1] += word;
+  }
+  return lines.map((line) => line.trimEnd()).join("\n");
 }
 
 /** Cuts the middle, because the parts of a long chapter often differ only at the end. */

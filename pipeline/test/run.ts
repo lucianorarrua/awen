@@ -15,12 +15,14 @@ export type Options = {
   keys?: string[];
   /** Only one end is a terminal, as when the output goes to a file. */
   redirected?: "stdin" | "stdout";
+  /** How wide the terminal is. */
+  columns?: number;
 };
 
 /** Runs a command as a person would, without a terminal unless `keys` say otherwise. */
 export async function run(args: string[], options: Options = {}): Promise<Result> {
   const data = options.data ?? (await tempFolder());
-  const stream = (name?: string) => Object.assign(new PassThrough(), { isTTY: options.redirected ? options.redirected !== name : options.keys !== undefined, columns: 100, rows: 30, setRawMode() {} });
+  const stream = (name?: string) => Object.assign(new PassThrough(), { isTTY: options.redirected ? options.redirected !== name : options.keys !== undefined, columns: options.columns ?? 100, rows: 30, setRawMode() {} });
   const [stdin, stdout, stderr] = [stream("stdin"), stream("stdout"), stream()];
   let out = "";
   let err = "";

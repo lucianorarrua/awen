@@ -216,6 +216,14 @@ test("shows emoji and accents in the only way that every terminal gives the same
   assert.equal(await shown(korean.normalize("NFD")), korean);
 });
 
+test("gives vowel signs that take a column of their own that column", async () => {
+  // GNOME Terminal and GNU screen show these in 14, 8 and 8 columns. The last one is a letter with a tone mark, both of them wide.
+  const titles = { "\u0939\u093f\u0928\u094d\u0926\u0940 \u0915\u0940 \u0915\u093f\u0924\u093e\u092c": 14, "\u09ac\u09be\u0982\u09b2\u09be \u09ac\u0987": 8, "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd \u0ba8\u0bc2\u0bb2\u0bcd": 8, "\u1112\u302e": 4 };
+  const names = [...Object.keys(titles), "a".repeat(20)];
+  const result = await inspect({ pages: Object.fromEntries(names.map((_, i) => [`${i}.xhtml`, `${rabbit}<img src="a.png"/>`])), contents: names.map((name, i) => li(`${i}.xhtml`, name)).join("") });
+  for (const [title, width] of Object.entries(titles)) assert.ok(result.out.includes(`  ${title}${" ".repeat(20 - width)}  1 image\n`), `${title} takes ${width}`);
+});
+
 test("a title taken from the text is never cut in the middle of a character", async () => {
   for (const character of ["\u{1f469}\u200d\u{1f33e}", "\u{1f1ec}\u{1f1e7}", "e\u0323\u0301"]) {
     const title = async (count: number) => (await savedBook((await inspect({ pages: { "1.xhtml": `<p>x${character.repeat(count)}</p>` } })).data)).sections[0]!.title;
