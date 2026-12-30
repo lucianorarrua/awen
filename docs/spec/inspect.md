@@ -8,6 +8,8 @@
 - Every section in reading order: whether it is narrated, how many words would be read aloud, its title, and how many footnotes, images, tables and formulas it has.
 - Warnings, with totals for the whole Book: footnotes are skipped; images, their captions, tables and formulas are not read aloud, and formulas leave gaps in the sentences around them.
 
+A footnote is what the file says is one, a block styled as one, or a block with a number that links to it and that it links back to. A block with a heading, or that the contents list, is never taken for a footnote because of its links.
+
 An image with `role="presentation"` is not counted. A formula drawn as an image counts as a formula only if the file says it is one; otherwise it is an image. A table that has headings, or no row with text in two cells, is taken as a way to place text on the page, so it is read and not counted.
 
 ## Sections
@@ -31,7 +33,7 @@ The first of these that applies decides:
 1. A section with nothing to read is left out, and cannot be chosen. A page outside the reading order is left out.
 2. What the file says the section is (`epub:type`, `role`).
 3. Its title, as in the table below.
-4. A section inside one that is left out by its title is left out.
+4. A section listed inside one that is left out by its title, such as an appendix, is left out. This does not hold inside a cover, title, copyright or contents page, because some books list their chapters there.
 5. A list of ten or more links that make up over half of its words is left out.
 6. A section of under 200 words named after the book or its author is a title page, and is left out.
 7. Text of under 500 words before the first entry of the contents is left out.
@@ -58,11 +60,11 @@ The choice belongs to the Book, not to the file. Another copy of the same Book c
 | There is no file | that, and where it looked |
 | It is not an EPUB | that, and whether it looks like a PDF |
 | It has copy protection | that, whose it is when known (Adobe, Apple, Kobo, Readium LCP, a password), and that a copy without protection is needed |
-| It is damaged | what is wrong: empty, incomplete, or which part is missing or corrupt |
+| It is damaged | what is wrong: empty, incomplete, not a valid ZIP, or which part is missing or corrupt |
 | It has no text to read | that its pages may be images |
 | The saved choice cannot be read | where it is, and to fix or delete it. It is never replaced |
 
-Hidden (obfuscated) fonts are not copy protection. A missing image is not damage.
+Hidden (obfuscated) fonts are not copy protection. A missing image, or a few bytes after the end of the file, are not damage. Control characters in the text of a book are never sent to the terminal.
 
 It exits with 0 when it finishes, 1 when it cannot, 2 when it was called wrongly, and 130 when the person cancels.
 

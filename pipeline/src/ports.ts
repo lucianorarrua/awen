@@ -20,14 +20,16 @@ export type SectionContent = {
   narrate: boolean;
   /** One per paragraph, heading, list item and so on. */
   blocks: Run[][];
-  notices: Notices;
+  unread: Unread;
 };
 
 /** A piece of a block. Silent text belongs to the Book but is never narrated. */
 export type Run = { text: string; silent: boolean };
 
 /** How many things a section has that are not read aloud. */
-export type Notices = { footnotes: number; images: number; tables: number; formulas: number };
+export type Unread = Record<UnreadKind, number>;
+export type UnreadKind = (typeof UNREAD_KINDS)[number];
+export const UNREAD_KINDS = ["footnotes", "images", "tables", "formulas"] as const;
 
 export type UnreadableReason = "missing" | "not-epub" | "protected" | "damaged" | "no-text";
 

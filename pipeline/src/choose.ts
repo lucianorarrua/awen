@@ -14,11 +14,13 @@ const HELP = "Up and down to move, space to change, a for all, Enter to save, Es
 /** Lets a person mark options in the terminal. Undefined when they cancel. */
 export async function choose(options: Option[], { stdin, stdout }: Terminal): Promise<boolean[] | undefined> {
   const choices = options.map(({ row, disabled }, value) => ({ row, disabled, value }));
+  const cancel = new AbortController();
   const prompt = new MultiSelectPrompt({
     options: choices,
     initialValues: choices.filter((_, i) => options[i]!.chosen).map(({ value }) => value),
     input: stdin,
     output: stdout,
+    signal: cancel.signal,
     validate: (value) => (value?.length ? undefined : "Choose at least one section, or press Escape to leave."),
     render() {
       // Nothing stays on screen afterwards: repeating every chosen section would push the result out of view.
@@ -34,7 +36,13 @@ export async function choose(options: Option[], { stdin, stdout }: Terminal): Pr
       return ["Which sections should be narrated?", HELP, "", ...lines, ...(this.state === "error" ? ["", this.error] : [])].join("\n");
     },
   });
+  // Ctrl-D closes the input without telling the prompt, which would then wait forever.
+  const onKey = (_: string, key?: { ctrl?: boolean; name?: string }) => {
+    if (key?.ctrl && key.name === "d") cancel.abort();
+  };
+  stdin.on("keypress", onKey);
   const value = await prompt.prompt();
+  stdin.off("keypress", onKey);
   if (isCancel(value) || !value) return undefined;
   return options.map((_, i) => value.includes(i));
 }

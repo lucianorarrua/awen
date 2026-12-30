@@ -1,6 +1,6 @@
 import { type Element } from "domhandler";
 import { blockOf, childElements, elements, findAll, holdsBlocks, isBlock, nameOf, textOf, typesOf } from "./markup.ts";
-import { resolve, type Page } from "./package.ts";
+import { resolve, type Package, type Page } from "./package.ts";
 
 export type Notes = {
   /** The link that calls each note, and the element that holds the note, or its target when that is unclear. */
@@ -14,10 +14,14 @@ const NOTE_CLASS = /(^|\s)(foot|end)notes?(\s|$)/i;
 const HOLDS_NOTE = new Set("p li aside div dd dt td tr section blockquote".split(" "));
 
 /** Finds notes by what the file says, or by a number that links to a block which links back to it. */
-export function findNotes(pages: Page[]): Notes {
+export function findNotes({ pages, contents }: Package): Notes {
   const notes: Notes = { marks: new Map(), bodies: new Set() };
   const order = new Map<Element, number>();
   for (const page of pages) for (const element of elements(page.body)) order.set(element, order.size);
+
+  const listed = new Set(contents.map((entry) => pages.find((page) => page.path === entry.page)?.ids.get(entry.id)));
+  /** A numbered chapter and its line in a contents page link to each other just like a note does. */
+  const isChapter = (element: Element) => [element, ...elements(element)].some((inner) => listed.has(inner) || /^h[1-6]$/.test(nameOf(inner)));
 
   const follow = (page: Page, link: Element): { page: Page; element: Element } | undefined => {
     const href = link.attribs.href;
@@ -30,18 +34,20 @@ export function findNotes(pages: Page[]): Notes {
 
   for (const page of pages) {
     for (const element of elements(page.body)) {
-      if (typesOf(element).some((type) => NOTE_TYPES.test(type)) || (isBlock(element) && NOTE_CLASS.test(element.attribs.class ?? ""))) {
+      if (isDeclaredNote(element) || (isBlock(element) && NOTE_CLASS.test(element.attribs.class ?? ""))) {
         notes.bodies.add(element);
       }
       const target = follow(page, element);
       if (!target) continue;
       const body = noteAt(target.element);
+      const goesBack = order.get(target.element)! < order.get(element)!;
       if (typesOf(element).includes("noteref")) {
+        if (goesBack && !(body && isDeclaredNote(body))) continue;
         notes.marks.set(element, body ?? target.element);
         if (body) notes.bodies.add(body);
         continue;
       }
-      if (!body || !MARK.test(textOf(element)) || order.get(target.element)! < order.get(element)!) continue;
+      if (!body || !MARK.test(textOf(element)) || goesBack || isChapter(body)) continue;
       const calling = blockOf(element);
       const linksBack = [body, ...elements(body)].some((link) => {
         const back = follow(target.page, link);
@@ -54,6 +60,8 @@ export function findNotes(pages: Page[]): Notes {
   }
   return notes;
 }
+
+const isDeclaredNote = (element: Element): boolean => typesOf(element).some((type) => NOTE_TYPES.test(type));
 
 /** The block that holds the note a link points at. The target is often an empty anchor just before it. */
 function noteAt(target: Element): Element | undefined {

@@ -1,24 +1,26 @@
 import type { Book, Section } from "./book.ts";
-import type { Notices } from "./ports.ts";
+import { UNREAD_KINDS, type Unread, type UnreadKind } from "./ports.ts";
 
 const count = (amount: number, one: string): string => `${amount.toLocaleString("en")} ${one}${amount === 1 ? "" : "s"}`;
-const NAMES = { footnotes: "footnote", images: "image", tables: "table", formulas: "formula" } as const;
-const KINDS = Object.keys(NAMES) as (keyof Notices)[];
+const NAMES = { footnotes: "footnote", images: "image", tables: "table", formulas: "formula" } as const satisfies Record<UnreadKind, string>;
+
+/** Text from a book without the control characters that could take over the terminal. */
+export const printable = (text: string): string => text.replace(/\p{Cc}/gu, "");
 
 /** Such as `2 footnotes, 1 image`. */
-const noticesOf = (notices: Notices): string => KINDS.filter((kind) => notices[kind]).map((kind) => count(notices[kind], NAMES[kind])).join(", ");
+const unreadOf = (unread: Unread): string => UNREAD_KINDS.filter((kind) => unread[kind]).map((kind) => count(unread[kind], NAMES[kind])).join(", ");
 
-export const heading = ({ title, language }: Book): string => `${title}${language && ` (${language})`}`;
+export const heading = ({ title, language }: Book): string => printable(`${title}${language && ` (${language})`}`);
 
-/** Lines up the word count, title and notices of each section. */
+/** Lines up the word count, title and unread of each section. */
 export function rowsOf(sections: Section[], width: number): string[] {
-  const titles = sections.map(({ title }) => [...title]);
-  const notices = sections.map((section) => noticesOf(section.notices));
-  const room = width - 17 - Math.max(...notices.map(({ length }) => length));
+  const titles = sections.map(({ title }) => [...printable(title)]);
+  const unread = sections.map((section) => unreadOf(section.unread));
+  const room = width - 17 - Math.max(...unread.map(({ length }) => length));
   const titleWidth = Math.min(Math.max(...titles.map(({ length }) => length)), Math.max(room, 20));
   return sections.map(({ words }, i) => {
     const title = shorten(titles[i]!, titleWidth);
-    return `${words.toLocaleString("en").padStart(7)}  ${title.join("")}${" ".repeat(titleWidth - title.length)}  ${notices[i]}`.trimEnd();
+    return `${words.toLocaleString("en").padStart(7)}  ${title.join("")}${" ".repeat(titleWidth - title.length)}  ${unread[i]}`.trimEnd();
   });
 }
 
@@ -29,8 +31,8 @@ export const summary = (chosen: Section[], all: Section[]): string =>
   `${chosen.length} of ${count(all.length, "section")}, ${count(chosen.reduce((sum, { words }) => sum + words, 0), "word")}`;
 
 export function warnings(sections: Section[]): string {
-  const total = (kind: keyof Notices) => sections.reduce((sum, { notices }) => sum + notices[kind], 0);
-  const [footnotes, images, tables, formulas] = KINDS.map(total) as [number, number, number, number];
+  const total = (kind: UnreadKind) => sections.reduce((sum, { unread }) => sum + unread[kind], 0);
+  const [footnotes, images, tables, formulas] = [total("footnotes"), total("images"), total("tables"), total("formulas")];
   const be = (amount: number) => (amount === 1 ? "is" : "are");
   const lines = [
     footnotes && `${count(footnotes, "footnote")} ${be(footnotes)} skipped.`,

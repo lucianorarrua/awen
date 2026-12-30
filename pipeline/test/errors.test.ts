@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { exec, execFile } from "node:child_process";
 import { chmod, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -53,6 +53,27 @@ test("says who protected a file against copying", async () => {
   await refuses(withFiles(encryption), /has copy protection, so awen/);
 });
 
+test("says when a file has a password", async () => {
+  const locked = epub(alice);
+  const name = Buffer.from("META-INF/container.xml");
+  const entry = locked.lastIndexOf(name) - 46;
+  locked.writeUInt16LE(locked.readUInt16LE(entry + 8) | 1, entry + 8);
+  locked.writeUInt32LE(locked.readUInt32LE(entry + 20) - 12, entry + 24); // encryption adds 12 bytes
+  await refuses(locked, /has copy protection \(a password\)/);
+});
+
+test("opens a complete file with something after its end", async () => {
+  for (const tail of ["\n", "\0".repeat(100)]) assert.equal((await inspect(Buffer.concat([epub(alice), Buffer.from(tail)]))).code, 0);
+});
+
+test("never sends a book's control characters to the terminal", async () => {
+  const shown = await inspect({ pages: { "1.xhtml": "<p>Alice\x1b[2J sat.</p>" }, title: "Evil\x1b]0;x\x07" });
+  assert.equal(shown.code, 0);
+  assert.doesNotMatch(shown.out, /[\x1b\x07]/);
+  const refused = await inspect(withFiles({ "META-INF/container.xml": '<container><rootfile full-path="x\x1b[31m"/></container>' }));
+  assert.match(refused.err, /is damaged: x\[31m is missing/);
+});
+
 test("opens a book that only hides its fonts", async () => {
   const fonts = encrypted("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC");
   assert.equal((await inspect(withFiles({ "META-INF/encryption.xml": fonts }))).code, 0);
@@ -93,10 +114,13 @@ test("runs as a program, and keeps its files in the user's data folder", async (
   const program = new URL("../src/cli.ts", import.meta.url).pathname;
   const runProgram = (path: string, env: Record<string, string>) => promisify(execFile)(process.execPath, [program, "inspect", path], { env });
   const path = await save(epub(alice));
+  const long = await save(epub({ pages: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`${i}.xhtml`, `<p>${"Alice sat. ".repeat(20)}</p>`])) }));
   const { stdout } = await runProgram(path, { HOME: home, XDG_DATA_HOME: "relative" });
   assert.match(stdout, /Alice sat\./);
   assert.equal((await readdir(join(home, ".local/share/awen/books"))).length, 1);
   await runProgram(path, { HOME: home, XDG_DATA_HOME: join(home, "xdg") });
   assert.equal((await readdir(join(home, "xdg/awen/books"))).length, 1);
+  const { stderr } = await promisify(exec)(`"${process.execPath}" "${program}" inspect "${long}" | head -1`, { env: { HOME: home, PATH: process.env.PATH } });
+  assert.equal(stderr, "");
   await assert.rejects(runProgram("/nowhere", { HOME: home }), { code: 1 });
 });

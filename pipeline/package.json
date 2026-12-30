@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "test": "node --test 'test/**/*.test.ts'"
+    "test": "node --test --test-timeout=20000 'test/**/*.test.ts'"
   },
   "dependencies": {
     "@clack/core": "1.6.1",

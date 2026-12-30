@@ -18,13 +18,16 @@ export async function openArchive(path: string): Promise<Archive> {
   if (!data.length) throw new UnreadableBook("damaged", "it is empty");
   if (data.toString("latin1", 0, 2) !== "PK") throw new UnreadableBook("not-epub", data.toString("latin1", 0, 4) === "%PDF" ? "It looks like a PDF." : "");
 
+  const end = endOfZip(data);
+  if (end === undefined) throw new UnreadableBook("damaged", "it is incomplete");
+
   const entries = new Map<string, yauzl.Entry>();
   let zip: yauzl.ZipFile;
   try {
-    zip = await yauzl.fromBufferPromise(data, { lazyEntries: true });
+    zip = await yauzl.fromBufferPromise(data.subarray(0, end), { lazyEntries: true });
     for await (const entry of zip.eachEntry()) entries.set(entry.fileName, entry);
   } catch {
-    throw new UnreadableBook("damaged", "it is incomplete");
+    throw new UnreadableBook("damaged", "its list of contents is not valid");
   }
 
   const archive: Archive = {
@@ -49,6 +52,14 @@ export async function openArchive(path: string): Promise<Archive> {
   return archive;
 }
 
+/** Where the ZIP ends. Some downloads carry a few bytes more, which is no damage. */
+function endOfZip(data: Buffer): number | undefined {
+  const record = data.lastIndexOf("PK\x05\x06", undefined, "latin1");
+  if (record < 0 || record + 22 > data.length) return undefined;
+  const end = record + 22 + data.readUInt16LE(record + 20);
+  return end <= data.length ? end : undefined;
+}
+
 /** Hidden fonts are not copy protection: the text is still in the clear. */
 const FONT_ALGORITHMS = new Set(["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"]);
 
@@ -63,14 +74,21 @@ async function refuseProtected(archive: Archive): Promise<void> {
   throw new UnreadableBook("protected", (await has("META-INF/rights.xml", "ns.adobe.com/adept")) ? "Adobe DRM" : "");
 }
 
+const MARKS = [
+  ["\xEF\xBB\xBF", "utf-8"],
+  ["\xFF\xFE", "utf-16le"],
+  ["\xFE\xFF", "utf-16be"],
+] as const;
+
 /** Valid UTF-8 wins over a `<meta>`, which tools often leave behind when they convert a page. */
 function decode(content: Buffer): string {
   const start = content.subarray(0, 1024).toString("latin1");
-  const mark = start.startsWith("\xFF\xFE") ? "utf-16le" : start.startsWith("\xFE\xFF") ? "utf-16be" : undefined;
-  const declared = /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)/.exec(start.replace(/^\xEF\xBB\xBF/, ""))?.[1];
+  const mark = MARKS.find(([bytes]) => start.startsWith(bytes))?.[1];
+  const declared = /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)/.exec(start)?.[1];
   const meta = /<meta[^>]*\bcharset\s*=\s*["']?([\w-]+)/i.exec(start)?.[1];
   for (const encoding of [mark, declared, "utf-8", meta]) {
-    if (!encoding) continue;
+    // A declaration that could be read one byte at a time is not in UTF-16, whatever it says.
+    if (!encoding || (encoding !== mark && /^(utf-?16|ucs-?2|unicode)/i.test(encoding))) continue;
     try {
       return new TextDecoder(encoding, { fatal: true }).decode(content);
     } catch {

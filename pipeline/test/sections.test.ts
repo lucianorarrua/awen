@@ -47,12 +47,12 @@ test("reads the older NCX contents, and falls back to one section per file", asy
 });
 
 test("proposes chapters, foreword and preface, and leaves out cover, copyright, contents and index", async () => {
-  const titles = ["Cover", "Front Cover", "Title Page", "Copyright \u00a9 2020", "Copyright Notice", "Detailed Contents", "Foreword by Jane Smith", "Preface to the Second Edition", "Chapter 1", "The Cover-Up", "Index of Names", "Index"];
+  const titles = ["Cover", "Front Cover", "Title Page", "Copyright \u00a9 2020", "Copyright Notice", "Detailed Contents", "Foreword by Jane Smith", "Preface to the Second Edition", "Chapter 1", "The Cover-Up", "The Box and Its Contents", "Copyright and Fair Use", "Index of Names", "Index to Volume 1", "The Index", "Cover Image"];
   const result = await inspect({
     pages: Object.fromEntries(titles.map((_, i) => [`${i}.xhtml`, rabbit])),
     contents: titles.map((title, i) => li(`${i}.xhtml`, title)).join(""),
   });
-  assert.deepEqual(rows(result).filter((row) => row.startsWith("[x]")), ["[x] 15 Foreword by Jane Smith", "[x] 15 Preface to the Second Edition", "[x] 15 Chapter 1", "[x] 15 The Cover-Up"]);
+  assert.deepEqual(rows(result).filter((row) => row.startsWith("[x]")), ["[x] 15 Foreword by Jane Smith", "[x] 15 Preface to the Second Edition", "[x] 15 Chapter 1", "[x] 15 The Cover-Up", "[x] 15 The Box and Its Contents", "[x] 15 Copyright and Fair Use"]);
   assert.equal(rows(result).length, titles.length);
 });
 
@@ -90,9 +90,67 @@ test("still proposes a book whose contents only list the license", async () => {
   assert.deepEqual(rows(result), ["[x] 601 One", "[ ] 15 THE FULL PROJECT GUTENBERG LICENSE"]);
 });
 
-test("reads pages in old encodings, and a page that names the wrong one", async () => {
-  const latin = Buffer.from(page("<p>Caf\u00e9 one</p>").replace(/<\?xml.*?\?>/, ""), "latin1");
-  const wrong = page("<p>Caf\u00e9 two</p>").replace(/<\?xml.*?\?>/, "").replace("<title/>", '<meta charset="iso-8859-1"/>');
-  const result = await inspect({ pages: { "1.xhtml": "", "2.xhtml": "" }, files: { "OEBPS/1.xhtml": latin, "OEBPS/2.xhtml": wrong } });
-  assert.deepEqual(rows(result), ["[x] 2 Caf\u00e9 one", "[x] 2 Caf\u00e9 two"]);
+test("finds chapters whose contents entry points at the whole page", async () => {
+  const chapter = (id: string) => page(`<h1>${id}</h1>${rabbit}`).replace("<body>", `<body id="${id}">`);
+  const result = await inspect({
+    pages: { "1.xhtml": "<p>Cover</p>", "2.xhtml": "", "3.xhtml": "" },
+    contents: li("1.xhtml", "Cover") + li("2.xhtml#c1", "One") + li("3.xhtml#c2", "Two"),
+    files: { "OEBPS/2.xhtml": chapter("c1"), "OEBPS/3.xhtml": chapter("c2") },
+  });
+  assert.deepEqual(rows(result), ["[ ] 1 Cover", "[x] 16 One", "[x] 16 Two"]);
+});
+
+test("what a page says it is holds for every section in it", async () => {
+  const index = page('<h1 id="a">A</h1><p>apple 1</p><h2 id="b">B</h2><p>bank 2</p>').replace("<body>", '<body epub:type="index">');
+  const result = await inspect({
+    pages: { "1.xhtml": rabbit, "2.xhtml": "" },
+    contents: li("1.xhtml", "One") + li("2.xhtml#a", "A") + li("2.xhtml#b", "B"),
+    files: { "OEBPS/2.xhtml": index },
+  });
+  assert.deepEqual(rows(result), ["[x] 15 One", "[ ] 3 A", "[ ] 3 B"]);
+});
+
+test("keeps chapters listed under the contents page, and leaves out what an appendix holds", async () => {
+  const result = await inspect({
+    pages: { "1.xhtml": "<h1>Contents</h1>", "2.xhtml": rabbit, "3.xhtml": rabbit, "4.xhtml": rabbit },
+    contents: li("1.xhtml", "CONTENTS:", li("2.xhtml", "Of the Nature of Flatland")) + li("3.xhtml", "Appendix", li("4.xhtml", "Tables of Distances")),
+  });
+  assert.deepEqual(rows(result), ["[ ] 1 CONTENTS:", "[x] 15 Of the Nature of Flatland", "[ ] 15 Appendix", "[ ] 15 Tables of Distances"]);
+});
+
+test("an unlisted page that goes on with a chapter stays in it", async () => {
+  const result = await inspect({
+    pages: { "1.xhtml": rabbit, "2.xhtml": "<p>She opened the box and saw the contents.</p>" },
+    contents: li("1.xhtml", "One"),
+  });
+  assert.deepEqual(rows(result), ["[x] 23 One"]);
+});
+
+test("counts a picture that is a page of its own, without reading its bytes", async () => {
+  const files = { "OEBPS/book.opf": `<package><metadata/><manifest><item id="c" href="c.jpg" media-type="image/jpeg"/><item id="p" href="1.xhtml"/></manifest><spine><itemref idref="c"/><itemref idref="p"/></spine></package>`, "OEBPS/c.jpg": Buffer.from("JFIF ABC") };
+  const result = await inspect({ pages: { "1.xhtml": rabbit }, files });
+  assert.match(result.out, /\[ \] +0 {2}Cover .*1 image/);
+  assert.match(result.out, /^1 of 2 sections, 15 words/m);
+});
+
+test("reads every encoding a page can name, and ignores one that cannot be right", async () => {
+  const body = "<p>Caf\u00e9 \u017e</p>";
+  const plain = page(body).replace(/<\?xml.*?\?>\n/, "");
+  const declare = (encoding: string, text = plain) => `<?xml version="1.0" encoding="${encoding}"?>${text}`;
+  const iso2 = (text: string) => Buffer.from(text.replace("\u017e", "\u00be"), "latin1"); // ISO 8859-2 has \u017e at BE
+  const pages: Record<string, Buffer> = {
+    mark16: Buffer.from(`\ufeff${plain}`, "utf16le"),
+    mark8: Buffer.from(`\ufeff${declare("iso-8859-1")}`),
+    declared: iso2(declare("iso-8859-2")),
+    meta: iso2(plain.replace("<title/>", '<meta charset="iso-8859-2"/>')),
+    wrongMeta: Buffer.from(plain.replace("<title/>", '<meta charset="iso-8859-1"/>')),
+    unknown: Buffer.from(declare("no-such-encoding")),
+    false16: Buffer.from(declare("utf-16")),
+    false16odd: Buffer.from(declare("utf-16", `${plain} `)),
+  };
+  for (const [name, content] of Object.entries(pages)) {
+    assert.deepEqual(rows(await inspect({ pages: { "1.xhtml": "" }, files: { "OEBPS/1.xhtml": content } })), ["[x] 2 Caf\u00e9 \u017e"], name);
+  }
+  const windows = Buffer.from(plain.replace("\u017e", "\u0092s"), "latin1");
+  assert.deepEqual(rows(await inspect({ pages: { "1.xhtml": "" }, files: { "OEBPS/1.xhtml": windows } })), ["[x] 2 Caf\u00e9 \u2019s"]);
 });

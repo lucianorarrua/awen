@@ -63,3 +63,19 @@ test("warns about images, tables and formulas, and reads none of them", async ()
 test("says nothing about what a book does not have", async () => {
   assert.doesNotMatch((await inspect(only("<p>Alice sat.</p>"))).out, /footnote|image|table|formula/);
 });
+
+test("a chapter is not a note, even when its number and the contents page link to each other", async () => {
+  const chapter = (n: number) => `<section id="s${n}"><h2><a href="toc.xhtml#t${n}">${n}</a></h2><p>Alice sat.</p></section>`;
+  const result = await inspect({
+    pages: { "toc.xhtml": '<p id="t1"><a href="1.xhtml#s1">1</a></p><p id="t2"><a href="2.xhtml#d2">2</a></p>', "1.xhtml": chapter(1), "2.xhtml": '<div id="d2"><p><a href="toc.xhtml#t2">2</a></p><p>She slept.</p></div>' },
+    contents: '<li><a href="1.xhtml">One</a></li><li><a href="2.xhtml#d2">Two</a></li>',
+  });
+  assert.deepEqual((await sentences(result)).slice(-4), ["1", "Alice sat.", "2", "She slept."]);
+  assert.doesNotMatch(result.out, /footnote/);
+});
+
+test("a link back from a note does not silence the paragraph it returns to", async () => {
+  const result = await inspect(only('<p>Alice sat<a id="r1" epub:type="noteref" href="#n1">1</a> down.</p><aside id="n1" epub:type="footnote"><p><a epub:type="noteref" href="#r1">1</a> A note.</p></aside>'));
+  assert.deepEqual(await sentences(result), ["Alice sat down."]);
+  assert.match(result.out, /1 footnote is skipped\./);
+});

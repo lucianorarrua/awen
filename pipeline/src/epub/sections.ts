@@ -1,8 +1,8 @@
-import { hasChildren, isText, type ChildNode, type Element } from "domhandler";
+import { hasChildren, isTag, isText, type ChildNode, type Element } from "domhandler";
 import { countWords, readableText } from "../book.ts";
-import { narrateByName, plain } from "../names.ts";
-import type { Run, SectionContent } from "../ports.ts";
-import { blockOf, childElements, elements, findAll, holdsBlocks, isBlock, nameOf, textOf, typesOf } from "./markup.ts";
+import { leavesOutItsParts, narrateByName, plain } from "../names.ts";
+import { UNREAD_KINDS, type Run, type SectionContent } from "../ports.ts";
+import { blockOf, childElements, elements, findAll, holds, holdsBlocks, isBlock, nameOf, textOf, typesOf } from "./markup.ts";
 import { findNotes, isSingleNote } from "./notes.ts";
 import type { ContentsEntry, Package, Page } from "./package.ts";
 
@@ -43,15 +43,16 @@ const rankOf = (element: Element): number | undefined => Number(/^h([1-6])$/.exe
 
 /** Splits the pages into sections: at every contents entry, and where the contents forgot one. */
 export function splitSections(book: Package): SectionContent[] {
-  return joinDrafts(draftSections(book), book).map(({ title, narrate, blocks, notices }) => ({ title, narrate, blocks, notices }));
+  return joinDrafts(draftSections(book), book).map(({ title, narrate, blocks, unread }) => ({ title, narrate, blocks, unread }));
 }
 
 function draftSections(book: Package): Draft[] {
   const pageEntries = new Map<string, ContentsEntry>();
   const entries = new Map<Element, ContentsEntry>();
   for (const entry of book.contents) {
-    const element = book.pages.find((page) => page.path === entry.page)?.ids.get(entry.id);
-    if (!element) {
+    const page = book.pages.find(({ path }) => path === entry.page);
+    const element = page?.ids.get(entry.id);
+    if (!element || holds(element, page!.body)) {
       if (!pageEntries.has(entry.page)) pageEntries.set(entry.page, entry);
       continue;
     }
@@ -60,7 +61,7 @@ function draftSections(book: Package): Draft[] {
     if (!entries.has(start)) entries.set(start, entry);
   }
 
-  const notes = findNotes(book.pages);
+  const notes = findNotes(book);
   const called = new Set(notes.marks.values());
   const counted = new Set<Element>();
   const drafts: Draft[] = [];
@@ -87,7 +88,7 @@ function draftSections(book: Package): Draft[] {
       title: "",
       narrate: true,
       blocks: [],
-      notices: { footnotes: 0, images: 0, tables: 0, formulas: 0 },
+      unread: { footnotes: 0, images: 0, tables: 0, formulas: 0 },
       entry: undefined,
       type: undefined,
       apart: false,
@@ -106,7 +107,7 @@ function draftSections(book: Package): Draft[] {
         return;
       }
       if (!hasChildren(node)) return;
-      if (node.type !== "tag") {
+      if (!isTag(node)) {
         for (const child of node.children) walk(child, inherited);
         return;
       }
@@ -118,27 +119,27 @@ function draftSections(book: Package): Draft[] {
       if (block) flush();
 
       const entry = entries.get(node);
-      const notice = isGutenbergNotice(node);
+      const gutenberg = isGutenbergNotice(node);
       if (entry) open(page, { entry, type });
-      else if (notice) open(page, { title: `Project Gutenberg ${node.attribs.id!.slice(3)}`, type, apart: true });
+      else if (gutenberg) open(page, { title: `Project Gutenberg ${node.attribs.id!.slice(3)}`, type, apart: true });
       else if (block && (!current().entry || current().blocks.length)) {
         const named = nameOfUnlisted(node, rank);
         if (named !== undefined) open(page, { type: type ?? named, apart: true, endsAtRank: named ? undefined : (rank ?? 6) });
         else if (rank && current().blocks.length && rank <= (current().endsAtRank ?? 0)) open(page, { type, apart: true });
       }
 
-      const notices = current().notices;
+      const unread = current().unread;
       const dataTable = name === "table" && isDataTable(node);
-      if (dataTable && !inherited.silent) notices.tables++;
-      if (isFormula(node)) notices.formulas++;
-      else if ((name === "img" || name === "svg") && node.attribs.role !== "presentation") notices.images++;
+      if (dataTable && !inherited.silent) unread.tables++;
+      if (isFormula(node)) unread.formulas++;
+      else if ((name === "img" || name === "svg") && node.attribs.role !== "presentation") unread.images++;
       const note = notes.marks.get(node);
       if (note && !counted.has(note)) {
         counted.add(note);
-        notices.footnotes++;
+        unread.footnotes++;
       }
       const isNote = notes.bodies.has(node);
-      if (isNote && !called.has(node) && isSingleNote(node, notes)) notices.footnotes++;
+      if (isNote && !called.has(node) && isSingleNote(node, notes)) unread.footnotes++;
 
       if (SKIPPED.has(name)) return;
       if (name === "br") {
@@ -152,11 +153,12 @@ function draftSections(book: Package): Draft[] {
       for (const child of node.children) walk(child, { silent, type, link: inherited.link || link });
       if (block) flush();
       if (rank) heading = false;
-      if (notice) open(page, { apart: true });
+      if (gutenberg) open(page, { apart: true });
     };
 
     open(page, { entry: pageEntries.get(page.path), type: leadingType(page) });
-    for (const child of page.body.children) walk(child, { silent: false, type: undefined, link: false });
+    const type = isTag(page.body) ? narrateByType(page.body) : undefined;
+    for (const child of page.body.children) walk(child, { silent: false, type, link: false });
     flush();
   }
   return drafts;
@@ -182,7 +184,7 @@ function isDataTable(table: Element): boolean {
 
 /** What the outermost markup of a page says, looking only at what wraps its start. */
 function leadingType(page: Page): boolean | undefined {
-  let element = page.body.type === "tag" ? (page.body as Element) : childElements(page.body)[0];
+  let element = isTag(page.body) ? page.body : childElements(page.body)[0];
   while (element) {
     const type = narrateByType(element);
     if (type !== undefined) return type;
@@ -206,10 +208,10 @@ function joinDrafts(drafts: Draft[], book: Package): Draft[] {
   const sections: Draft[] = [];
   let listed = false;
   for (const draft of drafts) {
-    const { entry, page, blocks, notices } = draft;
+    const { entry, page, blocks, unread } = draft;
     const previous = sections.at(-1);
     if (entry) listed = true;
-    else if (!blocks.length && !notices.images) continue;
+    else if (!blocks.length && !unread.images) continue;
 
     const joins =
       previous &&
@@ -222,7 +224,7 @@ function joinDrafts(drafts: Draft[], book: Package): Draft[] {
       (previous.narrate || !draft.startsWithHeading);
     if (joins) {
       previous.blocks.push(...blocks);
-      for (const key of ["footnotes", "images", "tables", "formulas"] as const) previous.notices[key] += notices[key];
+      for (const kind of UNREAD_KINDS) previous.unread[kind] += unread[kind];
       continue;
     }
     draft.title ||= entry?.title || shorten(firstLine(draft)) || (sections.length ? "Images" : "Cover");
@@ -237,7 +239,7 @@ function propose(draft: Draft, book: Package, beforeContents: boolean): boolean 
   if (draft.type !== undefined) return draft.type;
   const named = narrateByName(draft.title);
   if (named !== undefined) return named;
-  for (let parent = draft.entry?.parent; parent; parent = parent.parent) if (narrateByName(parent.title) === false) return false;
+  for (let parent = draft.entry?.parent; parent; parent = parent.parent) if (leavesOutItsParts(parent.title)) return false;
   const words = countWords(spokenText(draft));
   if (draft.links.count >= 10 && countWords(draft.links.text) * 2 > words) return false;
   if (words < TITLE_PAGE && namesBook(draft.title, book)) return false;

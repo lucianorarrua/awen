@@ -1,5 +1,6 @@
 import { hasChildren, isTag, type Element, type ParentNode } from "domhandler";
 import { DomUtils } from "htmlparser2";
+import { INVISIBLE } from "../book.ts";
 
 const BLOCKS = new Set(
   "address article aside blockquote body caption center dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu ol p pre section summary table tbody td tfoot th thead tr ul".split(" "),
@@ -30,7 +31,7 @@ export const textOf = (element: Element): string => cleanText(DomUtils.textConte
 
 export const cleanText = (text: string): string =>
   text
-    .replace(/[\u00AD\u200B\u2060\uFEFF]/g, "")
+    .replace(new RegExp(INVISIBLE, "g"), "")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -47,4 +48,10 @@ export function blockOf(element: Element): Element | undefined {
     current = current.parent;
   }
   return undefined;
+}
+
+/** Whether an element is, or contains, a node. */
+export function holds(element: Element, node: ParentNode): boolean {
+  for (let current: ParentNode | null = node; current; current = current.parent) if (current === element) return true;
+  return false;
 }

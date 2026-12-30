@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { BookContent, Notices, Run } from "./ports.ts";
+import type { BookContent, Unread, Run } from "./ports.ts";
 import { splitSentences } from "./sentences.ts";
 
 /** Everything derived from a Book's text. Positions count the characters of the canonical text. */
@@ -11,7 +11,7 @@ export type Section = {
   end: number;
   /** Counts only what would be read aloud. */
   words: number;
-  notices: Notices;
+  unread: Unread;
   sentences: Sentence[];
 };
 export type Sentence = { at: number; text: string };
@@ -21,6 +21,9 @@ export type Sentence = { at: number; text: string };
  * Part of the fingerprint's rules in `docs/spec/book-text.md`, so it can never change.
  */
 const UNCOUNTED = /[\u0009-\u000D\u0020\u0085\u00A0\u00AD\u1680\u2000-\u200B\u200E\u200F\u2028\u2029\u202F\u205F\u2060\u3000\uFE0E\uFE0F\uFEFF]/;
+
+/** Characters that nobody sees, dropped from what is read and shown. */
+export const INVISIBLE = /[\u00AD\u200B\u2060\uFEFF]/;
 
 /** Characters that may join the one before them when the text is composed. */
 const JOINS_PREVIOUS = /[\p{M}\u1160-\u11FF\u{16D63}-\u{16D6A}]/u;
@@ -35,12 +38,14 @@ function readable(block: Run[]): { text: string; origins: number[] } {
   let text = "";
   const origins: number[] = [];
   let offset = 0;
+  let afterSpace = true;
   for (const run of block) {
     for (let i = 0; !run.silent && i < run.text.length; i++) {
       const unit = run.text[i]!;
-      if (/[\u00AD\u200B\u2060\uFEFF]/.test(unit)) continue;
+      if (INVISIBLE.test(unit)) continue;
       const space = /[\s\u0085]/.test(unit);
-      if (space && (!text || text.endsWith(" "))) continue;
+      if (space && afterSpace) continue;
+      afterSpace = space;
       text += space ? " " : unit;
       origins.push(offset + i);
     }
@@ -101,7 +106,7 @@ export function toBook({ title, language, sections }: BookContent): Book {
     start: canonical.positionAt(start),
     end: 0,
     words: sentences.reduce((sum, { text }) => sum + countWords(text), 0),
-    notices: section.notices,
+    unread: section.unread,
     sentences: sentences.map(({ offset, text }) => ({ at: canonical.positionAt(offset), text })),
   }));
   const end = canonical.positionAt(canonical.offset);

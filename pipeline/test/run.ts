@@ -9,11 +9,19 @@ export const tempFolder = (): Promise<string> => mkdtemp(join(tmpdir(), "awen-te
 
 export type Result = { code: number; out: string; err: string; data: string };
 
-/** Runs a command as a person would, without a terminal unless `keys` are given. */
-export async function run(args: string[], options: { data?: string; keys?: string[] } = {}): Promise<Result> {
+export type Options = {
+  data?: string;
+  /** Typed once the choice is on screen. Without them there is no terminal. */
+  keys?: string[];
+  /** Only one end is a terminal, as when the output goes to a file. */
+  redirected?: "stdin" | "stdout";
+};
+
+/** Runs a command as a person would, without a terminal unless `keys` say otherwise. */
+export async function run(args: string[], options: Options = {}): Promise<Result> {
   const data = options.data ?? (await tempFolder());
-  const stream = () => Object.assign(new PassThrough(), { isTTY: options.keys !== undefined, columns: 100, rows: 30, setRawMode() {} });
-  const [stdin, stdout, stderr] = [stream(), stream(), stream()];
+  const stream = (name?: string) => Object.assign(new PassThrough(), { isTTY: options.redirected ? options.redirected !== name : options.keys !== undefined, columns: 100, rows: 30, setRawMode() {} });
+  const [stdin, stdout, stderr] = [stream("stdin"), stream("stdout"), stream()];
   let out = "";
   let err = "";
   const keys = [...(options.keys ?? [])];
@@ -36,13 +44,13 @@ export async function run(args: string[], options: { data?: string; keys?: strin
   return { code, out, err, data };
 }
 
-export async function save(content: Buffer | string, name = "book.epub"): Promise<string> {
-  const path = join(await tempFolder(), name);
+export async function save(content: Buffer | string): Promise<string> {
+  const path = join(await tempFolder(), "book.epub");
   await writeFile(path, content);
   return path;
 }
 
-export async function inspect(book: EpubOptions | Buffer, options: { data?: string; keys?: string[] } = {}): Promise<Result> {
+export async function inspect(book: EpubOptions | Buffer, options: Options = {}): Promise<Result> {
   return run(["inspect", await save(Buffer.isBuffer(book) ? book : epub(book))], options);
 }
 

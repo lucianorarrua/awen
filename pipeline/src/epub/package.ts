@@ -50,11 +50,11 @@ export async function readPackage(archive: Archive): Promise<Package> {
 
   const pages = new Map<string, Page>();
   for (const { attribs } of findAll(spine, "itemref")) {
-    const href = items.get(attribs.idref)?.href;
-    if (!href) throw new UnreadableBook("damaged", "its reading order names a page that is missing");
-    const path = resolve(root, href).page;
+    const item = items.get(attribs.idref);
+    if (!item?.href) throw new UnreadableBook("damaged", "its reading order names a page that is missing");
+    const path = resolve(root, item.href).page;
     if (pages.has(path)) continue;
-    const document = parsePage(await need(path));
+    const document = parsePage(item["media-type"]?.startsWith("image/") ? "<img/>" : await need(path));
     const ids = new Map<string, Element>();
     for (const element of elements(document)) {
       for (const id of [element.attribs.id, element.attribs.name]) if (id && !ids.has(id)) ids.set(id, element);

@@ -47,3 +47,15 @@ test("a section knows where it starts and ends in the text", async () => {
 test("counts an accented word once however it is written", async () => {
   assert.deepEqual(rows(await inspect({ pages: { "1.xhtml": "<p>The \u00e9l\u00e8ve went, didn\u2019t he?</p><p>The e\u0301le\u0300ve went.</p>" } })).map((row) => row.slice(0, 5)), ["[x] 8"]);
 });
+
+test("leaves out what a browser would not show", async () => {
+  const text = "<p>Down.</p><p>She slept.</p>";
+  const noisy = '<p>Down.</p><script>var a = 1;</script><script src="a.js"/><style>p { color: red }</style><template>t</template><nav>n</nav><svg><text>s</text></svg><p>She slept.</p>';
+  assert.equal(await fingerprintOf(noisy), await fingerprintOf(text));
+});
+
+test("reads a very long paragraph without slowing down", { timeout: 5_000 }, async () => {
+  const lines = 10_000;
+  const result = await inspect({ pages: { "1.xhtml": `<p>${"Alice was very tired, said Mr. Smith.<br/>".repeat(lines)}</p>` } });
+  assert.match(result.out, /1 of 1 section, 70,000 words/);
+});

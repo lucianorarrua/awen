@@ -1,14 +1,14 @@
 import { basename } from "node:path";
-import type { Readable, Writable } from "node:stream";
+import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
+import type { Terminal } from "./choose.ts";
 import { epubReader } from "./epub/reader.ts";
 import { dataFolder, progressIn } from "./files.ts";
 import { inspect } from "./inspect.ts";
+import { printable } from "./listing.ts";
 import { UnreadableBook, UnreadableChoice } from "./ports.ts";
 
-export type Io = {
-  stdin: Readable & { isTTY?: boolean };
-  stdout: Writable & { isTTY?: boolean; columns?: number };
+export type Io = Terminal & {
   stderr: Writable;
   env: Record<string, string | undefined>;
 };
@@ -46,7 +46,7 @@ export async function main(args: string[], io: Io): Promise<number> {
 function explain(error: unknown, path: string): string {
   if (error instanceof UnreadableBook) {
     const name = basename(path);
-    const detail = error.message;
+    const detail = printable(error.message);
     switch (error.reason) {
       case "missing":
         return `There is no file at ${path}.`;

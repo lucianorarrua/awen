@@ -4,11 +4,18 @@ Which text a Book has, how it is identified, and how it is divided into sentence
 
 ## What counts as text
 
-The text is every piece of text in the EPUB's pages, in the order of its spine, including pages outside the reading order (`linear="no"`).
+The text is every piece of text inside the `body` of the EPUB's pages, in the order of its spine, including pages outside the reading order (`linear="no"`). A page listed twice counts once, where it is first listed. A page with no `body` counts whole, and an image listed as a page has no text.
 
 These are left out, with everything inside them: `head`, `script`, `style`, `template`, `svg`, `audio`, `video`, `object`, `iframe`, `nav`, `rt`, `rp`, `annotation`, `annotation-xml`. So are attributes, such as the `alt` of an image.
 
-Pages are read with the rules of HTML, whatever they declare. Their encoding is the first of these that fits: the byte order mark, the XML declaration, UTF-8, the `<meta>` charset, Windows-1252.
+Pages are read as HTML, whatever they declare, so unclosed tags and named entities such as `&nbsp;` work. Four things differ from what a browser does with HTML:
+
+- a tag that closes itself, such as `<title/>` or `<a id="x"/>`, is closed, whichever element it is
+- the inside of a CDATA section is text
+- prefixes of element names are ignored, so `m:math` is `math`
+- anything after `</body>` is left out
+
+The encoding of a page is the first of these that can decode all of it: the byte order mark, the XML declaration, UTF-8, the `<meta>` charset, Windows-1252. Without a byte order mark, a declaration of UTF-16 is ignored, because it could not have been read.
 
 Some text is **silent**: it belongs to the Book, and counts for everything below, but is never read aloud. That is:
 
@@ -44,7 +51,7 @@ A sentence is identified by the position where it starts. Two copies of a Book w
 
 ## Sentences
 
-Sentences are found inside one block at a time (a paragraph, heading, list item and so on), never across two. Silent text is removed first, spaces are collapsed into one, and invisible characters are dropped.
+Sentences are found inside one block at a time (a paragraph, heading, list item and so on), never across two. Silent text is removed first, U+00AD, U+200B, U+2060 and U+FEFF are dropped, and spaces are collapsed into one.
 
 A sentence ends at `.`, `!`, `?` or `…`, with any closing quotes or brackets, when a space follows. It does not end there when:
 
