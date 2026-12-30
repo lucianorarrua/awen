@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-30T20:34:44Z",
+  "generatedAt": "2026-12-30T21:00:11Z",
   "title": "Design System: awen",
   "extensions": {
     "colorMeta": {
@@ -1007,7 +1007,7 @@
       {
         "name": "appear",
         "value": "150ms ease",
-        "purpose": "Choices and notices."
+        "purpose": "Choices, the word card and notices."
       },
       {
         "name": "bar",
@@ -1064,6 +1064,14 @@
       "css": ".ds-choices { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 12px 12px 10px; background: #54264a; border-top: 1.5px solid #b583a4; } .ds-choices button { min-height: 48px; border: 0; background: none; color: #f0cfdd; font-family:Besley,serif; font-size: 15px; font-weight: 500; } .ds-choices .ds-chosen { background: #0e2a2b; color: #b4cbbd; font-weight: 700; border: solid #b583a4; border-width: 1.5px 0; } .ds-choices button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }"
     },
     {
+      "name": "Word card, woven",
+      "kind": "custom",
+      "refersTo": "word-card",
+      "description": "What a touched word means there, on top of the dock.",
+      "html": "<div class=\"ds-card\"><p><b>jolly</b> <span>/ˈdʒɒli/</span><i>alegre</i></p><button>Hear</button><button aria-pressed=\"false\">Save</button></div>",
+      "css": ".ds-card { display: flex; align-items: center; gap: 6px; padding: 12px 12px 12px 18px; background: #54264a; color: #f0cfdd; border-top: 1.5px solid #b583a4; font-family:Besley,serif; font-size: 17px; line-height: 1.4; } .ds-card p { flex: 1; margin: 0; } .ds-card b { font-size: 20px; font-weight: 600; } .ds-card span { font-family: 'Noto Serif', serif; font-size: 15px; } .ds-card i { display: block; } .ds-card button { min-width: 68px; min-height: 64px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 13px; } .ds-card button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }"
+    },
+    {
       "name": "Notice",
       "kind": "custom",
       "refersTo": "notice",
@@ -1085,8 +1093,8 @@
     "overview": "A blanket woven on both faces shows its reverse wherever it is folded back. Here the page is the cloth and the voice is the hand: the sentence being spoken is turned over, whole, to the other color, and turned back when the voice leaves it. Nothing around it moves. There is no marker sliding over grey text, no waveform, no album cover standing in for the book.\n\nThe reader is in bed, in the dark, with the phone in one hand. Colors are deep and close to each other at night, and even the light theme avoids white. The page stays still until it has to move, and then it glides. The words lead; the controls sit outside them, small and plain, and the few that matter wait at the bottom under the right thumb.\n\nOne layout serves every Book. Its look is made of three independent choices:\n\n- **Binding**, the form: `woven` for novels, `ruled` for technical books. It decides shapes and no color.\n- **Palette**, the colors: `heather` or `oxblood` today. It decides colors and no shape.\n- **Theme**: light, dark, or the phone's.\n\nThe Book Package may suggest a Binding by name; what the reader chooses wins; unknown or missing means `ruled`. For now `woven` wears `heather` and `ruled` wears `oxblood`, but every Palette works with every Binding.",
     "keyCharacteristics": [
       "The spoken sentence is a solid block of another color, never an underline or a tint.",
-      "Pattern is drawn, flat and functional: it marks the voice, the chapter heard and the chosen option.",
-      "One typeface, Besley, for the text and for the controls.",
+      "Pattern is drawn, flat and functional: it marks the voice, the chapter heard, the chosen option and the word being looked up.",
+      "One typeface, Besley, for the text and for the controls. Only the pronunciation uses another.",
       "Square corners, thin rules, no shadows.",
       "Deep, low-glare colors in both themes."
     ],
@@ -1141,6 +1149,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "1d0be7cf5a2f123624731222db7d9af2cd804f0b88078eada6f198ec2adfff69"
+    "digest": "701e6854890242e575ae00b2cd1bb4d0d2a350b498fff99f7f7a1276074f75a4"
   }
 }

@@ -4,7 +4,9 @@
     play: '<path class="solid" d="M7 4.8v14.4a.6.6 0 0 0 .92.5l11.1-7.2a.6.6 0 0 0 0-1L7.92 4.3A.6.6 0 0 0 7 4.8Z"/>',
     pause: '<path class="solid" d="M7 5h3v14H7zM14 5h3v14h-3z"/>',
     settings: '<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/>',
-    // The next five come from Lucide (ISC license).
+    // The rest come from Lucide (ISC license).
+    hear: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path class="wave" d="M16 9a5 5 0 0 1 0 6"/><path class="wave" d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
+    save: '<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>',
     translate: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
     repeat: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
     down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
@@ -17,7 +19,7 @@
   const root = document.documentElement;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
-  const NORMAL = 1, SPEEDS = [0.5, 0.75, 1, 1.25, 1.5], TIMERS = [10, 20, 30, 45], CHAPTER = "chapter", LARGE = 26;
+  const NORMAL = 1, SPEEDS = [0.5, 0.75, 1, 1.25, 1.5], TIMERS = [10, 20, 30, 45], CHAPTER = "chapter", LARGE = 26, NEAR = 20;
   const AGAIN_MS = 2000, OFFER_MS = 10000, FOLLOW_MS = 700, TURN_MS = 600, FOLD_MS = 250;
   const EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
   // The page starts to move this long before the next sentence, in the silence between the two.
@@ -28,7 +30,9 @@
   const chapters = [book];
   const sentences = [];
   const state = {
-    at: 0, elapsed: 0, playing: false, ended: false, speed: NORMAL, open: null, resume: false,
+    at: 0, elapsed: 0, playing: false, ended: false, speed: NORMAL, resume: false,
+    open: null, // the sentence whose translation is open
+    card: null, // the word being looked up: { index, key }
     follow: true, // the page goes with the voice
     sleep: null, // what stops the voice: null, a number of minutes or CHAPTER
     timer: null, set: null, // seconds left, and the sentence where it was set
@@ -37,24 +41,56 @@
     offer: null, // the place before a jump, for ten seconds: { at, until }
     tapped: null, // the last Repeat: { at, until }
   };
-  const page = $(".page"), dock = $(".dock"), line = $(".line"), bar = $(".bar"), notice = $(".notice"), choices = $(".choices"), status = $(".announce");
-  let turned = null, folding = 0, gliding = 0, byHand = false, ahead = false, marked = null, noticed = "";
+  const page = $(".page"), dock = $(".dock"), line = $(".line"), bar = $(".bar"), notice = $(".notice"), choices = $(".choices"), card = $(".card"), status = $(".announce");
+  let turned = null, folding = 0, gliding = 0, landing = 0, byHand = false, ahead = false, marked = null, noticed = "";
 
   const plain = (text) => text.replace(/_/g, "");
   const html = (text) => text.replace(/_([^_]+)_/g, "<em>$1</em>");
+  const saved = new Set();
   const current = () => sentences[state.at];
   const length = (sentence) => 0.55 + sentence.words * 0.36;
   const minutes = (seconds) => Math.ceil(seconds / 60);
+
+  // Finds each word or expression of the list in its sentence, and wraps every word so that it can be touched.
+  function words(raw, list) {
+    const tokens = [...raw.matchAll(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu)].map((match) => ({ text: match[0], from: match.index, to: match.index + match[0].length, key: null }));
+    const entries = list.split("; ").filter(Boolean).map((line) => {
+      const [text, sound, meaning] = line.split(" = ");
+      return { text, sound, meaning };
+    });
+    entries.forEach((entry, e) => {
+      let after = 0;
+      for (const part of entry.text.split(" … ")) {
+        const run = part.toLowerCase().split(" ");
+        const at = tokens.findIndex((_, i) => i >= after && run.every((word, k) => tokens[i + k]?.key === null && tokens[i + k].text.toLowerCase() === word));
+        if (at < 0) return console.error(`"${entry.text}" is not in: ${raw}`);
+        run.forEach((_, k) => { tokens[at + k].key = `e${e}`; });
+        after = at + run.length;
+      }
+    });
+    let out = "", end = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const { key, from } = tokens[i];
+      while (key && tokens[i + 1]?.key === key && raw.slice(tokens[i].to, tokens[i + 1].from).replace(/_/g, "") === " ") i++;
+      // An emphasis that starts or ends at the edge of the word stays outside it.
+      out += `${raw.slice(end, from)}<span class="w" data-k="${key ?? `t${i}`}">${raw.slice(from, tokens[i].to)}</span>`;
+      end = tokens[i].to;
+    }
+    return { entries, marked: out + raw.slice(end) };
+  }
 
   function build() {
     if (query.get("next") === "here" && book.next) chapters.push({ ...book, next: null, ...book.next });
     // ?sentences=500 repeats the chapter, to try a long one.
     const wanted = Number(query.get("sentences") || 0);
+    let number = 0;
     for (const chapter of chapters) {
       page.insertAdjacentHTML("beforeend", `<div class="chapter"><h1>${chapter.title}</h1><p>${chapter.part} ${chapter.number} of ${chapter.book}</p></div><div class="text"></div>`);
       const text = page.lastElementChild;
       chapter.first = sentences.length;
+      const firstNumber = number;
       do {
+        number = firstNumber;
         for (const paragraph of chapter.paragraphs) {
           if (paragraph === "cut") {
             text.insertAdjacentHTML("beforeend", '<p class="cut">The middle of the chapter is left out of this prototype.</p>');
@@ -62,7 +98,7 @@
           }
           const block = document.createElement("div");
           block.className = "paragraph";
-          for (const [original, translation] of paragraph) block.append(sentence(original, translation, chapter));
+          for (const [original, translation] of paragraph) block.append(sentence(original, translation, chapter, book.words[number++]));
           text.append(block);
         }
       } while (sentences.length < wanted);
@@ -73,17 +109,18 @@
     page.insertAdjacentHTML("beforeend", `<div class="missing"><strong>The voice stops here</strong>${part} ${missing.number}, ${missing.title}, is not on this phone yet. Import it to go on. Play repeats the last sentence.<br><a href="index.html">Go to the Library</a></div>`);
   }
 
-  function sentence(original, translation, chapter) {
+  function sentence(original, translation, chapter, list) {
     const index = sentences.length;
     const name = plain(original).replace(/[“”"]/g, "").split(" ").slice(0, 5).join(" ");
+    const { entries, marked } = words(original, list ?? "");
     const el = document.createElement("div");
     el.className = "sentence";
-    el.innerHTML = `<button class="play"></button><p class="original" lang="en">${html(original)}</p>` + (translation === null ? "" :
+    el.innerHTML = `<button class="play"></button><p class="original" lang="en">${html(marked)}</p>` + (translation === null ? "" :
       `<button class="translate" aria-expanded="false">${icon("translate", 18)}<span class="name">Translate: ${name}</span></button>
       <p class="translation" lang="es" hidden>${html(translation)}</p>`);
     $(".play", el).onclick = () => jump(index);
     if (translation !== null) $(".translate", el).onclick = () => (state.open === index ? shut(true) : open(index));
-    sentences.push({ el, name, chapter, words: plain(original).split(/\s+/).length });
+    sentences.push({ el, name, chapter, entries, translated: translation !== null, words: plain(original).split(/\s+/).length });
     mark(index, "play");
     return el;
   }
@@ -126,6 +163,7 @@
   }
   // Every order from the reader brings the page back to the voice.
   function lead(index) {
+    drop();
     shut(false, sentences[index].el);
     state.follow = true;
     state.choosing = null;
@@ -178,6 +216,7 @@
   function toggle() {
     if (state.playing) { state.playing = false; return paint(); }
     if (state.ended) return lead(state.at);
+    drop();
     shut(false);
     state.playing = state.follow = true;
     state.stopped = ahead = false;
@@ -202,6 +241,7 @@
 
   // Speed and Sleep open their choices on top of the dock. The voice goes on meanwhile.
   function choose(what) {
+    close();
     state.choosing = state.choosing === what ? null : what;
     paint();
     if (!state.choosing) return;
@@ -224,6 +264,7 @@
     $(".speed").setAttribute("aria-expanded", choosing === "speed");
     $(".timer").setAttribute("aria-expanded", choosing === "sleep");
     choices.hidden = !choosing;
+    card.hidden = !state.card;
     if ((choices.dataset.of ?? "") === (choosing ?? "")) return;
     choices.dataset.of = choosing ?? "";
     choices.setAttribute("aria-label", choosing === "speed" ? "Speed" : "Sleep");
@@ -240,12 +281,95 @@
     if (choosing === "sleep") choices.insertAdjacentHTML("afterbegin", "<p>Stops the voice by itself</p>");
   }
 
+  // Looking something up stops the voice. It goes on when the last thing looked up is closed, if it was speaking.
+  function hush() {
+    // What was touched has to stay where it is.
+    cancelAnimationFrame(gliding);
+    gliding = 0;
+    if (state.open === null && !state.card) state.resume = state.playing;
+    state.playing = false;
+  }
+  function goOn() {
+    if (!state.resume || state.open !== null || state.card) return;
+    state.playing = true;
+    state.stopped = false;
+    settle();
+  }
+
+  // The card of a word sits on top of the dock, so it never covers the word: if it would, the page moves up a little.
+  function look(index, key) {
+    const { el, entries, name, translated } = sentences[index];
+    const entry = key[0] === "e" ? entries[key.slice(1)] : null;
+    const audible = !query.has("silent"); // ?silent: a chapter without the times of its words
+    if (!entry && !audible && !translated) return;
+    hush();
+    drop();
+    state.card = { index, key };
+    state.choosing = null;
+    const parts = el.querySelectorAll(`.w[data-k="${key}"]`);
+    parts.forEach((part) => part.classList.add("looked"));
+    const text = entry ? entry.text : parts[0].textContent;
+    const id = `${index} ${key}`;
+    const button = (kind, glyph, label, says) => `<button class="${kind}">${icon(glyph, 24)}<span aria-hidden="true">${label}</span><span class="name">${says}</span></button>`;
+    card.innerHTML = `<div class="about"><p class="word" lang="en"><b>${text}</b>${entry ? ` <span class="sound" lang="en-fonipa">/${entry.sound}/</span>` : ""}</p>
+      <p class="meaning" lang="${entry ? "es" : "en"}">${entry ? entry.meaning : "No meaning of its own here"}</p></div>
+      <div class="keys">${audible ? button("hear", "hear", "Hear", `Hear: ${text}`) : ""}${entry ? button("save", "save", "Save", `Save: ${text}`) : translated ? button("whole", "translate", "Sentence", `Translate the sentence: ${name}`) : ""}</div>`;
+    const hear = $(".hear", card), save = $(".save", card);
+    if (hear) hear.onclick = () => {
+      hear.classList.remove("on");
+      void hear.offsetWidth;
+      hear.classList.add("on");
+    };
+    if (hear) hear.onanimationend = ({ target }) => { if (target === hear) hear.classList.remove("on"); };
+    if (save) {
+      const show = () => { save.setAttribute("aria-pressed", saved.has(id)); $("span", save).textContent = saved.has(id) ? "Saved" : "Save"; };
+      save.onclick = () => { if (!saved.delete(id)) saved.add(id); show(); };
+      show();
+    }
+    if ($(".whole", card)) $(".whole", card).onclick = () => { const { resume } = state; drop(); open(index); state.resume = resume; };
+    paint();
+    announce(entry ? `${text}: ${entry.meaning}` : `${text}. No meaning of its own here`);
+    const boxes = [...parts].map((part) => part.getBoundingClientRect()).filter((box) => box.height);
+    const above = Math.min(...boxes.map((box) => box.top)) - (bar.classList.contains("shown") ? barHeight() : 0) - 16;
+    const below = Math.max(...boxes.map((box) => box.bottom)) + 32 - Math.min(card.getBoundingClientRect().top, floor());
+    if (below > 0) glide(scrollY + below); else if (above < 0) glide(scrollY + above);
+  }
+  // Takes the card away and nothing else; close() also lets the voice go on.
+  function drop() {
+    if (!state.card) return;
+    sentences[state.card.index].el.querySelectorAll(".looked").forEach((part) => part.classList.remove("looked"));
+    state.card = null;
+  }
+  function close() {
+    if (!state.card) return;
+    drop();
+    goOn();
+    paint();
+  }
+  // A tap that falls beside a word counts for the nearest one, unless there is a card to close.
+  function touch(event) {
+    if (event.target.closest("button, a") || !getSelection().isCollapsed) return;
+    const text = event.target.closest(".original");
+    let word = event.target.closest(".w");
+    if (text && !word && !state.card) {
+      let best = NEAR;
+      for (const candidate of text.querySelectorAll(".w")) for (const box of candidate.getClientRects()) {
+        const far = Math.hypot(Math.max(box.left - event.clientX, 0, event.clientX - box.right), Math.max(box.top - event.clientY, 0, event.clientY - box.bottom));
+        if (far < best) [best, word] = [far, candidate];
+      }
+    }
+    if (!word) return close();
+    const index = sentences.findIndex(({ el }) => el.contains(word));
+    const { k: key } = word.dataset;
+    if (state.card?.index === index && state.card.key === key) close(); else look(index, key);
+  }
+
   function open(index) {
     const { el } = sentences[index];
-    state.resume = state.open === null ? state.playing : state.resume;
+    hush();
+    drop();
     if (state.open !== null) fold(state.open, false, el);
     state.open = index;
-    state.playing = false;
     fold(index, true, el, () => {
       // It comes into view, but never past its own first line.
       const below = el.getBoundingClientRect().bottom + 24 - floor();
@@ -257,10 +381,7 @@
     if (state.open === null) return;
     fold(state.open, false, still ?? sentences[state.open].el);
     state.open = null;
-    if (resume && state.resume) {
-      state.playing = true;
-      state.stopped = false;
-    }
+    if (resume) goOn();
     paint();
   }
   // A translation opens and closes by its height, and the sentence the reader touched stays where it is.
@@ -339,7 +460,9 @@
     return top >= barHeight() && bottom <= floor();
   }
   function settle(spot = place(), jump = false) {
-    if (folding || !state.follow || (!jump && comfortable(spot))) return;
+    // While the page is still gliding, what counts is where it will stop.
+    const rest = gliding ? landing - scrollY : 0;
+    if (folding || !state.follow || (!jump && comfortable({ top: spot.top - rest, bottom: spot.bottom - rest }))) return;
     const high = spot.tall || spot.bottom - spot.top > room() * 0.6;
     glide(scrollY + spot.top - (high ? ceiling() : Math.max(ceiling(), innerHeight * 0.24)), jump);
   }
@@ -355,6 +478,7 @@
       return;
     }
     const start = performance.now();
+    landing = from + distance;
     gliding = requestAnimationFrame(function move(now) {
       const t = Math.min(Math.max(now - start, 0) / FOLLOW_MS, 1);
       scrollTo(0, from + distance * (1 - Math.cos(Math.PI * t)) / 2);
@@ -408,7 +532,9 @@
   }
   function scrolled() {
     if (byHand) state.follow = comfortable(place());
-    bar.classList.toggle("shown", !state.playing || !state.follow);
+    // Looking something up does not bring the bar, which could fall on what was touched.
+    const looking = state.resume && (state.card || state.open !== null);
+    bar.classList.toggle("shown", !state.follow || (!state.playing && !looking));
     page.classList.toggle("leading", state.playing && state.follow);
     advise();
   }
@@ -428,7 +554,7 @@
     }
     const button = $("button", notice);
     button.onclick = action;
-    notice.hidden = !(text + label) || state.choosing !== null;
+    notice.hidden = !(text + label) || state.choosing !== null || state.card !== null;
     if (noticed === text + label + glyph) return;
     if (text && !noticed.startsWith(text)) announce(text);
     noticed = text + label + glyph;
@@ -439,8 +565,8 @@
   function announce(text) { status.textContent = text; }
 
   function expire(now, passed) {
-    // The choices cover the way back, so its time does not run meanwhile.
-    if (state.offer && state.choosing) state.offer.until += passed;
+    // The choices and the card cover the way back, so its time does not run meanwhile.
+    if (state.offer && (state.choosing || state.card)) state.offer.until += passed;
     const over = (thing) => thing && now > thing.until;
     if (!over(state.offer) && !over(state.tapped)) return;
     if (over(state.offer)) state.offer = null;
@@ -471,14 +597,16 @@
     $(".repeat").onclick = repeat;
     $(".speed").onclick = () => choose("speed");
     $(".timer").onclick = () => choose("sleep");
+    page.addEventListener("click", touch);
     page.addEventListener("touchmove", hand, { passive: true });
     addEventListener("wheel", hand, { passive: true });
     addEventListener("keydown", ({ key }) => {
-      // Escape does what Back does on the phone: it closes the choices, then the translation.
+      // Escape does what Back does on the phone: it closes the choices, then the card, then the translation.
       if (key === "Escape" && state.choosing) {
         $(state.choosing === "speed" ? ".speed" : ".timer").focus();
         choose(null);
-      } else if (key === "Escape") shut(true);
+      } else if (key === "Escape" && state.card) close();
+      else if (key === "Escape") shut(true);
       if (dock.contains(document.activeElement)) return;
       if (["Tab", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(key)) hand();
     });
@@ -493,7 +621,12 @@
     turn(false);
     settle(place(), true);
     if (show === "missing") finish();
-    else if (show === "translation") open(state.at);
+    else if (show === "translation") { state.playing = true; open(state.at); }
+    else if (show === "word") {
+      const wanted = query.get("word").toLowerCase();
+      state.playing = true;
+      look(state.at, [...current().el.querySelectorAll(".w")].find((part) => part.textContent.toLowerCase() === wanted).dataset.k);
+    }
     else if (show === "away") { state.follow = false; state.playing = true; scrollTo(0, 0); }
     else state.playing = show !== "paused";
     if (show === "speed" || show === "sleep") choose(show);
@@ -507,6 +640,6 @@
     });
   }
 
-  window.Reader = { state, sentences, length };
+  window.Reader = { state, sentences, length, saved };
   document.fonts.load('18px "Besley"').then(start, start);
 })();

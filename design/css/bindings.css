@@ -13,11 +13,13 @@ html[data-binding="woven"] { --sign: var(--voice-quiet); --under-sign: var(--voi
 [data-binding="woven"] .line { height: 24px; margin: 0 0 10px; }
 [data-binding="woven"] .line i { mask: var(--woven-up) 0 0 / 32px 12px repeat-x, var(--woven-down) 0 12px / 32px 12px repeat-x; }
 
+/* A word being looked up is a patch between two threads. */
+[data-binding="woven"] .w.looked { box-shadow: -2px 0 var(--patch), 2px 0 var(--patch), 0 -1.5px var(--voice-quiet), 0 1.5px var(--voice-quiet); }
 /* The choices are one more band of the blanket, and the chosen one is a patch of it turned back over. */
-[data-binding="woven"] .choices { background: var(--voice); color: var(--voice-ink); border-top: 1.5px solid var(--voice-quiet); }
-[data-binding="woven"] .choices::before { content: ""; position: absolute; inset: -10px 0 auto; height: 9px; background: var(--edge); mask: var(--woven-up) 50% 0 / 24px 9px repeat-x; }
+[data-binding="woven"] :is(.choices, .card) { background: var(--voice); color: var(--voice-ink); border-top: 1.5px solid var(--voice-quiet); }
+[data-binding="woven"] :is(.choices, .card)::before { content: ""; position: absolute; inset: -10px 0 auto; height: 9px; background: var(--edge); mask: var(--woven-up) 50% 0 / 24px 9px repeat-x; }
 /* The text ends in a straight line above the pattern. */
-[data-binding="woven"] .choices::after { content: ""; position: absolute; z-index: -1; inset: -14px 0 auto; height: 14px; background: var(--ground); }
+[data-binding="woven"] :is(.choices, .card)::after { content: ""; position: absolute; z-index: -1; inset: -14px 0 auto; height: 14px; background: var(--ground); }
 [data-binding="woven"] .choices [aria-pressed="true"] { background: var(--ground); color: var(--ink); border: solid var(--voice-quiet); border-width: 1.5px 0; }
 
 /* Ruled: a sol-fa hymn sheet. The block is a bar of music, closed by a double barline, and so is the chapter line. */
@@ -25,6 +27,10 @@ html[data-binding="woven"] { --sign: var(--voice-quiet); --under-sign: var(--voi
 /* The controls stay outside the bar. */
 html[data-binding="ruled"] { --sign: var(--ink); --under-sign: var(--ground); }
 html[data-binding="ruled"].large { --sign: var(--voice-ink); --under-sign: var(--voice); }
+/* A word being looked up is a short bar, and its card a longer one with the controls outside it. */
+[data-binding="ruled"] .w.looked { box-shadow: -2px 0 var(--patch), 2px 0 var(--patch), -3.5px 0 var(--voice-ink), 3.5px 0 var(--voice-ink); }
+[data-binding="ruled"] .card { background: var(--dock); color: var(--dock-ink); border-top: 1px solid var(--unheard); padding-inline: 18px 12px; }
+[data-binding="ruled"] .about { margin-block: 0; padding: 10px 12px; background: var(--voice) padding-box; color: var(--voice-ink); border: solid var(--lit); border-width: 0 5px 0 2px; border-right-style: double; }
 /* The choices are bars of music, and the chosen one is closed by the double barline. */
 [data-binding="ruled"] .choices { background: var(--dock); border-top: 1px solid var(--unheard); gap: 6px 0; padding-inline: 18px; }
 [data-binding="ruled"] .choices button { border: solid var(--unheard); border-width: 0 0 0 1px; }

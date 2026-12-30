@@ -109,6 +109,22 @@ typography:
     fontSize: "15px"
     fontWeight: 500
     lineHeight: "20px"
+  card-word:
+    fontFamily: "Besley, serif"
+    fontSize: "20px"
+    fontWeight: 600
+    lineHeight: "28px"
+  card-sound:
+    fontFamily: "Noto Serif, serif"
+    fontSize: "15px"
+    fontWeight: 400
+    lineHeight: "24px"
+  card-meaning:
+    fontFamily: "Besley, serif"
+    fontSize: "17px"
+    fontWeight: 400
+    lineHeight: "24px"
+    fontVariation: "italic"
   control-value:
     fontFamily: "Besley, serif"
     fontSize: "18px"
@@ -183,6 +199,15 @@ components:
     textColor: "{colors.heather-dark-ink}"
     typography: "{typography.choice}"
     height: "48px"
+  word-card:
+    backgroundColor: "{colors.heather-dark-voice}"
+    textColor: "{colors.heather-dark-voice-ink}"
+    typography: "{typography.card-meaning}"
+    padding: "12px 12px 12px 18px"
+  word-looked-up:
+    backgroundColor: "{colors.heather-dark-voice}"
+    textColor: "{colors.heather-dark-voice-ink}"
+    typography: "{typography.reading}"
   notice:
     backgroundColor: "{colors.heather-dark-voice}"
     textColor: "{colors.heather-dark-voice-ink}"
@@ -198,7 +223,7 @@ components:
 
 # Design System: awen
 
-This is the visual reference for the Android app (`reader/`, Kotlin and Jetpack Compose). It was designed as mobile web: `design/reader.html` shows it working, and the browser prototype itself is never shipped. 1px there is 1dp here, and 1rem is 16sp. Only the reading screen is designed so far; the Library, the word card and the settings will be built on this same system. What the screen does is in `.impeccable/surfaces/design-reader-html.md`.
+This is the visual reference for the Android app (`reader/`, Kotlin and Jetpack Compose). It was designed as mobile web: `design/reader.html` shows it working, and the browser prototype itself is never shipped. 1px there is 1dp here, and 1rem is 16sp. The reading screen and its word card are designed so far; the Library and the settings will be built on this same system. What the screen does is in `.impeccable/surfaces/design-reader-html.md`.
 
 ## Overview
 
@@ -218,8 +243,8 @@ The Book Package may suggest a Binding by name; what the reader chooses wins; un
 
 **Key Characteristics:**
 - The spoken sentence is a solid block of another color, never an underline or a tint.
-- Pattern is drawn, flat and functional: it marks the voice, the chapter heard and the chosen option.
-- One typeface, Besley, for the text and for the controls.
+- Pattern is drawn, flat and functional: it marks the voice, the chapter heard, the chosen option and the word being looked up.
+- One typeface, Besley, for the text and for the controls. Only the pronunciation uses another.
 - Square corners, thin rules, no shadows.
 - Deep, low-glare colors in both themes.
 
@@ -228,7 +253,7 @@ The Book Package may suggest a Binding by name; what the reader chooses wins; un
 Two deep colors that belong together, one for the page and one for the voice, and a dock darker than both.
 
 ### Primary
-The voice. It appears only where the voice is, or where the reader decides about it.
+The voice. It appears only where the voice is, or where the reader stops to decide or to ask about it.
 - **voice** / **voice-ink**: the block being spoken and its words.
 - **voice-quiet**: icons on the block, and the thread along a woven edge.
 - **voice-aside**: the translation on the block.
@@ -276,7 +301,7 @@ In Compose, a Palette is an immutable class with these sixteen colors, provided 
 
 **Font:** Besley (SIL Open Font License), a Clarendon: sturdy strokes that hold on a dark page, and round, open letters. It is variable from 400 to 900, with a true italic. The prototype carries only its Latin subset; the app needs the full files, which cover Spanish, Polish, Czech and Turkish.
 
-**It has no phonetic letters.** `ə`, `ʃ`, `ˈ` and most of the rest are missing, so the pronunciation in the word card needs another typeface. Choose it with that card.
+**Phonetic font:** Noto Serif 400 (SIL Open Font License), only for the pronunciation in the word card, because Besley has no `ə`, `ʃ` or `ˈ`. The prototype carries a 14 KB subset with the phonetic letters. Whoever changes the subset checks that every sign used by the Books is in it.
 
 ### Hierarchy
 - **Reading text** (400, 18/28sp): the original. The reader's setting goes from 18sp to 36sp and the line height stays at 1.5556.
@@ -285,6 +310,7 @@ In Compose, a Palette is an immutable class with these sixteen colors, provided 
 - **End of the voice** (600, 18sp) and its text (400, 15/23sp).
 - **Notice** (400, 15/20sp; its action in 600).
 - **Choice** (500, 15sp; the chosen one in 700).
+- **Word card:** the word (600) at 1.1765 of the card's text, its pronunciation (phonetic, 400) at 0.8824, and its meaning (italic 400, the slant of every translation). The card's text is 0.7 of the reading text, from 17sp to 26dp, with a line height of 1.4.
 - **Control value** (500, 18/28sp, tabular lining figures) and **control label** (400, 13sp).
 - **Top bar** (400, 13/18sp).
 
@@ -301,9 +327,10 @@ One column of text between two columns of controls: 48dp, the words, 48dp, with 
 - **Chapter:** 72dp above the title, 14dp to its note, 36dp to the text. A chapter that follows another starts 48dp below it.
 - **Translation:** 14dp of padding below.
 - **Dock:** the chapter line, 10dp, and four controls 64dp tall in columns of 1, 1, 76dp and 88dp with 6dp between them and 12dp at the sides: Speed, Sleep, Repeat, and play or pause under the thumb. 12dp below, or the navigation bar if it is taller.
-- **On top of the dock:** one notice of at least 48dp, or the choices of Speed or Sleep.
+- **On top of the dock:** one thing at a time: a notice of at least 48dp, the choices of Speed or Sleep, or the word card.
+- **Word card:** 12dp of padding, 18dp on the left. The words on the left; Hear and Save on the right, each 68 by 64dp with 6dp between them. From 26dp of reading text up they go under the words, on the right. The words take up to 34% of the screen and scroll inside beyond that.
 - **Top bar:** 56dp under the status bar.
-- **On its side** (landscape, up to 520dp tall): the dock stands on the right, 168dp wide, and the text takes the rest without a maximum width. The choices open to its left.
+- **On its side** (landscape, up to 520dp tall): the dock stands on the right, 168dp wide, and the text takes the rest without a maximum width. The choices and the word card open to its left.
 
 The spoken sentence is comfortable between 12% of the screen from the top, or 24dp under the top bar if that is lower, and 10% above the dock. When it is not, the page brings its top to 24% of the screen, or to the upper limit if the sentence is long.
 
@@ -334,12 +361,14 @@ The edge is a row of half diamonds, stepped like threads and never smoothed. The
 - **Block:** the full width of the page, with a 1.5dp line of `voice-quiet` along its top and bottom. Outside it, 1dp away, the edge in 1.5dp threads (tile of 24 by 9dp), centered.
 - **Chapter line:** 24dp tall, both edges back to back in 2dp threads (tile of 32 by 12dp). It advances by half tiles, 16dp.
 - **Choices:** one more band, with its upper edge over a 14dp strip of `ground`, so that no line of text is cut by the pattern. The chosen one is a patch of `ground` between two 1.5dp threads.
+- **Word card:** the same band and edge as the choices. The word being looked up is a patch between two 1.5dp threads of `voice-quiet`, 2dp wider than the word on each side.
 
 ### Ruled
 The block is a bar of music: only the text column, a 2dp barline on the left and a double one on the right (5dp in all, with its gap). It covers the page's own rules.
 
 - **Chapter line:** 20dp tall between the same barlines. It has 32 marks, 6dp tall with 3dp between them, and every fourth one is 14dp. On its side, 16 marks.
 - **Choices:** bars separated by 1dp of `unheard`. The chosen one is filled with `voice` and closed by the double barline in `lit`.
+- **Word card:** on `dock`, a bar of `voice` between barlines of `lit` holds the words, and the controls stay outside it. The word being looked up is a short bar: 2dp wider than the word on each side, between two 1.5dp barlines of `voice-ink`.
 
 In Compose, draw the tile once with rectangles and no antialiasing, and repeat it with a shader. Choose its size in whole pixels, so that all threads are equally thick.
 
@@ -359,6 +388,13 @@ A value over its label for Speed and Sleep, an icon over its label for Repeat. O
 ### Choices
 They open on top of the dock and close when one is taken. The chosen one differs by fill, weight and lines, not only by color. Sleep starts with a line that says what it does.
 
+### Word card
+Opens on top of the dock when a word is touched, so it never covers the word; if it would, the page glides up just enough. The word turns over in its place: a patch of `voice`, or of `ground` on the spoken block, drawn behind the letters so that none of them moves. All the parts of an expression turn over together.
+
+It shows the word or the whole expression, its pronunciation between slashes and its meaning there. **Hear** plays it in the Narrator's voice, and the two waves of its icon light up in turn meanwhile. **Save** keeps it as a Saved Word: the bookmark fills and the label becomes "Saved"; another tap takes it back. A word with no meaning of its own says so and offers to translate its sentence instead of Save. Without word times there is no Hear.
+
+Saved words are not marked in the text. For TalkBack each sentence has a "Look up a word" action, and the card has actions for the next and the previous word.
+
 ### Notice
 One at a time, in `voice` and `voice-ink`, across the top of the dock. What happened goes on the left and what can be done on the right; if there is only an action, it is centered. The end of the timer comes before the way back to a place, and that before the way back to the voice.
 
@@ -373,7 +409,8 @@ A 2dp outline in the color of the content, 4dp inside the edge.
 - **Turn:** 600ms, cubic-bezier(0.65, 0, 0.35, 1). The new block is uncovered from left to right while the previous one is covered in the same direction, at the same time.
 - **Glide:** 700ms, sine in and out (`EaseInOutSine`). It starts 750ms before the next sentence and is over when the block turns.
 - **Fold:** 250ms with the curve of the turn. A translation opens and closes by its height and opacity, and the sentence that was touched stays where it is.
-- **Appear:** 150ms for choices and notices, 200ms for the top bar.
+- **Hear:** the waves of the icon go from 20% to full, 450ms twice, the second one 120ms later. In the app they last as long as the word.
+- **Appear:** 150ms for choices, the word card and notices, 200ms for the top bar.
 - **With animations removed on the phone:** no turn, fold or fades, and the page jumps with a 200ms fade.
 
 **The Still Page Rule.** Text moves only when the spoken words would leave the comfortable zone, or because the reader asked for something. Never two movements of the page at once.

@@ -1,5 +1,7 @@
 /* The reading screen. The same in every binding and palette. 1px here is 1dp in Compose, and 1rem is 16sp. */
 @font-face { font-family: "Besley"; font-weight: 400 900; src: url("../fonts/besley-latin.woff2") format("woff2"); }
+/* Besley has no phonetic letters, so the pronunciation is in Noto Serif. */
+@font-face { font-family: "Noto Serif Phonetic"; src: url("../fonts/noto-serif-phonetic.woff2") format("woff2"); }
 @font-face { font-family: "Besley"; font-style: italic; font-weight: 400 900; src: url("../fonts/besley-italic-latin.woff2") format("woff2"); }
 :root {
   --read: min(1.125rem, 48px); /* 18sp, the reader's own setting, times the phone's font scale, never over 48dp */
@@ -13,6 +15,8 @@
   --value: min(1.125rem, 21px);
   --label: min(0.8125rem, 16px);
   --notice: min(0.9375rem, 18px);
+  /* The card grows with the reading text, but it has to leave the word in view. */
+  --card: min(max(1.0625rem, var(--read) * 0.7), 26px);
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { color-scheme: light dark; overflow-anchor: none; scroll-padding: 80px 0 calc(var(--dock-height, 9rem) + 16px); -webkit-text-size-adjust: 100%; scrollbar-width: none; }
@@ -113,6 +117,36 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .choices p { grid-column: 1 / -1; margin: 0 8px; font-size: var(--label); line-height: 1.4; }
 .choices [aria-pressed="true"] { font-weight: 700; }
 
+/* The word being looked up is turned over in its place, without moving a letter. */
+.original { touch-action: manipulation; }
+.w.looked { background: var(--patch); color: var(--patch-ink); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.sentence { --patch: var(--voice); --patch-ink: var(--voice-ink); }
+.turned { --patch: var(--ground); --patch-ink: var(--ink); }
+
+/* Its card, on top of the dock: what it says on the left, what can be done with it on the right. */
+.card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 12px 12px 12px 18px; font-size: var(--card); line-height: 1.4; }
+.card[hidden] { display: none; }
+.card:not([hidden]) { animation: appear 150ms; }
+.dock > .card { max-width: none; }
+/* The letters reach a little past their lines: the padding keeps that from counting as text to scroll. */
+.about { min-width: 0; max-height: 34dvh; padding-block: 0.25em; margin-block: -0.25em; overflow-y: auto; overflow-wrap: break-word; scrollbar-width: thin; scrollbar-color: var(--voice-quiet) transparent; }
+.card p { margin: 0; }
+.word b { font-size: 1.1765em; font-weight: 600; margin-inline-end: 4px; }
+.sound { font-family: "Noto Serif Phonetic", "Noto Serif", serif; font-size: 0.8824em; white-space: nowrap; }
+.meaning { margin-top: 2px; }
+.meaning:lang(es) { font-style: italic; }
+.keys { display: flex; gap: 6px; }
+.keys button { min-width: 68px; min-height: 64px; display: grid; justify-items: center; align-content: center; gap: 4px; border-radius: 4px; font-size: var(--label); }
+.keys [aria-pressed="true"] .icon { fill: currentColor; }
+/* The waves of the sound light up one after the other while the word is heard. */
+.hear.on { animation: hearing 900ms; }
+@keyframes hearing { to { visibility: visible; } }
+.hear.on .wave { animation: wave 450ms 2; }
+.hear.on .wave:last-child { animation-delay: 120ms; }
+@keyframes wave { from { opacity: 0.2; } }
+.large .card { grid-template-columns: minmax(0, 1fr); }
+.large .keys { justify-content: end; }
+
 /* One place for what the reader may need to know or undo, on top of the dock and never over the text's controls. */
 .notice { display: flex; align-items: stretch; min-height: 48px; background: var(--voice); color: var(--voice-ink); border-top: 1px solid var(--voice-quiet); font-size: var(--notice); line-height: 1.3; }
 .notice[hidden] { display: none; }
@@ -132,7 +166,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
   .page, .bar > div { max-width: none; }
   .dock { inset: 0 0 0 auto; width: calc(168px + var(--inset-right)); padding-right: var(--inset-right); display: flex; flex-direction: column; justify-content: end; padding-bottom: 8px; }
   .dock > div { width: 168px; }
-  .dock > .choices { position: absolute; right: 100%; bottom: 0; width: min(360px, 100vw - 168px); }
+  .dock > .choices, .dock > .card { position: absolute; right: 100%; bottom: 0; width: min(360px, 100vw - 168px); }
   .notice { flex-direction: column; }
   .notice span { padding: 10px 12px 0; }
   .notice button { padding-inline: 12px; justify-content: start; }

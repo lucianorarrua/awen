@@ -1,5 +1,5 @@
 // The Chemical History of a Candle (Michael Faraday, 1861), lecture I. Public domain, from Project Gutenberg #14474.
-// The Spanish lines are sample translations written for this prototype.
+// The Spanish lines, the meanings and the pronunciations are samples written for this prototype.
 window.BOOK = {
   book: "The Chemical History of a Candle",
   binding: "ruled",
@@ -37,5 +37,30 @@ window.BOOK = {
       ["The tallow is then melted, and the moulds are filled.", "Entonces se derrite el sebo y se llenan los moldes."],
       ["After a certain time, when the moulds are cool, the excess of tallow is poured off at one corner, and then cleaned off altogether, and the ends of the wick cut away.", "Pasado un tiempo, cuando los moldes están fríos, se vierte el sebo sobrante por una esquina, luego se limpia del todo y se cortan los extremos de la mecha."],
     ],
+  ],
+  // The words of each sentence, in order: text = pronunciation = what it means there. Several words are an expression,
+  // and "…" stands for others in between. The rest have no meaning of their own: articles, pronouns, prepositions.
+  words: [
+    "must = mʌst = debemos; speak of = spiːk əv = hablar de; candles = ˈkændlz = velas; in commerce = ɪn ˈkɒmɜːs = en el comercio",
+    "a couple of = ə ˈkʌpl əv = un par de; candles = ˈkændlz = velas; commonly = ˈkɒmənli = habitualmente; called = kɔːld = llamadas; dips = dɪps = velas de inmersión",
+    "made of = meɪd əv = hechas de; lengths = leŋθs = trozos; cotton = ˈkɒtn = algodón; cut off = kʌt ɒf = cortados; hung up = hʌŋ ʌp = colgados; loop = luːp = lazo; dipped = dɪpt = sumergidos; melted = ˈmeltɪd = derretido; tallow = ˈtæləʊ = sebo; taken out = ˈteɪkən aʊt = sacados; again = əˈɡen = otra vez; cooled = kuːld = enfriados; then = ðen = luego; re-dipped = ˌriː ˈdɪpt = vueltos a sumergir; until = ənˈtɪl = hasta que; accumulation = əˌkjuːmjʊˈleɪʃn = acumulación; tallow = ˈtæləʊ = sebo; round = raʊnd = alrededor de; cotton = ˈkɒtn = algodón",
+    "candle = ˈkændl = vela; you know = ju nəʊ = como saben; now = naʊ = ahora; greasy = ˈɡriːsi = grasienta; thing = θɪŋ = cosa; ordinary = ˈɔːdnri = común; tallow = ˈtæləʊ = sebo; candle = ˈkændl = vela; clean = kliːn = limpia; thing = θɪŋ = cosa; almost = ˈɔːlməʊst = casi; scrape off = skreɪp ɒf = raspar; pulverise = ˈpʌlvəraɪz = pulverizar; drops = drɒps = gotas; fall = fɔːl = caen; without = wɪˈðaʊt = sin; soiling = ˈsɔɪlɪŋ = ensuciar; anything = ˈeniθɪŋ = nada",
+    "fat = fæt = grasa; tallow = ˈtæləʊ = sebo; first = fɜːst = primero; boiled = bɔɪld = hervido; quick-lime = ˈkwɪklaɪm = cal viva; made into = meɪd ˈɪntə = convertido en; soap = səʊp = jabón; then = ðen = luego; soap = səʊp = jabón; decomposed = ˌdiːkəmˈpəʊzd = descompuesto; sulphuric acid = sʌlˈfjʊərɪk ˈæsɪd = ácido sulfúrico; takes away = teɪks əˈweɪ = se lleva; lime = laɪm = cal; leaves = liːvz = deja; fat = fæt = grasa; re-arranged = ˌriːəˈreɪndʒd = reordenada; stearic acid = stiˈærɪk ˈæsɪd = ácido esteárico; whilst = waɪlst = mientras; a quantity of = ə ˈkwɒntəti əv = cierta cantidad de; glycerin = ˈɡlɪsərɪn = glicerina; produced = prəˈdjuːst = producida; at the same time = ət ðə seɪm taɪm = a la vez",
+    "Glycerin = ˈɡlɪsərɪn = glicerina; absolutely = ˈæbsəluːtli = del todo; sugar = ˈʃʊɡə = azúcar; substance = ˈsʌbstəns = sustancia; similar to = ˈsɪmələ tuː = parecida a; sugar = ˈʃʊɡə = azúcar; comes out of = kʌmz aʊt əv = sale de; tallow = ˈtæləʊ = sebo; chemical = ˈkemɪkl = químico; change = tʃeɪndʒ = cambio",
+    "oil = ɔɪl = aceite; then = ðen = luego; pressed out of = prest aʊt əv = extraído a presión de; see = siː = ven; here = hɪə = aquí; series = ˈsɪəriːz = serie; pressed = prest = prensados; cakes = keɪks = panes (bloques); shewing = ˈʃəʊɪŋ = que muestran; beautifully = ˈbjuːtɪfli = de maravilla; impurities = ɪmˈpjʊərətiz = impurezas; carried out = ˈkærid aʊt = arrastradas hacia afuera; oily = ˈɔɪli = aceitosa; part = pɑːt = parte; pressure = ˈpreʃə = presión; goes on = ɡəʊz ɒn = sigue; increasing = ɪnˈkriːsɪŋ = aumentando; at last = ət lɑːst = al final; left = left = queda; substance = ˈsʌbstəns = sustancia; melted = ˈmeltɪd = fundida; cast into = kɑːst ˈɪntə = moldeada en; candles = ˈkændlz = velas; here = hɪə = aquí; represented = ˌreprɪˈzentɪd = representadas",
+    "how = haʊ = cómo; candles = ˈkændlz = velas; made = meɪd = hechas",
+    "told = təʊld = hablé; dips = dɪps = velas de inmersión; shew = ʃəʊ = mostraré; how = haʊ = cómo; moulds = məʊldz = velas de molde; made = meɪd = hechas",
+    "Let us = let ʌs = vamos a; imagine = ɪˈmædʒɪn = imaginar; any = ˈeni = cualquiera; candles = ˈkændlz = velas; made of = meɪd əv = hechas de; materials = məˈtɪəriəlz = materiales; can = kæn = se pueden; cast = kɑːst = moldear",
+    "Cast = kɑːst = moldear; say = seɪ = dirán",
+    "Why = waɪ = pero si, vamos; candle = ˈkændl = vela; thing = θɪŋ = cosa; melts = melts = se derrite; surely = ˈʃʊəli = seguro que; can = kæn = puedes; melt = melt = derretir; can = kæn = puedes; cast = kɑːst = moldear",
+    "Not so = nɒt səʊ = no es así",
+    "Candles = ˈkændlz = velas; cannot = ˈkænɒt = no se pueden; always = ˈɔːlweɪz = siempre; cast = kɑːst = moldear",
+    "wax = wæks = cera; candle = ˈkændl = vela; never = ˈnevə = nunca; cast = kɑːst = moldear",
+    "made = meɪd = hecha; particular = pəˈtɪkjʊlə = especial; process = ˈprəʊses = proceso; illustrate = ˈɪləstreɪt = mostrar; a minute or two = ə ˈmɪnɪt ɔː tuː = uno o dos minutos; must not = mʌst nɒt = no debo; spend = spend = dedicar; much = mʌtʃ = mucho; time = taɪm = tiempo",
+    "Here = hɪə = aquí; frame = freɪm = bastidor; a number of = ə ˈnʌmbər əv = varios; moulds = məʊldz = moldes; fastened = ˈfɑːsnd = sujetos",
+    "first = fɜːst = primera; thing = θɪŋ = cosa; done = dʌn = hacer; put … through = pʊt θruː = pasar por; wick = wɪk = mecha",
+    "upper = ˈʌpə = de arriba; part = pɑːt = parte; little = ˈlɪtl = pequeña; bar = bɑː = barra; placed = pleɪst = colocada; across = əˈkrɒs = atravesada; stretches = ˈstretʃɪz = estira; cotton = ˈkɒtn = algodón; holds = həʊldz = sostiene; mould = məʊld = molde",
+    "tallow = ˈtæləʊ = sebo; then = ðen = luego; melted = ˈmeltɪd = derretido; moulds = məʊldz = moldes; filled = fɪld = llenados",
+    "certain = ˈsɜːtn = cierto; time = taɪm = tiempo; when = wen = cuando; moulds = məʊldz = moldes; cool = kuːl = fríos; excess = ɪkˈses = sobrante; tallow = ˈtæləʊ = sebo; poured off = pɔːd ɒf = vertido; corner = ˈkɔːnə = esquina; cleaned off = kliːnd ɒf = quitado, limpiado; altogether = ˌɔːltəˈɡeðə = del todo; ends = endz = extremos; wick = wɪk = mecha; cut away = kʌt əˈweɪ = cortados",
   ],
 };
