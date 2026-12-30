@@ -1,0 +1,872 @@
+#!/usr/bin/env python3
+"""Drive the reader on an Android emulator, to check what the tests cannot.
+
+    reader/scripts/device walkthrough    # from a stopped emulator to evidence
+    reader/scripts/device --help         # every command
+
+It only talks to its own emulator (AWEN_AVD, default awen37), never to a phone.
+One command runs at a time: a second one waits for the first.
+"""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import signal
+import struct
+import subprocess
+import sys
+import time
+import wave
+import xml.etree.ElementTree as ET
+import zlib
+from array import array
+from pathlib import Path
+
+READER = Path(__file__).resolve().parents[1]
+REPO = READER.parent
+APK = READER / "app/build/outputs/apk/debug/app-debug.apk"
+APP = "app.awen.reader"
+PREFS = f"/data/data/{APP}/shared_prefs/playback.xml"
+
+SDK = Path(os.environ.get("ANDROID_HOME") or Path.home() / "Android/Sdk")
+ADB = SDK / "platform-tools/adb"
+EMULATOR = SDK / "emulator/emulator"
+# google_apis, not Play Store: some checks need `adb root`.
+IMAGE = "system-images/android-37.0/google_apis/x86_64"
+AVD = os.environ.get("AWEN_AVD", "awen37")
+SCREEN = (1080, 2400)  # pixel_7, which the fixed positions below belong to
+
+# Shared by every worktree, since they share the emulator.
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "awen-device"
+PID_FILE = CACHE / f"{AVD}.pid"
+BUILD_FILE = CACHE / f"{AVD}.build.json"
+TONE = "awen test tone.wav"
+PIN = "1234"
+CALLER = "5551234"
+
+# The lock screen animates while audio plays, so its buttons cannot be looked up.
+LOCK_SCREEN = {"play": (900, 787), "back": (105, 957), "forward": (975, 957)}
+MEDIA_KEYS = ("play", "pause", "play-pause", "next", "previous", "rewind", "fast-forward", "stop")
+
+
+class Failure(Exception):
+    pass
+
+
+# --- Talking to the emulator -------------------------------------------------
+
+
+def run(*command, timeout=30, check=True, stdin=None, cwd=None, env=None):
+    """Run a command and return its output as bytes."""
+    try:
+        done = subprocess.run(
+            [str(part) for part in command], input=stdin, capture_output=True, timeout=timeout, cwd=cwd, env=env
+        )
+    except FileNotFoundError:
+        raise Failure(f"{command[0]} is missing. Run: reader/scripts/device start") from None
+    except subprocess.TimeoutExpired:
+        raise Failure(f"No answer in {timeout} s: {' '.join(map(str, command))}") from None
+    if check and done.returncode != 0:
+        output = (done.stderr or done.stdout).decode(errors="replace").strip()
+        raise Failure(f"Failed: {' '.join(map(str, command))}\n{output}")
+    return done.stdout
+
+
+def wait_for(what, condition, timeout=20, every=0.5, seen=None):
+    """Return the first true value of condition(), or fail, adding what seen() tells."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = condition()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise Failure(f"Not seen in {timeout} s: {what}" + (f" ({seen()})" if seen else ""))
+        time.sleep(every)
+
+
+def find_serial():
+    for line in run(ADB, "devices").decode().splitlines():
+        serial = line.split("\t")[0]
+        if serial.startswith("emulator-") and line.endswith("\tdevice"):
+            name = run(ADB, "-s", serial, "emu", "avd", "name", check=False).decode().splitlines()
+            if name and name[0].strip() == AVD:
+                return serial
+    return None
+
+
+class Device:
+    def __init__(self):
+        self._serial = None
+
+    @property
+    def serial(self):
+        if self._serial is None:
+            self._serial = find_serial()
+            if self._serial is None:
+                raise Failure(f"The emulator {AVD} is not running. Start it with: reader/scripts/device start")
+        return self._serial
+
+    def adb(self, *args, **options):
+        return run(ADB, "-s", self.serial, *args, **options)
+
+    def shell(self, command, **options):
+        return self.adb("shell", command, **options).decode(errors="replace").strip()
+
+    def root(self):
+        self.adb("root")
+        wait_for("adb as root", lambda: self.shell("id -u", check=False) == "0")
+
+
+device = Device()
+
+
+# --- Starting and stopping ---------------------------------------------------
+
+
+def require_sdk():
+    needed = {"platform-tools": ADB, "emulator": EMULATOR, IMAGE: SDK / IMAGE}
+    missing = [name for name, path in needed.items() if not path.exists()]
+    if missing:
+        cli = SDK / "cmdline-tools/latest/bin/android"
+        commands = "\n".join(f"  {cli} --sdk={SDK} sdk install {name}" for name in missing)
+        raise Failure(f"The Android SDK in {SDK} lacks some packages. Install them with:\n{commands}")
+
+
+def started_pid():
+    """The emulator this script started, if it is still running."""
+    try:
+        pid = int(PID_FILE.read_text())
+        command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except (OSError, ValueError):
+        return None
+    return pid if AVD.encode() in command else None
+
+
+def start():
+    require_sdk()
+    if find_serial():
+        print(f"{AVD} is already running")
+    elif started_pid():
+        wait_for(f"{AVD} in adb", find_serial, timeout=120, every=1)
+    else:
+        if AVD not in run(EMULATOR, "-list-avds").decode().split():
+            print(f"Creating the emulator {AVD}")
+            manager = SDK / "cmdline-tools/latest/bin/avdmanager"
+            if not manager.exists():
+                raise Failure(f"Creating {AVD} needs the SDK command-line tools: {manager} is missing")
+            package = IMAGE.replace("/", ";")
+            run(manager, "create", "avd", "-n", AVD, "-k", package, "-d", "pixel_7", stdin=b"no\n", timeout=120)
+        print(f"Starting {AVD}")
+        with open(CACHE / "emulator.log", "wb") as log:
+            process = subprocess.Popen(
+                [
+                    EMULATOR, "-avd", AVD, "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot",
+                    "-gpu", "swiftshader_indirect", "-memory", "3072",
+                ],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=CACHE, start_new_session=True,
+            )
+        PID_FILE.write_text(str(process.pid))
+
+        def appeared():
+            if process.poll() is not None:
+                raise Failure(f"The emulator stopped while starting. See {CACHE / 'emulator.log'}")
+            return find_serial()
+
+        wait_for(f"{AVD} in adb", appeared, timeout=120, every=1)
+    wait_until_ready()
+    size = device.shell("wm size")
+    if f"{SCREEN[0]}x{SCREEN[1]}" not in size:
+        raise Failure(f"{AVD} has another screen size ({size}). This script needs a pixel_7 emulator.")
+    device.shell("svc power stayon true; settings put system screen_off_timeout 1800000")
+    unlock()
+
+
+def wait_until_ready():
+    def ready():
+        done = device.shell("getprop sys.boot_completed", check=False) == "1"
+        services = device.shell("service check media_session; service check input", check=False)
+        return done and services.count(": found") == 2 and "mCurrentFocus=Window" in window_state()
+
+    wait_for(f"{AVD} ready", ready, timeout=240, every=1)
+    device.root()
+
+
+def stop():
+    pid = started_pid()
+    if pid is None:
+        raise Failure(f"This script did not start {AVD}, so it leaves it alone.")
+    if find_serial():
+        device.adb("emu", "kill")
+    else:
+        os.kill(pid, signal.SIGTERM)
+    wait_for(f"{AVD} stopped", lambda: started_pid() is None, timeout=60)
+    PID_FILE.unlink(missing_ok=True)
+
+
+def reboot():
+    boot = device.shell("cat /proc/sys/kernel/random/boot_id")
+    device.adb("reboot")
+
+    def rebooted():
+        now = device.shell("cat /proc/sys/kernel/random/boot_id", check=False)
+        return re.fullmatch(r"[0-9a-f-]{36}", now) and now != boot
+
+    wait_for(f"{AVD} restarting", rebooted, timeout=120, every=1)
+    wait_until_ready()
+
+
+# --- The app -----------------------------------------------------------------
+
+
+def source():
+    """The commit the app is built from, marked when it is not all committed."""
+    commit = run("git", "rev-parse", "--short", "HEAD", cwd=REPO).decode().strip()
+    changed = run("git", "status", "--porcelain", "--", "reader", cwd=REPO).strip()
+    return f"{commit} plus uncommitted changes" if changed else commit
+
+
+def evidence_folder():
+    """The branch's folder in the main checkout: removing a worktree deletes its ignored files."""
+
+    def git(*arguments):
+        return run("git", "rev-parse", *arguments, cwd=REPO).decode().strip()
+
+    main_checkout = Path(git("--path-format=absolute", "--git-common-dir")).parent
+    branch = git("--abbrev-ref", "HEAD")
+    if branch == "HEAD":  # Detached, so there is no branch to name.
+        branch = git("--short", "HEAD")
+    return main_checkout / ".ignore/evidence" / branch.replace("/", "-")
+
+
+def install():
+    built_from = source()
+    print(f"Building {built_from}")
+    environment = {**os.environ, "ANDROID_HOME": str(SDK)}
+    run(READER / "gradlew", "-p", READER, "--quiet", ":app:assembleDebug", timeout=900, env=environment)
+    device.adb("install", "-r", APK, timeout=180)
+    BUILD_FILE.write_text(json.dumps({"apk": digest(APK), "source": built_from}))
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def installed_build():
+    path = device.shell(f"pm path {APP}", check=False).removeprefix("package:")
+    if not path:
+        raise Failure("The app is not installed. Install it with: reader/scripts/device install")
+    try:
+        build = json.loads(BUILD_FILE.read_text())
+    except (OSError, ValueError):
+        build = {}
+    if device.shell(f"sha256sum {path}").split()[0] != build.get("apk"):
+        return "an unknown build, not installed by this script"
+    return build["source"]
+
+
+def describe_build():
+    built, now = installed_build(), source()
+    return f"built from {built}" + ("" if built == now else f", while the code is now at {now}")
+
+
+def open_app():
+    device.shell(f"am start -W -n {APP}/.MainActivity", timeout=60)
+    wait_for("the app on screen", lambda: f"{APP}/" in focused_window())
+
+
+def close_app():
+    """Swipe the app away from the recent apps."""
+    device.shell("input keyevent HOME")
+    task = re.search(rf"taskId=(\d+): {re.escape(APP)}/", device.shell("am stack list"))
+    if not task:
+        raise Failure("The app is not among the recent apps")
+    device.shell(f"am stack remove {task[1]}")
+
+
+def pid_of_app():
+    return device.shell(f"pidof {APP}", check=False)
+
+
+def kill_app():
+    """End the process as Android does when it needs memory, with no warning."""
+    pid = pid_of_app()
+    if not pid:
+        raise Failure("The app is not running")
+    device.shell(f"kill -9 {pid}")
+    wait_for("the process gone", lambda: pid_of_app() != pid)
+
+
+def session():
+    """What Android's lock screen and headsets see: (state, position), or None."""
+    found = re.search(
+        rf"package={re.escape(APP)}\b.*?state=PlaybackState {{state=(\w+)\(\d+\), position=(\d+)",
+        device.shell("dumpsys media_session"),
+        re.DOTALL,
+    )
+    return (found[1], int(found[2])) if found else None
+
+
+def saved():
+    """The position the app would continue from, or None."""
+    text = device.shell(f"cat {PREFS}", check=False)
+    if "<map" not in text:
+        return None
+    value = ET.fromstring(text[text.index("<map") :]).findtext("string")
+    try:
+        return json.loads(value or "")["positionMs"]
+    except (ValueError, KeyError):
+        return None
+
+
+def describe_state():
+    now, place = session(), saved()
+    return (
+        f"session: {f'{now[0]} at {now[1]} ms' if now else 'none'}"
+        f" | saved: {'nothing' if place is None else f'{place} ms'}"
+    )
+
+
+# --- The screen --------------------------------------------------------------
+
+
+def window_state():
+    return device.shell("dumpsys window", check=False)
+
+
+def focused_window():
+    found = re.search(r"mCurrentFocus=(.*)", window_state())
+    return found[1] if found else ""
+
+
+def keyguard_shown():
+    """None when Android does not say."""
+    found = re.search(r"isKeyguardShowing=(true|false)", window_state())
+    return found and found[1] == "true"
+
+
+def awake():
+    return "mWakefulness=Awake" in device.shell("dumpsys power")
+
+
+def sleep_screen():
+    device.shell("input keyevent SLEEP")
+    wait_for("the screen off", lambda: not awake())
+
+
+def wake_screen():
+    device.shell("input keyevent WAKEUP")
+    wait_for("the screen on", awake)
+
+
+def lock():
+    unlock()
+    device.shell(f"cmd statusbar collapse; locksettings set-disabled false; locksettings set-pin {PIN}")
+    sleep_screen()
+    wake_screen()
+    wait_for("the lock screen", keyguard_shown)
+
+
+def unlock():
+    """Remove the PIN instead of typing it: keys typed blindly can land on something else."""
+
+    def unlocked():
+        # Just after starting, Android can ignore any of these, so they are repeated.
+        device.shell(
+            f"input keyevent WAKEUP; cmd statusbar collapse; locksettings clear --old {PIN}; "
+            "locksettings set-disabled true; wm dismiss-keyguard",
+            check=False,
+        )
+        return keyguard_shown() is False
+
+    wait_for("the phone unlocked", unlocked, timeout=60, every=1)
+
+
+def dump_screen():
+    """Every element on screen. Never returns an older reading."""
+    path = "/sdcard/awen-screen.xml"
+    for _ in range(3):
+        device.shell(f"rm -f {path}; uiautomator dump {path}", check=False, timeout=60)
+        text = device.shell(f"cat {path}", check=False)
+        if text.startswith("<?xml"):
+            return list(ET.fromstring(text).iter("node"))
+    raise Failure("The screen could not be read, which happens while it is animating")
+
+
+def find(nodes, value, attribute="text"):
+    return next((node for node in nodes if node.get(attribute) == value), None)
+
+
+def tap_node(node):
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    tap_at(((left + right) // 2, (top + bottom) // 2))
+
+
+def tap_at(point):
+    device.shell(f"input tap {point[0]} {point[1]}")
+
+
+def tap(text):
+    nodes = dump_screen()
+    node = find(nodes, text)
+    if node is None:
+        texts = ", ".join(sorted({repr(n.get("text")) for n in nodes if n.get("text")}))
+        raise Failure(f"{text!r} is not on screen. What is: {texts or 'no text'}")
+    tap_node(node)
+
+
+def system_ui_state():
+    return device.shell("dumpsys activity service com.android.systemui", timeout=60)
+
+
+def open_panel():
+    def opened():
+        # Just after the screen turns on, Android can ignore this, so it is repeated.
+        device.shell("cmd statusbar expand-settings")
+        time.sleep(1)
+        return re.search(r"^\s*qsExpansion: 1\.0$", system_ui_state(), re.MULTILINE)
+
+    wait_for("the panel open", opened)
+
+
+def resume_card():
+    """Open the panel and return the play button of Android's resume card, or None if not drawn.
+
+    After a restart Android has the card but often draws it cut off or not at all, whatever the
+    app does. Turning the screen off and on sometimes helps.
+    """
+    wait_for("Android remembering the audio", resume_card_known, timeout=60)
+    for attempt in range(3):
+        if attempt:
+            device.shell("cmd statusbar collapse")
+            sleep_screen()
+            wake_screen()
+        open_panel()
+        nodes = dump_screen()
+        if find(nodes, TONE) is not None and (button := find(nodes, "Play", "content-desc")) is not None:
+            return button
+    return None
+
+
+def resume_card_known():
+    entry = rf"mediaEntries: {{{re.escape(APP)}=.*?song={re.escape(TONE)}"
+    return re.search(entry, system_ui_state()) is not None
+
+
+def screenshot():
+    """The screen at a third of its size, as (width, height, rows of RGB bytes)."""
+    raw = device.adb("exec-out", "screencap")
+    width, height, pixel_format = struct.unpack_from("<III", raw)
+    header = len(raw) - width * height * 4
+    if pixel_format != 1 or header not in (12, 16):
+        raise Failure("Unexpected screenshot format")
+    stride, rows = width * 4, []
+    for top in range(0, height - 2, 3):
+        lines = [raw[header + stride * y : header + stride * (y + 1)] for y in range(top, top + 3)]
+        small = bytearray(width // 3 * 3)
+        for channel in range(3):
+            parts = [line[channel + 4 * x :: 12] for line in lines for x in range(3)]
+            small[channel::3] = bytes(sum(nine) // 9 for nine in zip(*parts))[: width // 3]
+        rows.append(bytes(small))
+    return width // 3, len(rows), rows
+
+
+def write_png(path, image):
+    width, height, rows = image
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row for row in rows)))
+        + chunk(b"IEND", b"")
+    )
+
+
+def overview(images, columns=6):
+    width, height, _ = images[0]
+    blank = [bytes(width * 3)] * height
+    rows = []
+    for first in range(0, len(images), columns):
+        group = [image[2] for image in images[first : first + columns]]
+        group += [blank] * (columns - len(group))
+        rows += [b"".join(line) for line in zip(*group)]
+    return width * columns, len(rows), rows
+
+
+# --- Things that happen to a listener ----------------------------------------
+
+
+def unplug_headphones():
+    device.shell("am broadcast -a android.media.AUDIO_BECOMING_NOISY")
+
+
+def call():
+    device.adb("emu", "gsm", "call", CALLER)
+
+
+def hang_up():
+    device.adb("emu", "gsm", "cancel", CALLER)
+
+
+def press_key(name):
+    device.shell(f"cmd media_session dispatch {name}")
+
+
+def press_headset_play():
+    """A real key event, which also reaches an app that Android has stopped."""
+    device.shell("input keyevent KEYCODE_MEDIA_PLAY")
+
+
+def crashes():
+    text = device.shell("logcat -b crash -d", timeout=60)
+    return [line for line in text.splitlines() if APP in line]
+
+
+# --- The walkthrough ---------------------------------------------------------
+
+
+def push_tone():
+    """Generated here, so that no audio enters the repo."""
+    path, rate, minutes = CACHE / TONE, 8000, 10
+    if not path.exists():
+        # One second of a 440 Hz square wave, repeated.
+        second = array("h", (3000 if (n * 880 // rate) % 2 else -3000 for n in range(rate)))
+        with wave.open(str(path), "wb") as file:
+            file.setnchannels(1)
+            file.setsampwidth(2)
+            file.setframerate(rate)
+            file.writeframes(second.tobytes() * 60 * minutes)
+    device.adb("push", path, "/sdcard/Download/", timeout=60)
+
+
+def choose_tone():
+    """Choose the test audio in Android's file picker, wherever it opens."""
+    tap("Choose an audio file")
+    wait_for("the file picker", lambda: "documentsui" in focused_window())
+    nodes = dump_screen()
+    if find(nodes, TONE) is None:
+        roots = find(nodes, "Show roots", "content-desc")
+        if roots is None:
+            raise Failure("The file picker has no menu to reach Downloads")
+        tap_node(roots)
+        time.sleep(1)
+        tap("Downloads")
+        time.sleep(1)
+
+
+class Evidence:
+    def __init__(self):
+        self.folder = evidence_folder() / time.strftime("%Y%m%d-%H%M%S")
+        self.folder.mkdir(parents=True)
+        self.images = []
+        release = device.shell("getprop ro.build.version.release")
+        self.log(f"awen reader, {describe_build()}. {AVD}, Android {release}. {time.strftime('%F %T')}")
+
+    def log(self, line):
+        print(line, flush=True)
+        with open(self.folder / "log.txt", "a") as file:
+            file.write(line + "\n")
+
+    def shot(self, name, note):
+        image = screenshot()
+        self.images.append(image)
+        name = f"{len(self.images):02}-{name}.png"
+        write_png(self.folder / name, image)
+        self.log(f"[{name}] {note} | {describe_state()}")
+
+    def finish(self):
+        if self.images:
+            write_png(self.folder / "overview.png", overview(self.images))
+
+
+def expect(state, position=None, slack=3000, timeout=20):
+    """Wait for a playback state and, if given, for it to be at a position or a little after."""
+    now = wait_for(state, lambda: (s := session()) and s[0] == state and s, timeout, seen=describe_state)
+    if position is not None and not position - 100 <= now[1] <= position + slack:
+        raise Failure(f"Expected about {position} ms, but it is at {now[1]} ms")
+    return now[1]
+
+
+def expect_progress():
+    before = expect("PLAYING")
+    wait_for("the position moving", lambda: (s := session()) and s[0] == "PLAYING" and s[1] > before)
+
+
+def expect_resumed(position):
+    expect("PLAYING", position)
+    expect_progress()
+
+
+def expect_paused():
+    """Wait for a pause and return where. The position still shifts a little just after it."""
+    expect("PAUSED")
+
+    def settled():
+        before = session()
+        time.sleep(0.5)
+        return before and before[0] == "PAUSED" and before == session() and before
+
+    return wait_for("the paused position settling", settled)[1]
+
+
+def expect_paused_at(position):
+    """Within a second, so that a 10 s skip cannot be mistaken for something else."""
+    wait_for(f"paused at about {position} ms", lambda: (s := session()) and abs(s[1] - position) < 1000)
+    return expect_paused()
+
+
+def pause():
+    press_key("pause")
+    return expect_paused()
+
+
+def expect_no_crash(evidence):
+    if found := crashes():
+        raise Failure("The app crashed:\n" + "\n".join(found[:5]))
+    evidence.log("no crash so far")
+
+
+def walkthrough():
+    start()
+    install()
+    push_tone()
+    device.shell("logcat -b all -c", check=False)
+    device.shell(f"pm clear {APP}; am force-stop com.google.android.documentsui")
+    evidence = Evidence()
+    try:
+        steps(evidence)
+        evidence.log("PASSED")
+    except BaseException as failure:
+        evidence.log(f"FAILED: {failure or type(failure).__name__}")
+        try:
+            evidence.shot("failed", "the screen when it failed")
+        except Exception as error:
+            evidence.log(f"no screenshot of the failure: {error}")
+        raise
+    finally:
+        evidence.finish()
+        print(f"Look at {evidence.folder / 'overview.png'}")
+
+
+def steps(evidence):
+    shot = evidence.shot
+
+    open_app()
+    wait_for("the empty screen", lambda: find(dump_screen(), "No audio chosen yet") is not None)
+    shot("nothing-chosen", "fresh start")
+    choose_tone()
+    shot("picker", "Android's file picker")
+    tap(TONE)
+    expect_progress()
+    shot("playing", "the file plays")
+
+    lock()
+    sleep_screen()
+    expect_progress()
+    evidence.log(f"screen off, still playing | {describe_state()}")
+    wake_screen()
+    shot("locked-playing", "locked with a PIN")
+    tap_at(LOCK_SCREEN["play"])
+    place = expect_paused()
+    shot("locked-paused", "pause on the lock screen")
+    tap_at(LOCK_SCREEN["forward"])
+    place = expect_paused_at(place + 10_000)
+    shot("locked-forward", "forward 10 s on the lock screen")
+    tap_at(LOCK_SCREEN["back"])
+    expect_paused_at(place - 10_000)
+    shot("locked-back", "back 10 s on the lock screen")
+    tap_at(LOCK_SCREEN["play"])
+    expect_progress()
+
+    unplug_headphones()
+    place = expect_paused()
+    time.sleep(3)
+    expect("PAUSED", place, slack=100)
+    shot("headphones-unplugged", "headphones unplugged")
+    press_key("play")
+    expect_progress()
+    call()
+    try:
+        expect("PAUSED")
+        wait_for("the call on screen", lambda: "dialer" in focused_window())
+        time.sleep(1)
+        shot("incoming-call", "the phone rings")
+    finally:
+        hang_up()
+    expect_progress()
+    shot("call-ended", "the call ends, and it continues")
+
+    place = pause()
+    if place < 12_000:
+        press_key("fast-forward")
+        place = expect_paused_at(place + 10_000)
+    press_key("previous")
+    expect_paused_at(place - 10_000)
+    evidence.log(f"previous-track key goes back 10 s from {place} ms | {describe_state()}")
+
+    place = pause()
+    kill_app()
+    button = resume_card()
+    if button is None:
+        raise Failure("Android did not draw the resume card")
+    shot("killed", "process killed while paused, still locked: Android's resume card")
+    tap_node(button)
+    expect_resumed(place)
+    shot("killed-resumed", f"play on that card, saved at {place} ms")
+
+    place = pause()
+    expect_no_crash(evidence)
+    unlock()
+    reboot()
+    lock()
+    button = resume_card()
+    if button is not None:
+        shot("rebooted", "after a restart, locked: Android's resume card")
+        tap_node(button)
+        how = "on that card"
+    else:
+        shot("rebooted", "after a restart, locked: Android has the resume card but does not draw it")
+        press_headset_play()
+        how = "on a headset instead"
+    expect_resumed(place)
+    shot("rebooted-resumed", f"play {how}, saved at {place} ms")
+
+    unlock()
+    place = pause()
+    open_app()
+    wait_for("the file name", lambda: find(dump_screen(), TONE) is not None)
+    shot("reopened", f"the app opened, saved at {place} ms")
+    # Looked up while paused: the button stays in place, and the screen is still.
+    button = find(dump_screen(), "Play")
+    if button is None:
+        raise Failure("The app shows no Play button while paused")
+    tap("Forward 10 s")
+    place = expect_paused_at(place + 10_000)
+    tap("Back 10 s")
+    place = expect_paused_at(place - 10_000)
+    tap_node(button)
+    expect_resumed(place)
+    tap_node(button)
+    place = expect_paused()
+    shot("app-buttons", "forward, back, play and pause in the app")
+
+    close_app()
+    wait_for("the service stopped", lambda: session() is None)
+    press_headset_play()
+    expect_resumed(place)
+    evidence.log(f"service stopped, play on a headset, saved at {place} ms | {describe_state()}")
+
+    open_app()
+    close_app()
+    time.sleep(7)  # Longer than the 5 s between saves.
+    expect_progress()
+    evidence.log(f"app closed while playing, still playing | {describe_state()}")
+    heard = expect("PLAYING")
+    kill_app()
+    wait_for("the playback gone", lambda: (session() or ("NONE",))[0] != "PLAYING")
+    place = saved()
+    if place is None or place < heard - 5500:
+        raise Failure(f"Killed at {heard} ms or later, but the saved place is {place} ms")
+    press_headset_play()
+    expect_resumed(place)
+    evidence.log(f"killed while playing at {heard} ms, saved at {place} ms, play on a headset | {describe_state()}")
+
+    pause()
+    open_app()
+    close_app()
+    wait_for("the service stopped", lambda: session() is None)
+    if pid_of_app():
+        kill_app()
+    damaged = re.sub(r"(<string[^>]*>)[^<]*", r"\1{ damaged", device.shell(f"cat {PREFS}"))
+    device.adb("shell", f"cat > {PREFS}", stdin=damaged.encode())
+    press_headset_play()
+    time.sleep(12)  # Android gives a service 10 s before it kills the app.
+    if session():
+        raise Failure("It played with no readable saved place")
+    evidence.log(f"play on a headset with an unreadable saved place does nothing | {describe_state()}")
+    open_app()
+    wait_for("the empty screen", lambda: find(dump_screen(), "No audio chosen yet") is not None)
+    shot("damaged", "an unreadable saved place counts as none")
+    expect_no_crash(evidence)
+
+
+# --- Commands ----------------------------------------------------------------
+
+
+def shot_command(name):
+    if not re.fullmatch(r"[\w-]+", name):
+        raise Failure("A screenshot name has only letters, digits, - and _")
+    path = evidence_folder() / f"{name}.png"
+    write_png(path, screenshot())
+    print(f"{path}\n{describe_build()} | {describe_state()}")
+
+
+COMMANDS = {
+    "walkthrough": (walkthrough, "check playback from start to end and leave evidence in the main checkout's .ignore/evidence"),
+    "start": (start, "start the emulator, creating it if needed, and wait until it is ready"),
+    "stop": (stop, "stop the emulator, only if this script started it"),
+    "install": (install, "build the debug APK and install it"),
+    "open": (open_app, "open the app"),
+    "close": (close_app, "swipe the app away from the recent apps"),
+    "kill": (kill_app, "end the app's process with no warning"),
+    "tap": (tap, "tap the element with exactly this text"),
+    "shot": (shot_command, "save a reduced screenshot in the main checkout's .ignore/evidence"),
+    "state": (lambda: print(f"{describe_build()} | {describe_state()}"), "playback and saved position"),
+    "lock": (lock, "lock the phone with a PIN and show the lock screen"),
+    "unlock": (unlock, "remove the PIN and unlock"),
+    "panel": (open_panel, "open the quick settings panel, where the resume card is"),
+    "tone": (push_tone, "put a generated 10-minute audio in Downloads"),
+    "unplug": (unplug_headphones, "unplug the headphones"),
+    "call": (call, "receive a call"),
+    "hang-up": (hang_up, "end the call"),
+    "key": (press_key, "press a media key: " + ", ".join(MEDIA_KEYS)),
+    "reboot": (reboot, "restart the phone and wait until it is ready"),
+}
+ARGUMENTS = {"tap": {"metavar": "TEXT"}, "shot": {"metavar": "NAME"}, "key": {"choices": MEDIA_KEYS}}
+
+
+def take_turn(timeout=600):
+    lock_file = open(CACHE / "lock", "w")
+    announced = False
+
+    def acquired():
+        nonlocal announced
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if not announced:
+                print("Another command is using the emulator. Waiting for it.", file=sys.stderr, flush=True)
+                announced = True
+            return False
+
+    wait_for("the emulator free", acquired, timeout)
+    return lock_file
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    for name, (_, text) in COMMANDS.items():
+        command = commands.add_parser(name, help=text)
+        if name in ARGUMENTS:
+            command.add_argument("value", **ARGUMENTS[name])
+    chosen = parser.parse_args()
+    values = [chosen.value] if chosen.command in ARGUMENTS else []
+    CACHE.mkdir(parents=True, exist_ok=True)
+    try:
+        turn = take_turn()  # Held until this process ends.
+        COMMANDS[chosen.command][0](*values)
+        turn.close()
+    except Failure as failure:
+        sys.exit(f"error: {failure}")
+
+
+if __name__ == "__main__":
+    main()

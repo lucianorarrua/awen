@@ -43,6 +43,14 @@ Each computer signs the APK with its own key, so an APK built elsewhere installs
 ./gradlew :core:test :app:lintDebug
 ```
 
+To try playback on an emulator, with the screen locked, a call, a restart and so on:
+
+```sh
+reader/scripts/device walkthrough   # run from the repo root; --help lists every command
+```
+
+It starts the emulator, creates it if needed, and leaves screenshots and a log in the main checkout's `.ignore/evidence/<branch>/`, even when run from a worktree. Stop the emulator afterwards with `reader/scripts/device stop`. The emulator needs KVM and two more SDK packages, which the script names if they are missing.
+
 ## Preparing a book
 
 The pipeline runs on a laptop with [Node](https://nodejs.org) 24.12 or later and [pnpm](https://pnpm.io).
