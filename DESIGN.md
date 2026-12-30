@@ -338,7 +338,7 @@ The spoken sentence is comfortable between 12% of the screen from the top, or 24
 Every target is at least 48 by 48dp, and those of the sentences fill their margin. Draw edge to edge, and keep the page, the top bar and the dock clear of the camera and the system bars.
 
 ### Library
-The Library belongs to no Book, so it wears what a Book that suggests nothing wears: `ruled` and `oxblood`. The theme is the reader's, as everywhere.
+The Library belongs to no Book, so its form is that of a Book that suggests nothing, `ruled`. Its Palette is the one of the last Book read, so that coming back does not change the color, and `oxblood` while none was read. The theme is the reader's, as everywhere.
 
 - **Row:** a cover 64dp wide at 2:3, 16dp, and the words; 16dp of margin and padding, with a 1dp `rule` between rows.
 - **A Book's page:** a cover 96dp wide beside the title, then its chapters, rows of at least 64dp with 28dp at the sides. When there is no room for 20 characters of 16sp beside the cover, the title goes under it.

@@ -1,5 +1,5 @@
 // The Library and the chapters of a Book. Nothing is imported: the address chooses what is shown.
-// library.html                the Library, ?last=candle names the Book read last
+// library.html                the Library, ?last=candle names the Book read last and ?palette=… the one it wears
 // library.html?book=willows   the chapters of a Book
 // library.html?state=…        empty, importing, imported, added, damaged, newer, nospace
 (() => {
@@ -11,7 +11,7 @@
   // A chapter is [title, minutes], and minutes are null when it is not on the phone. `at` is the chapter being read.
   const BOOKS = {
     willows: {
-      title: "The Wind in the Willows", author: "Kenneth Grahame", done: 56, at: 6, left: 12, cover: ["#2f4a3c", "#cdbf8e"],
+      title: "The Wind in the Willows", author: "Kenneth Grahame", palette: "heather", done: 56, at: 6, left: 12, cover: ["#2f4a3c", "#cdbf8e"],
       chapters: [["The River Bank", 34], ["The Open Road", 31], ["The Wild Wood", 29], ["Mr. Badger", 33], ["Dulce Domum", 36], ["Mr. Toad", 32], ["The Piper at the Gates of Dawn", 28], ["Toad’s Adventures"], ["Wayfarers All"], ["The Further Adventures of Toad"], ["“Like Summer Tempests Came His Tears”"], ["The Return of Ulysses"]],
     },
     candle: {
@@ -142,7 +142,8 @@
   }
 
   root.dataset.binding = query.get("binding") || "ruled";
-  root.dataset.palette = query.get("palette") || "oxblood";
+  // The Palette of the last Book read, so that coming back from it does not change the color.
+  root.dataset.palette = query.get("palette") || (state !== "empty" && BOOKS[lastId].palette) || "oxblood";
   if (query.get("theme")) root.dataset.theme = query.get("theme");
   if (query.get("scale")) root.style.fontSize = `${query.get("scale") * 100}%`;
   if (query.has("bars")) {

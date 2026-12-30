@@ -24,7 +24,7 @@ related_targets: ["design/reader.html", "design/index.html"]
 - **Done:** the panel says which Book and how many chapters, with "Open" and "Close". For a Book already there it says how many chapters were added and replaced, and that the reading position is kept.
 - **Refused or failed:** the panel says why, and that the Library has not changed. A damaged file or one that is not a Book Package offers another file; a newer format asks to update awen; with no space it says how much is needed and how much is free, and offers to try again.
 - **Back** closes the panel of a finished or refused import, then goes from a Book to the list. An import goes on when the screen is left.
-- **Look.** The Library wears `ruled` and `oxblood`, whatever the last Book wears. The theme follows the reader's setting.
+- **Look.** The Library wears `ruled` and the Palette of the last Book read, the reader's choice included, so that coming back from it does not change the color. With no Book read yet it wears `oxblood`. The theme follows the reader's setting.
 - **Text size.** Only the phone's font scale applies, not the reading text's size.
 
 ## States and ranges
