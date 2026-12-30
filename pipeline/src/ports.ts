@@ -31,7 +31,7 @@ export type Unread = Record<UnreadKind, number>;
 export type UnreadKind = (typeof UNREAD_KINDS)[number];
 export const UNREAD_KINDS = ["footnotes", "images", "tables", "formulas"] as const;
 
-export type UnreadableReason = "missing" | "not-epub" | "protected" | "damaged" | "no-text";
+export type UnreadableReason = "missing" | "folder" | "not-epub" | "protected" | "damaged" | "no-text";
 
 export class UnreadableBook extends Error {
   readonly reason: UnreadableReason;

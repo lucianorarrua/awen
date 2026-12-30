@@ -50,6 +50,8 @@ function explain(error: unknown, path: string): string {
     switch (error.reason) {
       case "missing":
         return `There is no file at ${resolve(path)}.`;
+      case "folder":
+        return `${resolve(path)} is a folder, not an EPUB file.`;
       case "not-epub":
         return `${name} is not an EPUB file.${detail && ` ${detail}`}`;
       case "protected":
@@ -61,7 +63,7 @@ function explain(error: unknown, path: string): string {
     }
   }
   if (error instanceof UnreadableChoice) return `The saved choice in ${error.message} cannot be read. Fix or delete that file.`;
-  // The system's own errors say what failed and where. Anything else is a bug, and keeps its trace.
+  // The system's own errors say what failed, and where when it was a file that would not open. Anything else is a bug, and keeps its trace.
   if (error instanceof Error && "syscall" in error) return `awen could not finish: ${error.message}`;
   throw error;
 }

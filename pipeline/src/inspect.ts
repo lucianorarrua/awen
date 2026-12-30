@@ -27,7 +27,8 @@ export async function inspect(path: string, { reader, progress }: { reader: Book
 
   if (!stdin.isTTY || !stdout.isTTY) {
     stdout.write(`\n${rows.map((row, i) => `  [${narrated[i] ? "x" : " "}] ${row}\n`).join("")}\n`);
-    const origin = saved ? "This is your saved choice." : "This is a proposal: run this in a terminal to change and save it.";
+    const kept = unsettled ? "This is your saved choice, with the proposal where it no longer fits." : "This is your saved choice.";
+    const origin = saved ? kept : "This is a proposal: run this in a terminal to change and save it.";
     stdout.write(`${summary(sections.filter((_, i) => narrated[i]), sections)}. ${origin}\n${changed}${warnings(sections)}`);
     return 0;
   }

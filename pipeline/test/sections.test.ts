@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import stringWidth from "fast-string-width";
 import { inspect, rows } from "./run.ts";
 import { page } from "./make-epub.ts";
 
@@ -153,6 +154,57 @@ test("judges a section by all its text, including the pages that the contents do
   assert.deepEqual(rows(list), ["[x] 320 Songs"]);
   const split = await inspect({ pages: { "1.xhtml": "<h1>Songs</h1>", "2.xhtml": links, "3.xhtml": `<h1>One</h1>${rabbit}` }, contents: li("1.xhtml", "Songs") });
   assert.deepEqual(rows(split), ["[ ] 21 Songs", "[x] 16 One"]);
+});
+
+const linked = (texts: string[]) => texts.map((text, i) => `<a href="1.xhtml#c${i}">${text}</a>`).join("<br/>");
+const romans = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+
+test("recognizes a list of links of one word each", async () => {
+  for (const texts of [romans, romans.map((_, i) => `${i + 1}`), romans.map((_, i) => `Canto${"abcdefghij"[i]}`)]) {
+    const result = await inspect({ pages: { "1.xhtml": `<p>${linked(texts)}</p>`, "2.xhtml": rabbit }, contents: li("1.xhtml", "Songs") + li("2.xhtml", "One") });
+    assert.deepEqual(rows(result), ["[ ] 10 Songs", "[x] 15 One"], texts[0]);
+  }
+  const split = await inspect({ pages: { "1.xhtml": `<p>${linked(romans.map(() => "<b>Can</b>to"))} ${"word ".repeat(11)}</p>` }, contents: li("1.xhtml", "Songs") });
+  assert.deepEqual(rows(split), ["[x] 21 Songs"]);
+});
+
+test("a list of links is left out even when it starts like a preface, unless the file says what it is", async () => {
+  const list = `<p>${linked(romans)}</p>`;
+  const contents = li("2.xhtml", "One");
+  for (const start of ["<p>PREFACE.</p>", "<h2>PREFACE.</h2>"]) {
+    assert.deepEqual(rows(await inspect({ pages: { "1.xhtml": start + list, "2.xhtml": rabbit }, contents })), ["[ ] 11 PREFACE.", "[x] 15 One"], start);
+  }
+  const declared = await inspect({ pages: { "1.xhtml": `<section epub:type="preface"><h2>PREFACE.</h2>${list}</section>`, "2.xhtml": rabbit }, contents });
+  assert.deepEqual(rows(declared), ["[x] 11 PREFACE.", "[x] 15 One"]);
+});
+
+test("a cover or title page as long as a chapter is narrated", async () => {
+  for (const title of ["Cover", "Titlepage", "Half-Title"]) {
+    const book = (count: number) => inspect({ pages: { "1.xhtml": "<p>Alice</p>", "2.xhtml": words(count) }, contents: li("1.xhtml", title) });
+    assert.deepEqual(rows(await book(498)), [`[ ] 499 ${title}`]);
+    assert.deepEqual(rows(await book(499)), [`[x] 500 ${title}`]);
+  }
+  const copyright = await inspect({ pages: { "1.xhtml": words(600), "2.xhtml": rabbit }, contents: li("1.xhtml", "Copyright") + li("2.xhtml", "One") });
+  assert.deepEqual(rows(copyright), ["[ ] 600 Copyright", "[x] 15 One"]);
+  const declared = await inspect({ pages: { "1.xhtml": `<section epub:type="cover">${words(600)}</section>`, "2.xhtml": rabbit }, contents: li("1.xhtml", "Cover") + li("2.xhtml", "One") });
+  assert.deepEqual(rows(declared), ["[ ] 600 Cover", "[x] 15 One"]);
+  const headed = await inspect({ pages: { "1.xhtml": "<p>Alice</p>", "2.xhtml": words(600), "3.xhtml": `<h2>II</h2>${rabbit}` }, contents: li("1.xhtml", "Cover") });
+  assert.deepEqual(rows(headed), ["[x] 601 Cover", "[x] 16 II"]);
+});
+
+test("lines up titles by the space they take on screen, and never cuts a character", async () => {
+  const farmer = "\u{1f469}\u200d\u{1f33e}";
+  const titles = ["One", "\u4e0d\u601d\u8b70\u306e\u56fd\u306e\u30a2\u30ea\u30b9", "\uc774\uc0c1\ud55c \ub098\ub77c", `${farmer} Farm`, "Cafe\u0301", "\u6f22".repeat(80), farmer.repeat(80), "a".repeat(120), "e\u0301".repeat(120)];
+  const picture = '<img src="a.png"/>';
+  const result = await inspect({ pages: Object.fromEntries(titles.map((_, i) => [`${i}.xhtml`, rabbit + picture])), contents: titles.map((title, i) => li(`${i}.xhtml`, title)).join("") });
+  const lines = result.out.split("\n").filter((line) => line.endsWith("1 image"));
+  assert.equal(lines.length, titles.length);
+  assert.deepEqual([...new Set(lines.map((line) => stringWidth(line.replace(/1 image$/, ""))))].length, 1);
+  assert.ok(stringWidth(lines[0]!) <= 100);
+  assert.match(lines[5]!, /  \u6f22+\u2026\u6f22{4} /);
+  assert.ok(lines[6]!.includes(`\u2026${farmer.repeat(4)} `));
+  assert.match(lines[6]!, new RegExp(`  (${farmer})+\u2026`));
+  assert.match(lines[8]!, /  (e\u0301)+\u2026(e\u0301){8} /);
 });
 
 test("a chapter after a short title page is a section of its own", async () => {

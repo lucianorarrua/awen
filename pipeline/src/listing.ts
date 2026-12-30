@@ -1,3 +1,4 @@
+import stringWidth from "fast-string-width";
 import type { Book, Section } from "./book.ts";
 import { UNREAD_KINDS, type Unread, type UnreadKind } from "./ports.ts";
 
@@ -14,18 +15,35 @@ export const heading = ({ title, language }: Book): string => printable(`${title
 
 /** Lines up the word count, title and unread of each section. */
 export function rowsOf(sections: Section[], width: number): string[] {
-  const titles = sections.map(({ title }) => [...printable(title)]);
+  const titles = sections.map(({ title }) => charactersOf(printable(title)));
   const unread = sections.map((section) => unreadOf(section.unread));
   const room = width - 17 - Math.max(...unread.map(({ length }) => length));
-  const titleWidth = Math.min(Math.max(...titles.map(({ length }) => length)), Math.max(room, 20));
+  const titleWidth = Math.min(Math.max(...titles.map(widthOf)), Math.max(room, 20));
   return sections.map(({ words }, i) => {
     const title = shorten(titles[i]!, titleWidth);
-    return `${words.toLocaleString("en").padStart(7)}  ${title.join("")}${" ".repeat(titleWidth - title.length)}  ${unread[i]}`.trimEnd();
+    return `${words.toLocaleString("en").padStart(7)}  ${title.map(({ text }) => text).join("")}${" ".repeat(titleWidth - widthOf(title))}  ${unread[i]}`.trimEnd();
   });
 }
 
+/** What a person sees as one character, such as an emoji made of several, and how many columns it takes. */
+type Character = { text: string; width: number };
+const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
+const charactersOf = (text: string): Character[] => Array.from(CHARACTERS.segment(text), ({ segment }) => ({ text: segment, width: stringWidth(segment) }));
+const widthOf = (characters: Character[]): number => characters.reduce((sum, { width }) => sum + width, 0);
+
+/** As many characters from the start as fit in a width. */
+function fitting(characters: Character[], width: number): Character[] {
+  let used = 0;
+  const end = characters.findIndex((character) => (used += character.width) > width);
+  return end < 0 ? characters : characters.slice(0, end);
+}
+
 /** Cuts the middle, because the parts of a long chapter often differ only at the end. */
-const shorten = (title: string[], width: number): string[] => (title.length <= width ? title : [...title.slice(0, width - 9), "…", ...title.slice(-8)]);
+function shorten(title: Character[], width: number): Character[] {
+  if (widthOf(title) <= width) return title;
+  const end = fitting(title.toReversed(), 8).reverse();
+  return [...fitting(title, width - 9), { text: "…", width: 1 }, ...end];
+}
 
 export const summary = (chosen: Section[], all: Section[]): string =>
   `${chosen.length} of ${count(all.length, "section")}, ${count(chosen.reduce((sum, { words }) => sum + words, 0), "word")}`;

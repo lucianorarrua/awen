@@ -1,6 +1,6 @@
 import { hasChildren, isTag, isText, type ChildNode, type Element } from "domhandler";
 import { countWords, readableText } from "../book.ts";
-import { leavesOutNested, narrateByName, plain } from "../names.ts";
+import { isOpening, leavesOutNested, narrateByName, plain } from "../names.ts";
 import { UNREAD_KINDS, type Run, type SectionContent } from "../ports.ts";
 import { blockOf, childElements, elements, holds, holdsBlocks, holdsText, isBlock, nameOf, textOf, typesOf } from "./markup.ts";
 import { findNotes, isSingleNote } from "./notes.ts";
@@ -18,7 +18,10 @@ const LEFT_OUT_TYPES = new Set(
 
 /** A title page is shorter than this many words. */
 const TITLE_PAGE = 200;
-/** Text before the first contents entry is a title or copyright page when it is shorter than this many words. */
+/**
+ * Text before the first contents entry is a title or copyright page when it is shorter than this many words.
+ * What is called a cover or title page and is not shorter holds more than that.
+ */
 const FRONT_MATTER = 500;
 
 type Draft = SectionContent & {
@@ -26,6 +29,8 @@ type Draft = SectionContent & {
   entry: ContentsEntry | undefined;
   /** What the markup says about narrating it. */
   declared: boolean | undefined;
+  /** What its own heading says about narrating it, when the contents do not mention it. */
+  named: boolean | undefined;
   /** Never joined to the section before it. */
   apart: boolean;
   /** Set for a list that the contents do not mention: a heading of this rank or higher ends it. */
@@ -96,11 +101,12 @@ function draftSections(book: Package): Draft[] {
   const current = (): Draft => drafts.at(-1)!;
   /** Whether text that goes on from here would be left out, as far as can be told before the sections are complete. */
   const isLeavingOut = (): boolean => {
-    if (current().declared !== undefined) return !current().declared;
+    const said = current().declared ?? current().named;
+    if (said !== undefined) return !said;
     if (narrateByName(firstLine(current())) === false) return true;
     if (!drafts.some(({ entry }) => entry)) return book.contents.length > 0;
     const owner = drafts.findLast(({ entry, apart }) => entry || apart)!;
-    return owner.entry ? !isNarrated(owner.entry, book) : owner.declared === false;
+    return owner.entry ? !isNarrated(owner.entry, book) : (owner.declared ?? owner.named) === false;
   };
   const flush = () => {
     if (runs.some((run) => run.text.trim())) {
@@ -124,6 +130,7 @@ function draftSections(book: Package): Draft[] {
       unread: { footnotes: 0, images: 0, tables: 0, formulas: 0 },
       entry: undefined,
       declared: undefined,
+      named: undefined,
       apart: false,
       endsAtRank: undefined,
       startsWithHeading: false,
@@ -160,7 +167,7 @@ function draftSections(book: Package): Draft[] {
       else if (gutenberg) open(page, { title: `Project Gutenberg ${node.attribs.id!.slice(3)}`, declared, apart: true });
       else if (block && (!current().entry || current().blocks.length)) {
         const named = narrateUnlisted(node, rank, isLeavingOut);
-        if (named !== undefined) open(page, { declared: declared ?? named, apart: true, endsAtRank: named ? undefined : (rank ?? 6) });
+        if (named !== undefined) open(page, { declared, named, apart: true, endsAtRank: named ? undefined : (rank ?? 6) });
         else if (rank && current().blocks.length && rank <= (current().endsAtRank ?? 0)) open(page, { declared, apart: true });
       }
 
@@ -184,7 +191,11 @@ function draftSections(book: Package): Draft[] {
       }
       const silent = inherited.silent || dataTable || isNote || note !== undefined || isSilent(node);
       const link = name === "a" && Boolean(node.attribs.href) && !/^[a-z]+:/i.test(node.attribs.href!);
-      if (link) current().links.count++;
+      if (link) {
+        current().links.count++;
+        // Links often have nothing between them, and would count as one word.
+        current().links.text += " ";
+      }
       if (rank) heading = true;
       for (const child of node.children) walk(child, { silent, declared, link: inherited.link || link });
       if (block) flush();
@@ -265,7 +276,7 @@ function joinDrafts(drafts: Draft[], book: Package): Draft[] {
       !page.auxiliary &&
       !previous.page.auxiliary &&
       (draft.declared ?? narrateByName(firstLine(draft))) === undefined &&
-      (previous.narrate || !draft.startsWithHeading);
+      ((previous.narrate && !isOpening(previous.title)) || !draft.startsWithHeading);
     if (joins) {
       for (const block of blocks) previous.blocks.push(block);
       for (const kind of UNREAD_KINDS) previous.unread[kind] += unread[kind];
@@ -283,11 +294,14 @@ function joinDrafts(drafts: Draft[], book: Package): Draft[] {
   return sections;
 }
 
-function propose({ page, declared, title, entry, links, words, linkWords, beforeContents }: Draft, book: Package): boolean {
+function propose({ page, declared, named, title, entry, links, words, linkWords, beforeContents }: Draft, book: Package): boolean {
   if (page.auxiliary) return false;
-  const said = declared ?? narrateByTitle(title, entry);
-  if (said !== undefined) return said;
+  if (declared !== undefined) return declared;
+  const said = named ?? narrateByTitle(title, entry);
+  if (said === false && !(isOpening(title) && words >= FRONT_MATTER)) return false;
+  // Before believing a title such as "Preface": a contents page can start with the name of what it lists first.
   if (links.count >= 10 && linkWords * 2 > words) return false;
+  if (said) return true;
   if (words < TITLE_PAGE && namesBook(title, book)) return false;
   return !(beforeContents && words < FRONT_MATTER);
 }

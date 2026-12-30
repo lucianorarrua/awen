@@ -24,7 +24,7 @@ The contents often forget something, so a section also starts at:
 - a heading in the middle of a page that ends one of these when it is left out: one of the same level or higher, or any heading when it started without one
 - text before the first entry
 - a page that says what it is, or one outside the reading order
-- a page with a heading that comes after a section that is left out
+- a page with a heading that comes after a section that is left out, or after a cover or title page
 - the notices that Project Gutenberg adds
 
 Any other page that the contents do not mention continues the section before it. One with nothing in it, not even an image or a formula, is not shown.
@@ -37,7 +37,7 @@ The first of these that applies decides, looking at the whole section, with the 
 
 1. A section with nothing to read is left out, and cannot be chosen. A page outside the reading order is left out.
 2. What the file says the section is (`epub:type`, `role`).
-3. Its title, as in the table below.
+3. Its title, as in the table below, with two exceptions. A list of links, as in rule 5, is left out even when its title says to narrate it, because a contents page can start with the name of what it lists first, such as "Preface". A cover, title page or half title of 500 words or more is not left out by its title, because it has more in it than that.
 4. A section listed inside one that is left out by its title, such as an appendix, is left out. This does not hold inside a cover, title, copyright or contents page, because some books list their chapters there.
 5. A list of ten or more links that make up over half of its words is left out.
 6. A section of under 200 words named after the book or its author is a title page, and is left out.
@@ -54,7 +54,7 @@ Titles are recognized in English only. In other languages, rules 2, 5, 6 and 7 s
 
 In a terminal, every section can be marked or unmarked, starting from the saved choice, or from the proposal the first time. At least one has to be chosen. Confirming saves the choice. Cancelling changes nothing.
 
-Without a terminal, it shows the list with the saved choice or the proposal, and saves no choice.
+Without a terminal, it shows the list with the saved choice or the proposal, says which of the two it is, and saves no choice.
 
 The choice belongs to the Book, not to the file. Another copy of the same Book can be divided into other sections. Each one takes the saved answer when every section it overlaps had the same one. When they differ, it gets the proposal, and the person is told to check.
 
@@ -63,6 +63,7 @@ The choice belongs to the Book, not to the file. Another copy of the same Book c
 | Situation | What it says |
 |---|---|
 | There is no file | that, and the full path where it looked |
+| It is a folder | that, and its full path |
 | It is not an EPUB | that, and whether it looks like a PDF |
 | It has copy protection | that, whose it is when known (Adobe, Apple, Kobo, Readium LCP, a password), and that a copy without protection is needed |
 | It is damaged | what is wrong: empty, incomplete, not a valid ZIP, which part is missing or corrupt, or what it has too much of |

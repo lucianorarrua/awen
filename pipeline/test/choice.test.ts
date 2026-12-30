@@ -69,6 +69,9 @@ test("a repackaged copy keeps the choice, and says when part of it no longer fit
   const merged = await inspect({ pages: { "a.xhtml": "<p>Copyright</p>", "b.xhtml": "<p>Alice sat.</p><p>She slept.</p>" } }, { data });
   assert.deepEqual(rows(merged), ["[x] 1 Copyright", "[x] 4 Alice sat."]);
   assert.match(merged.out, /1 section is divided differently than when you chose/);
+  assert.match(kept.out, /This is your saved choice\.$/m);
+  assert.doesNotMatch(merged.out, /This is your saved choice\./);
+  assert.match(merged.out, /This is your saved choice, with the proposal where it no longer fits\.$/m);
 });
 
 test("reports a saved choice that cannot be read instead of replacing it", async () => {

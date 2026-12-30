@@ -104,11 +104,20 @@ test("says when a book is only pictures", async () => {
   await refuses(epub({ pages: { "1.xhtml": '<img src="1.png"/>' } }), /^book\.epub has no text to narrate\. Its pages may be images\.$/m);
 });
 
-test("says why the system would not open a path", async () => {
+test("says when it is given a folder", async () => {
   const folder = await tempFolder();
   const result = await run(["inspect", folder]);
   assert.equal(result.code, 1);
-  assert.match(result.err, /EISDIR/);
+  assert.equal(result.out, "");
+  assert.equal(result.err, `${folder} is a folder, not an EPUB file.\n`);
+});
+
+test("says why the system would not open a path", async () => {
+  const path = await save(epub(alice));
+  await chmod(path, 0o000);
+  const result = await run(["inspect", path]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /^awen could not finish: EACCES: .*book\.epub/);
 });
 
 test("says when it cannot save", async () => {

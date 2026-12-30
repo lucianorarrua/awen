@@ -14,7 +14,8 @@ export type Archive = {
 
 export async function openArchive(path: string): Promise<Archive> {
   const data = await readFile(path).catch((error: NodeJS.ErrnoException) => {
-    throw error.code === "ENOENT" ? new UnreadableBook("missing") : error;
+    if (error.code === "ENOENT") throw new UnreadableBook("missing");
+    throw error.code === "EISDIR" ? new UnreadableBook("folder") : error;
   });
   if (!data.length) throw new UnreadableBook("damaged", "it is empty");
   if (data.toString("latin1", 0, 2) !== "PK") throw new UnreadableBook("not-epub", data.toString("latin1", 0, 4) === "%PDF" ? "It looks like a PDF." : "");
