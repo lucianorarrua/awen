@@ -8,9 +8,25 @@ Turns books the reader owns into synchronized audiobooks, to practice a language
 A written work the reader owns and brings into awen, unabridged and in its original wording. Its language is a property of the book, and an edition with different text is a different book.
 _Avoid_: Title, document, ebook
 
+**Voice**:
+A way of sounding that a **Book** can be read in, known by its sex, apparent age, accent and tone.
+_Avoid_: Speaker, model
+
 **Narrator**:
-The single voice, chosen per **Book**, that reads all of it, making it audible when it is narrating, when someone speaks, and when the speaker changes.
-_Avoid_: Speaker, announcer, cast
+The **Voice**, chosen by the reader for each **Book**, that reads everything no **Character** says.
+_Avoid_: Speaker, announcer
+
+**Character**:
+Someone who speaks in a **Book**, always heard in the same **Voice**.
+_Avoid_: Speaker, role
+
+**Cast**:
+The **Narrator** of a **Book** together with the **Voice** given to each of its **Characters**.
+_Avoid_: Voices, speakers
+
+**Delivery**:
+How one passage is spoken, such as whispered, angry or calm, without changing its **Voice**.
+_Avoid_: Emotion, style, mood
 
 **Library**:
 The set of **Books** on the reader's phone, each with all or some of its chapters.
