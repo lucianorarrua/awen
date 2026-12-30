@@ -1,5 +1,5 @@
 import { hasChildren, isTag, isText, type ChildNode, type Element } from "domhandler";
-import { countWords, readableText } from "../book.ts";
+import { countWords, readableText, visibleCharacters } from "../book.ts";
 import { isOpening, leavesOutNested, narrateByName, plain } from "../names.ts";
 import { UNREAD_KINDS, type Run, type SectionContent } from "../ports.ts";
 import { blockOf, childElements, elements, holds, holdsBlocks, holdsText, isBlock, nameOf, textOf, typesOf } from "./markup.ts";
@@ -313,6 +313,6 @@ function namesBook(sectionTitle: string, book: Package): boolean {
 }
 
 function shorten(text: string): string {
-  const letters = [...text];
+  const letters = visibleCharacters(text, 51);
   return letters.length > 50 ? `${letters.slice(0, 49).join("").trimEnd()}…` : text;
 }

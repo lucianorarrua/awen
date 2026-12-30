@@ -25,6 +25,12 @@ const UNCOUNTED = /[\u0009-\u000D\u0020\u0085\u00A0\u00AD\u061C\u1680\u2000-\u20
 /** Characters that nobody sees, dropped from what is read and shown. */
 export const INVISIBLE = /[\u00AD\u200B\u2060\uFEFF]/;
 
+const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** What a person sees as one character, such as an emoji made of several, from the start of a text. For titles only: positions count code points. */
+export const visibleCharacters = (text: string, most = Infinity): string[] =>
+  CHARACTERS.segment(text)[Symbol.iterator]().take(most).map(({ segment }) => segment).toArray();
+
 /** Characters that may join the one before them when the text is composed. */
 const JOINS_PREVIOUS = /[\p{M}\u1160-\u11FF\u{16D63}-\u{16D6A}]/u;
 

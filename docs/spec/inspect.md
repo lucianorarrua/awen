@@ -29,7 +29,7 @@ The contents often forget something, so a section also starts at:
 
 Any other page that the contents do not mention continues the section before it. One with nothing in it, not even an image or a formula, is not shown.
 
-The title of a section is that of its contents entry. Without one, it is the first line of its text, cut at 50 characters. A section with no text is called "Cover" when it is the first and "Images" otherwise, and the notices of Project Gutenberg are called "Project Gutenberg header" and "Project Gutenberg footer".
+The title of a section is that of its contents entry. Without one, it is the first line of its text, cut at 50 visible characters: an accented letter or an emoji made of several counts as one. A section with no text is called "Cover" when it is the first and "Images" otherwise, and the notices of Project Gutenberg are called "Project Gutenberg header" and "Project Gutenberg footer".
 
 ## What it proposes
 
@@ -70,7 +70,7 @@ The choice belongs to the Book, not to the file. Another copy of the same Book c
 | It has no text to read | that its pages may be images |
 | The saved choice cannot be read | where it is, and to fix or delete it. It is never replaced |
 
-Hidden (obfuscated) fonts are not copy protection. A missing image, or a few bytes after the end of the file, are not damage. Control characters in the text of a book are never sent to the terminal, and neither are those that change the direction of the text (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069).
+Hidden (obfuscated) fonts are not copy protection. A missing image, or a few bytes after the end of the file, are not damage. Control characters in the text of a book are never sent to the terminal, and neither are those that change the direction of the text (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069). Emoji are shown without what joins them or changes their color or style (U+200D between emoji, skin tones, U+FE0F), because terminals do not agree on how wide those are, and accents and Korean letters are shown composed. This only changes what is on screen.
 
 A file made to exhaust the computer counts as damaged. The limits are far above any real book:
 

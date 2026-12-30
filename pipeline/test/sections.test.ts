@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import stringWidth from "fast-string-width";
-import { inspect, rows } from "./run.ts";
+import { inspect, rows, savedBook } from "./run.ts";
 import { page } from "./make-epub.ts";
 
 const li = (href: string, title: string, nested = "") => `<li><a href="${href}">${title}</a>${nested && `<ol>${nested}</ol>`}</li>`;
@@ -202,9 +202,26 @@ test("lines up titles by the space they take on screen, and never cuts a charact
   assert.deepEqual([...new Set(lines.map((line) => stringWidth(line.replace(/1 image$/, ""))))].length, 1);
   assert.ok(stringWidth(lines[0]!) <= 100);
   assert.match(lines[5]!, /  \u6f22+\u2026\u6f22{4} /);
-  assert.ok(lines[6]!.includes(`\u2026${farmer.repeat(4)} `));
-  assert.match(lines[6]!, new RegExp(`  (${farmer})+\u2026`));
-  assert.match(lines[8]!, /  (e\u0301)+\u2026(e\u0301){8} /);
+  assert.match(lines[6]!, /  (\u{1f469}|\u{1f33e})+\u2026(\u{1f469}|\u{1f33e}){4} /u);
+  assert.match(lines[8]!, /  \u00e9+\u2026\u00e9{8} /);
+});
+
+test("shows emoji and accents in the only way that every terminal gives the same width", async () => {
+  const shown = async (title: string) => (await inspect({ pages: { "1.xhtml": rabbit }, contents: li("1.xhtml", title) })).out.split("\n").find((line) => line.includes("[x]"))!.slice(15);
+  assert.equal(await shown("\u{1f469}\u200d\u{1f469}\u200d\u{1f467} One"), "\u{1f469}\u{1f469}\u{1f467} One");
+  assert.equal(await shown("\u{1f469}\u{1f3fd}\u200d\u{1f33e} \u2764\ufe0f\u200d\u{1f525} 1\ufe0f\u20e3"), "\u{1f469}\u{1f33e} \u2764\u{1f525} 1\u20e3");
+  assert.equal(await shown("\u{1f1ec}\u{1f1e7} One"), "\u{1f1ec}\u{1f1e7} One");
+  assert.equal(await shown("\u0915\u094d\u200d\u0937 \u0645\u06cc\u200c\u0631\u0648\u062f"), "\u0915\u094d\u200d\u0937 \u0645\u06cc\u200c\u0631\u0648\u062f");
+  const korean = "\uc774\uc0c1\ud55c \ub098\ub77c";
+  assert.equal(await shown(korean.normalize("NFD")), korean);
+});
+
+test("a title taken from the text is never cut in the middle of a character", async () => {
+  for (const character of ["\u{1f469}\u200d\u{1f33e}", "\u{1f1ec}\u{1f1e7}", "e\u0323\u0301"]) {
+    const title = async (count: number) => (await savedBook((await inspect({ pages: { "1.xhtml": `<p>x${character.repeat(count)}</p>` } })).data)).sections[0]!.title;
+    assert.equal(await title(49), `x${character.repeat(49)}`);
+    assert.equal(await title(50), `x${character.repeat(48)}\u2026`);
+  }
 });
 
 test("a chapter after a short title page is a section of its own", async () => {

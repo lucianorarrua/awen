@@ -1,12 +1,22 @@
 import stringWidth from "fast-string-width";
-import type { Book, Section } from "./book.ts";
+import { visibleCharacters, type Book, type Section } from "./book.ts";
 import { UNREAD_KINDS, type Unread, type UnreadKind } from "./ports.ts";
 
 const count = (amount: number, one: string): string => `${amount.toLocaleString("en")} ${one}${amount === 1 ? "" : "s"}`;
 const NAMES = { footnotes: "footnote", images: "image", tables: "table", formulas: "formula" } as const satisfies Record<UnreadKind, string>;
 
-/** Text from a book without the characters that could take over the terminal, or change the direction of what it shows. */
-export const printable = (text: string): string => text.replace(/[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "");
+/** What joins emoji into one, or changes their color or style. Terminals do not agree on how wide the result is. */
+const EMOJI_JOINERS = /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})|(?<=\p{Emoji_Modifier_Base})\p{Emoji_Modifier}|\uFE0F/gu;
+
+/**
+ * Text from a book as it is shown in the terminal: without the characters that could take it over, change the direction
+ * of what it shows or take a different width in each one, and with its letters composed.
+ */
+export const printable = (text: string): string =>
+  text
+    .replace(/[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "")
+    .replace(EMOJI_JOINERS, "")
+    .normalize("NFC");
 
 /** Such as `2 footnotes, 1 image`. */
 const unreadOf = (unread: Unread): string => UNREAD_KINDS.filter((kind) => unread[kind]).map((kind) => count(unread[kind], NAMES[kind])).join(", ");
@@ -25,10 +35,9 @@ export function rowsOf(sections: Section[], width: number): string[] {
   });
 }
 
-/** What a person sees as one character, such as an emoji made of several, and how many columns it takes. */
+/** What a person sees as one character, and how many columns it takes. */
 type Character = { text: string; width: number };
-const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
-const charactersOf = (text: string): Character[] => Array.from(CHARACTERS.segment(text), ({ segment }) => ({ text: segment, width: stringWidth(segment) }));
+const charactersOf = (text: string): Character[] => visibleCharacters(text).map((character) => ({ text: character, width: stringWidth(character) }));
 const widthOf = (characters: Character[]): number => characters.reduce((sum, { width }) => sum + width, 0);
 
 /** As many characters from the start as fit in a width. */
