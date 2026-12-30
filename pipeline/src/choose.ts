@@ -49,7 +49,7 @@ export async function choose(options: Option[], { stdin, stdout }: Terminal): Pr
   return options.map((_, i) => value.includes(i));
 }
 
-const [WRAP_OFF, WRAP_ON] = ["\x1b[?7l", "\x1b[?7h"];
+const [WRAP_OFF, WRAP_ON, SHOW_CURSOR] = ["\x1b[?7l", "\x1b[?7h", "\x1b[?25h"];
 const STOPS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 /**
@@ -57,7 +57,8 @@ const STOPS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
  * more columns than expected, and one line more than expected would be left behind each time. The list breaks its own lines.
  */
 async function withoutWrapping<Result>(stdout: Terminal["stdout"], work: () => Promise<Result>): Promise<Result> {
-  const restore = () => stdout.write(WRAP_ON);
+  // The prompt hides the cursor, and only shows it again when it ends by itself.
+  const restore = () => stdout.write(WRAP_ON + SHOW_CURSOR);
   // Being stopped does not reach the end of this function, and by default it does not even count as an exit.
   const stop = (signal: (typeof STOPS)[number]) => process.exit(128 + constants.signals[signal]);
   process.once("exit", restore);

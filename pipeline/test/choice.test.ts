@@ -116,7 +116,7 @@ test("a terminal does not wrap lines while choosing, and does again however it e
   assert.doesNotMatch((await inspect(alice, { redirected: "stdout" })).out, /\x1b/);
 });
 
-test("a terminal wraps lines again when the program is stopped or fails while choosing", async () => {
+test("a terminal wraps lines and shows its cursor again when the program is stopped or fails while choosing", async () => {
   const path = await save(epub(alice));
   const program = `
     import { main } from ${JSON.stringify(new URL("../src/main.ts", import.meta.url).href)};
@@ -137,6 +137,7 @@ test("a terminal wraps lines again when the program is stopped or fails while ch
     const [exit] = await once(child, "close");
     assert.equal(exit, code, end);
     assert.ok(out.includes(WRAP_OFF) && out.lastIndexOf(WRAP_ON) > out.lastIndexOf(WRAP_OFF), end);
+    assert.ok(out.includes("\x1b[?25l") && out.lastIndexOf("\x1b[?25h") > out.lastIndexOf("\x1b[?25l"), `${end}: the cursor is back`);
   }
 });
 
