@@ -183,8 +183,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            // Not when a paused audio is skipped to its end.
-            if (playbackState == Player.STATE_ENDED && player.playWhenReady) goOn()
+            if (playbackState == Player.STATE_ENDED) goOn()
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -192,6 +191,10 @@ class PlaybackService : MediaLibraryService() {
             // What was heard since the last save is kept. Where it goes now counts once it sounds.
             oldPosition.mediaItem?.let { moveReadingPosition(it, oldPosition.positionMs, ended = false) }
             sounded = false
+            // A paused audio does not end by itself when it is skipped to its end. The next one stays paused too.
+            val length = player.duration
+            val skipped = reason == Player.DISCONTINUITY_REASON_SEEK && !player.playWhenReady
+            if (skipped && length != C.TIME_UNSET && newPosition.positionMs >= length) goOn()
         }
 
         override fun onEvents(player: Player, events: Player.Events) {

@@ -424,6 +424,37 @@ class PlaybackServiceTest {
         assertEquals(second, controller.currentMediaItem?.mediaId)
     }
 
+    @Test
+    fun `skipping past the end while paused waits at the start of the next chapter, and stops before a missing one`() {
+        val (first, second) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 5_000)
+        waitUntil { controller.playbackState == Player.STATE_READY }
+
+        controller.seekForward()
+        waitUntil { controller.currentMediaItem?.mediaId == second && controller.playbackState == Player.STATE_READY }
+        settle()
+
+        assertFalse(controller.playWhenReady)
+        assertEquals(0L, controller.currentPosition)
+        // Nothing sounded: the one skipped does not count as heard, and the reading position does not get to the next one.
+        assertEquals(listOf(ChapterState.UNHEARD, ChapterState.UNHEARD), listOf(first, second).map(::stateOf))
+        // What play on the lock screen goes on with once the service was stopped.
+        assertEquals(second, PlaybackMemory(PreferencesPlaybackStorage(app)).resumePoint?.audio)
+
+        press(KeyEvent.KEYCODE_MEDIA_PLAY)
+        waitUntil { controller.isPlaying && controller.currentPosition > 0 }
+        assertEquals(second, controller.currentMediaItem?.mediaId)
+        controller.pause()
+        settle()
+        assertEquals(ChapterState.CURRENT, stateOf(second))
+
+        controller.seekForward()
+        settle()
+        assertEquals(second, controller.currentMediaItem?.mediaId)
+        assertEquals(controller.duration, controller.currentPosition)
+    }
+
     /** A Book Package with 10 s of audio for each of [chapters]. */
     private fun bookPackage(chapters: List<Int>, contents: List<Int>): ByteArray {
         val sections = contents.joinToString(",") { start ->
