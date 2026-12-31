@@ -8,7 +8,7 @@ import { layout } from "../src/zonos3/layout.ts";
  * silence before and after. Longer texts last longer and each is louder or quieter, as with the model.
  */
 const SERVER = `#!${process.execPath}
-const { appendFileSync, existsSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const args = process.argv.slice(2);
 const folder = join(__dirname, "..");
@@ -35,8 +35,9 @@ require("node:http").createServer((request, response) => {
       return response.end("too long");
     }
     const quiet = rate / 2;
-    // The real one gives what it has when it gets to 2000 frames of 2940 samples, without the last nine.
-    const loud = existsSync(join(folder, "endless")) ? 1991 * 2940 - 2 * quiet : Math.round(rate * 0.07 * asked.text.length);
+    const endless = existsSync(join(folder, "endless")) ? Number(readFileSync(join(folder, "endless"), "utf8")) : Infinity;
+    // The file says above how many characters it never ends: the real one gives what it has when it gets to 2000 frames of 2940 samples, without the last nine.
+    const loud = asked.text.length > endless ? 1991 * 2940 - 2 * quiet : Math.round(rate * 0.07 * asked.text.length);
     const volume = 1000 + 5000 * (asked.text.length % 3);
     const samples = new Int16Array(loud + 2 * quiet);
     for (let i = 0; i < loud; i++) samples[quiet + i] = Math.round(volume * Math.sin((2 * Math.PI * 440 * i) / rate));

@@ -40,7 +40,7 @@ The Narrator is kept in `narration.json`, in the Book's folder, with who read ea
 Each sentence is a passage: the model says it on its own. So where every sentence starts and ends is known, and where each word is said is not.
 
 - The silence that the model leaves around a passage is cut, and a pause follows: 0.3 seconds, or 0.6 after the last sentence of a paragraph, heading and so on.
-- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. When what the model says reaches that limit anyway, it counts as not said, and nothing is kept.
+- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, `narrator` or `generate` stops and says so, and nothing of the sentence is kept.
 - The characters U+E000 to U+E00A are orders for the model's server, so those that a Book has are said as a space. The text of the Book does not change.
 - Every passage is levelled to -20 LUFS.
 - What the model said is kept in the data folder, named after the text, the voice, the decoder, the seed and the version of the model. So nothing is said twice: stopping and running the same command again continues where it left off, and a sample is reused by the chapter it comes from. They are WAV files, which take about 320 MB for each hour of audio.

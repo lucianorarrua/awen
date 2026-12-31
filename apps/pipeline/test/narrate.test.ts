@@ -194,13 +194,36 @@ test("does not keep what the model was cut in the middle of", async () => {
   const { data, narrator, generate } = await ready();
   await narrator(["--choose", "rupert"]);
   const endless = join(layout(data).folder, "endless");
-  await writeFile(endless, "");
+  await writeFile(endless, "0");
   const stopped = await generate(["--chapters", "2"]);
   assert.equal(stopped.code, 1);
   assert.match(stopped.err, /could not say a sentence: it went on until it was cut \(it starts with "Two"\)/);
   await rm(endless);
   assert.equal((await generate(["--chapters", "2"])).code, 0);
   assert.deepEqual((await requests(data)).asked.map(({ text }) => text), ["Two", "Two", "She slept until the evening came."]);
+});
+
+test("says again in halves what takes longer than its length says, and gives up when that does not help", async () => {
+  const data = await tempFolder();
+  await installVoice(data);
+  const endless = join(layout(data).folder, "endless");
+  const model = zonos3(data, {});
+  const how = { voice: "Rupert", decoder: "small", seed: 1 } as const;
+  try {
+    const numbers = Array.from({ length: 180 }, (_, i) => `${1000 + i}`).join(" ");
+    await writeFile(endless, "300");
+    const samples = await model.say(numbers, how);
+    const texts = (await requests(data)).asked.map(({ text }) => text);
+    const whole = texts.filter((text) => text.length <= 300);
+    assert.equal(whole.join(" "), numbers);
+    assert.ok(samples.length < 44_100 * 0.071 * numbers.length);
+
+    await writeFile(endless, "0");
+    await assert.rejects(model.say(numbers, how), /it went on until it was cut \(it starts with "1000 1001/);
+    assert.ok((await requests(data)).asked.length - texts.length <= 5);
+  } finally {
+    model.close();
+  }
 });
 
 test("does not let a book give orders to the voice server", async () => {

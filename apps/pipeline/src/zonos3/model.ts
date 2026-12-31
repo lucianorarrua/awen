@@ -21,6 +21,8 @@ const SAMPLE_RATE = 44_100;
 const LONGEST_SECONDS = 130;
 /** How many characters are said at once, which is about 70 seconds and leaves room for a slow voice. */
 const LONGEST_TEXT = 1000;
+/** A text this short that is still cut is not too long: the model does not stop. */
+const SHORTEST_CUT = 100;
 /** What the server takes as orders (pauses, pronunciations) instead of text. */
 const CONTROL_MARKS = /[\uE000-\uE00A]/g;
 /** What the server calls each decoder. */
@@ -79,7 +81,8 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
       const codes = readCodes(await readFile(join(paths.models, voiceCodes(file))));
       decoders.add(decoder);
       const failed = (why: string) => new Refusal(`The voice model could not say a sentence: ${why} (it starts with "${[...text].slice(0, 60).join("")}")`);
-      const ask = async (piece: string): Promise<Int16Array> => {
+      /** Undefined when it was cut before the end. */
+      const ask = async (piece: string): Promise<Int16Array | undefined> => {
         const url = await (server ??= start());
         const body = { text: piece, seed, decoder: DECODER_IDS[decoder], language: "en_us", laci: true, speaker_mode: "reference", speaker_reference_codes: codes, stream: false, format: "wav" };
         const response = await post(`${url}/v2/generate`, body).catch(() => undefined);
@@ -89,20 +92,28 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
           const why = response.ok ? "it did not answer with audio" : response.content.toString("utf8").slice(0, 500);
           throw failed(why);
         }
-        if (sound.samples.length >= LONGEST_SECONDS * SAMPLE_RATE) throw failed("it went on until it was cut");
-        return sound.samples;
+        return sound.samples.length < LONGEST_SECONDS * SAMPLE_RATE ? sound.samples : undefined;
+      };
+      const said: Int16Array[] = [];
+      const sayAll = async (pieces: string[]): Promise<void> => {
+        for (const piece of pieces) {
+          const samples = await ask(piece);
+          if (samples) said.push(samples);
+          else if (piece.length <= SHORTEST_CUT) throw failed("it went on until it was cut");
+          // Some texts take longer than prose of the same length, such as a list of numbers.
+          else await sayAll(piecesOf(piece, Math.ceil(piece.length / 2)));
+        }
       };
 
-      const pieces = piecesOf(text.replace(CONTROL_MARKS, " "));
+      await sayAll(piecesOf(text.replace(CONTROL_MARKS, " "), LONGEST_TEXT));
       // Nothing to say aloud, which the server would refuse.
-      if (!pieces.length) return new Int16Array(SAMPLE_RATE / 10);
-      if (pieces.length === 1) return ask(pieces[0]!);
-      const said: Int16Array[] = [];
+      if (!said.length) return new Int16Array(SAMPLE_RATE / 10);
+      if (said.length === 1) return said[0]!;
       // Each one comes with silence around it, which would be a hole where they join.
-      for (const piece of pieces) said.push(trimmed(await ask(piece), SAMPLE_RATE));
-      const joined = new Int16Array(said.reduce((sum, { length }) => sum + length, 0));
+      const parts = said.map((samples) => trimmed(samples, SAMPLE_RATE));
+      const joined = new Int16Array(parts.reduce((sum, { length }) => sum + length, 0));
       let at = 0;
-      for (const samples of said) {
+      for (const samples of parts) {
         joined.set(samples, at);
         at += samples.length;
       }
@@ -116,16 +127,16 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
   };
 }
 
-/** A text in pieces that the server can say whole, cut at punctuation, or else between words, or else anywhere. */
-function piecesOf(text: string): string[] {
+/** A text in pieces of up to `longest`, cut at punctuation, or else between words, or else anywhere. */
+function piecesOf(text: string, longest: number): string[] {
   const pieces: string[] = [];
   let from = 0;
-  while (text.length - from > LONGEST_TEXT) {
-    const next = text.slice(from, from + LONGEST_TEXT + 1);
+  while (text.length - from > longest) {
+    const next = text.slice(from, from + longest + 1);
     // Not at a full stop, which inside a sentence belongs to an abbreviation. One too near the start would leave a very short piece.
     const stops = [...next.matchAll(/[,;:!?…]["'”’»)\]]*(?=\s)|[—–](?=.)/gu)].map((match) => match.index + match[0].length);
-    let length = stops.findLast((end) => end >= LONGEST_TEXT / 2) ?? next.lastIndexOf(" ");
-    if (length <= 0) length = /[\uD800-\uDBFF]/.test(next[LONGEST_TEXT - 1]!) ? LONGEST_TEXT - 1 : LONGEST_TEXT;
+    let length = stops.findLast((end) => end >= longest / 2) ?? next.lastIndexOf(" ");
+    if (length <= 0) length = /[\uD800-\uDBFF]/.test(next[longest - 1]!) ? longest - 1 : longest;
     pieces.push(next.slice(0, length));
     from += length;
   }
