@@ -463,8 +463,9 @@ private fun Following(
                 }
             }
         }
+        val failed by remember { derivedStateOf { listening().failed } }
         val notice: Notice? = when {
-            listening().failed -> Notice(null, stringResource(R.string.cannot_play)) {}
+            failed -> Notice(null, stringResource(R.string.cannot_play)) {}
             else -> offer?.let { way ->
                 val above = page.lines[way.to.coerceIn(0, page.lines.lastIndex)] <= list.firstVisibleItemIndex
                 Notice(if (above) Icon.UP else Icon.DOWN, stringResource(R.string.back_to_place)) {
@@ -854,12 +855,19 @@ private fun ChapterLine(page: Page, listening: () -> Listening, edges: Edges?, s
     val palette = LocalPalette.current
     val density = LocalDensity.current
     val threads = if (edges != null) remember(density) { Edges(density, 2.dp) } else null
-    fun share(): Float {
-        val now = listening()
-        val reading = page.chapters.find { it.id == now.id } ?: return 0f
-        return if (now.ended) 1f else (now.positionMs.toFloat() / reading.durationMs).coerceIn(0f, 1f)
+    // In thousandths, so that the screen is not drawn again at every poll of the player.
+    val heard by remember(page) {
+        derivedStateOf {
+            val now = listening()
+            val reading = page.chapters.find { it.id == now.id }
+            when {
+                reading == null -> 0
+                now.ended -> 1000
+                else -> (now.positionMs * 1000 / reading.durationMs).toInt().coerceIn(0, 1000)
+            }
+        }
     }
-    val percent by remember(page) { derivedStateOf { (share() * 100).toInt() } }
+    val percent by remember(page) { derivedStateOf { heard / 10 } }
     val says = stringResource(R.string.chapter_heard, percent)
     val shape = if (edges != null) {
         Modifier.padding(bottom = 10.dp).fillMaxWidth().height(24.dp)
@@ -868,7 +876,7 @@ private fun ChapterLine(page: Page, listening: () -> Listening, edges: Edges?, s
     }
     Box(
         shape.semantics { contentDescription = says }
-            .drawBehind { chapterLine(palette, threads, if (sideways) 16 else 32, share()) },
+            .drawBehind { chapterLine(palette, threads, if (sideways) 16 else 32, heard / 1000f) },
     )
 }
 
