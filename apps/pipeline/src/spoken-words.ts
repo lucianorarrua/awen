@@ -20,7 +20,7 @@ type Name = { stem: string; /** What a possessive or a contraction adds, which h
 type Token = { text: string; lower: string; capital: boolean; /** First in the sentence or in a quotation. */ opens: boolean; from: number; to: number };
 
 const TOKEN =
-  /(?<!\d)(?:\d[\d,]{0,11}[ -])?\d{1,6}\/\d{1,6}(?!\d)|\d{1,2}:\d\d|(?<![\p{L}\p{N}])-(?=[$£€]?\.?\d)|(?<=\d(?:%|'?s|st|nd|rd|th)?)[-‐‒–](?=[$£€]?\d)|°[CF]\b|[$£€]\s?\d+(?:,\d{3})*(?:\.\d+)?(?:\s(?:thousand|million|billion|trillion)\b)?|(?:\d+(?:,\d{3})*(?:\.\d+)?|(?<![\p{L}\p{N}.])\.\d+)(?:'?s\b|st\b|nd\b|rd\b|th\b)?%?|\p{L}+(?:'\p{L}+)*|[=+×÷−%&°<>≤≥√#]/gu;
+  /(?<!\d)(?:\d[\d,]{0,11}[ -])?\d{1,6}\/\d{1,6}(?!\d)|\d{1,2}:\d\d|(?<![\p{L}\p{N}])-(?=[$£€]?\.?\d)|(?<=\d(?:%|'?s|st|nd|rd|th)?)[-‐‒–](?=[$£€]?\d)|°[CF]\b|[$£€]\s?\d+(?:,\d{3})*(?:\.\d+)?(?:\s(?:thousand|million|billion|trillion)\b)?|(?:\d+(?:,\d{3})*(?:\.\d+)?|(?<![\p{L}\p{N}.])\.\d+)(?:'?s\b|st\b|nd\b|rd\b|th\b)?%?|\p{L}+(?:'\p{L}+)*|&c\b|[=+×÷−%&°<>≤≥√#]/gu;
 
 /** Words that start with a capital for other reasons than being a name. */
 const COMMON = new Set("the a an and but or nor so yet if then than that this these those there here when where what which who whom whose why how he she it they we you i his her its their our your my him them us me is are was were be been am do does did have has had not no yes all some any each every one two for from with without into onto upon over under after before while since because though although of to in on at by as".split(" "));
@@ -119,6 +119,7 @@ export function wordsOf(text: string, { names, transcribed = false }: { names?: 
       const beforeNumber = /^\.?\s?\d/.test(clean.slice(to, to + 3));
       forms = [...wordForms(lower), ...romanForms(text)];
       if (beforeNumber) forms.push(...(BEFORE_NUMBER[lower] ?? []));
+      if (text === "O") forms.push("oh");
       if (capital && (clean[to] === "." || next?.capital)) forms.push(...(RANKS[lower] ?? []));
       if (clean[from - 1] === "'") forms.push(...(SHORTENED[lower] ?? []));
       // "Lookin'", but not the end of a quotation such as "'thin'".
@@ -128,7 +129,7 @@ export function wordsOf(text: string, { names, transcribed = false }: { names?: 
         forms.push(`the${ordinal(said)}`, ...(NUMBERED.has(previous.lower) ? [said] : []));
       }
     }
-    const isName = capital && isUncommon(token) && lower.length > 2 && !title && (!opens || !!names?.has(withoutPossessive(lower)));
+    const isName = capital && isUncommon(token) && lower.length > 2 && ((!title && !opens) || !!names?.has(withoutPossessive(lower)));
     return { forms, sounds: new Set(forms.map(soundsOf)), name: isName ? nameOf(lower) : [], long: number || lower in SYMBOLS, optional: range, from, to };
   });
   // "One hundred and five" and "one hundred five" are the same number.
@@ -144,6 +145,7 @@ const SYMBOLS: Record<string, string[]> = {
   "−": ["minus"],
   "%": ["percent"],
   "&": ["and"],
+  "&c": ["etcetera", "etc"],
   "°": ["degrees", "degree"],
   "<": ["lessthan", "islessthan"],
   ">": ["greaterthan", "isgreaterthan"],
@@ -173,6 +175,7 @@ const ABBREVIATIONS: Record<string, string[]> = {
   gonna: ["goingto"],
   wanna: ["wantto"],
   gotta: ["gotto"],
+  dunno: ["dontknow", "donotknow"],
   km: ["kilometers", "kilometres", "kilometer"],
   cm: ["centimeters", "centimetres", "centimeter"],
   mm: ["millimeters", "millimetres", "millimeter"],
@@ -196,7 +199,9 @@ function wordForms(word: string): string[] {
   if (stem !== undefined) {
     if (ending === "n't") more.push(`${{ ca: "can", wo: "will", sha: "shall" }[stem] ?? stem}not`);
     const endings: Record<string, string[]> = { "'m": ["am"], "'re": ["are"], "'ve": ["have"], "'ll": ["will", "shall"], "'d": ["would", "had", "did"], "'s": ["is", "has"] };
-    for (const full of endings[ending!] ?? []) more.push(stem + full);
+    // "Shouldn't've" has two. No word has more.
+    const stems = stem.split("'").length === 2 ? wordForms(stem) : [stem];
+    for (const full of endings[ending!] ?? []) more.push(...stems.map((one) => one + full));
     if (word === "let's") more.push("letus");
     const sameName = NAMES.get(stem);
     if (sameName && ending === "'s") more.push(`${sameName}s`);
@@ -214,11 +219,12 @@ const NAMES = firstOf(
 
 /** Words that sound the same and are spelled apart, which only the context tells. */
 const HOMOPHONES = firstOf(
-  "red read|bred bread|led lead|to too two|for four fore|their there theyre|your youre|hear here|know no|knew new|one won|see sea|by buy bye|right write rite|would wood|whose whos|passed past|principal principle|weather whether|which witch|wear where ware|peace piece|plain plane|brake break|die dye|aloud allowed|threw through|some sum|cell sell|sight site cite|flour flower|mail male|pair pear pare|fair fare|role roll|sole soul|steal steel|tail tale|wait weight|weak week|ate eight|be bee|meet meat|son sun|whole hole|blue blew|not knot|our hour|i eye|foul fowl",
+  "red read|bred bread|led lead|to too two|for four fore|their there theyre|your youre|hear here|know no|knew new|one won|see sea|by buy bye|right write rite|would wood|whose whos|passed past|principal principle|weather whether|which witch|wear where ware|peace piece|plain plane|brake break|die dye|aloud allowed|threw through|some sum|cell sell|sight site cite|flour flower|mail male|pair pear pare|fair fare|role roll|sole soul|steal steel|tail tale|wait weight|weak week|ate eight|be bee|meet meat|son sun|whole hole|blue blew|not knot|our hour|i eye|foul fowl|hello hallo hullo",
 );
 
 const SPELLINGS: Record<string, string> = {
-  ...{ grey: "gray", programme: "program", programmes: "programs", judgement: "judgment", judgements: "judgments", towards: "toward", allright: "alright", jewellery: "jewelry" },
+  ...{ programme: "program", programmes: "programs", towards: "toward", allright: "alright", jewellery: "jewelry", woollen: "woolen", ageing: "aging", axe: "ax" },
+  ...{ storey: "story", storeys: "stories", whisky: "whiskey", whiskies: "whiskeys", practise: "practice", practises: "practices", practised: "practiced", practising: "practicing" },
   ...{ learnt: "learned", burnt: "burned", dreamt: "dreamed", leapt: "leaped", leant: "leaned", spelt: "spelled", spilt: "spilled", spoilt: "spoiled", smelt: "smelled" },
 };
 /** The start of a word, whatever follows. */
@@ -228,16 +234,43 @@ const STEMS: [RegExp, string][] = [
   [/^tyre(?=s?$)/, "tire"],
   [/^plough/, "plow"],
   [/^pyjama/, "pajama"],
+  [/^grey/, "gray"],
+  [/^sceptic/, "skeptic"],
+  [/^manoeuvr(?:e(?=s?$)|(?=ed$|ing$|able$))/, "maneuver"],
+  [/^mould/, "mold"],
+  [/^smoulder/, "smolder"],
+  [/^moustache/, "mustache"],
+  [/^cos(?=y$|ier$|iest$|ily$|iness$)/, "coz"],
+  [/^skilful/, "skillful"],
+  [/^wilful/, "willful"],
+  [/^fulfil(?!l)/, "fulfill"],
+  [/^enrol(?!l)/, "enroll"],
+  [/^instalment/, "installment"],
+  [/^enquir/, "inquir"],
+  [/^draught/, "draft"],
+  [/^gaol/, "jail"],
+  [/^aeroplane/, "airplane"],
+  [/^connexion/, "connection"],
+  [/^waggon/, "wagon"],
+  [/^shew(?=s?$|ed$|ing$|n$)/, "show"],
+  [/^hm+$/, "hm"],
 ];
+
+/** Longer than any word or few of them, so that a text without spaces takes no time. */
+const LONGEST_WORD = 60;
 
 /** One spelling for what sounds the same, and for what British and American English write apart. */
 export function soundsOf(word: string): string {
+  if (word.length > LONGEST_WORD) return word;
   const one = NAMES.get(word) ?? HOMOPHONES.get(word) ?? word;
   const same = STEMS.reduce((all, [start, american]) => all.replace(start, american), SPELLINGS[one] ?? one);
   if (same.length < 5) return same;
   return same
-    .replace(/our(?=s?$|ed$|ing$|ful|less|hood|ite)/, "or")
+    // "Honourable", but not "scoured", which without its "u" is another word.
+    .replace(/(?<=[aeiou].*)our(?=s?$|ed$|ings?$|ful|less|hood|ite|abl[ey]$|ly$|y$|ies$|ers?$)/, "or")
     .replace(/(?<=[bt])re(?=s?$)/, "er")
+    .replace(/(?<=[bt])r(?=ed$)|(?<=cent)r(?=ing$)/, "er")
+    .replace(/dgement/, "dgment")
     .replace(/is(?=e[sd]?$|ing$|ation)/, "iz")
     .replace(/yse/, "yze")
     // "Catalogue" and "dialogue".
@@ -265,6 +298,9 @@ export const soundKey = (word: string): string =>
     .replace(/z/g, "s")
     .replace(/(.)\1/g, "$1");
 
+/** Whether one is another word made from the other, such as "Germans", "American", "Russians", "Canadian" or "Roberta". */
+const isDerived = (longer: string, name: string): boolean => ["s", "n", "ns", "a"].some((ending) => longer === name + ending) || (/ians?$/.test(longer) && longer.replace(/ians?$/, "a") === name);
+
 /**
  * Whether what was heard is close enough to be the same name: a letter in four apart, and none when it is short.
  * @param keyOf `soundKey`, which the caller may remember
@@ -275,8 +311,7 @@ export function resembles({ stem, ending }: Name, heard: string, keyOf: (word: s
   if (other.length < 3 || Math.abs(stem.length - other.length) > stem.length / 2 + 1) return false;
   const [a, b] = [keyOf(stem), keyOf(other)];
   if (a === b) return true;
-  // "Germans" and "German" are two words.
-  if (a.length < 5 || a === `${b}s` || b === `${a}s`) return false;
+  if (a.length < 5 || isDerived(a, b) || isDerived(b, a)) return false;
   const most = Math.floor(a.length / 4);
   if (Math.abs(a.length - b.length) > most) return false;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);

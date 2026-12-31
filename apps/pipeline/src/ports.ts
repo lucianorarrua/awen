@@ -91,7 +91,7 @@ export interface Transcriber {
   readonly id: string;
   /** Rejects with `Refusal` when it is not set up, so that a long job fails before it starts. */
   check(): Promise<void>;
-  /** What one channel of speech says, in its own spelling. */
+  /** What one channel of speech says, in its own spelling. Rejects with `Unheard` when it does not answer with that. */
   transcribe(samples: Int16Array, sampleRate: number): Promise<string>;
   /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
   close(): void;
@@ -120,7 +120,31 @@ export type Encode = (samples: AsyncIterable<Int16Array>, sampleRate: number) =>
 export class Refusal extends Error {}
 
 /** The model did not manage to say a text, and may with another seed. */
-export class Unsayable extends Refusal {}
+export class Unsayable extends Refusal {
+  readonly reason: string;
+  readonly where: string;
+  /** @param where which sentence it was and what was tried, such as " of chapter 2 in 3 tries" */
+  constructor(reason: string, where = "") {
+    super(`The voice model could not say a sentence${where}: ${reason}`);
+    this.reason = reason;
+    this.where = where;
+  }
+}
+
+/** The transcriber answered, and not with what it heard. */
+export class Unheard extends Refusal {
+  readonly reason: string;
+  readonly log: string;
+  /** @param sentence what it was listening to, which the transcriber itself does not know */
+  constructor(reason: string, log: string, sentence?: string) {
+    super(`The transcriber could not hear a sentence: ${reason}${sentence === undefined ? "" : ` (${startOf(sentence)})`}. What it said is in ${log}.`);
+    this.reason = reason;
+    this.log = log;
+  }
+}
+
+/** Enough of a sentence to find it. */
+export const startOf = (sentence: string): string => `it starts with "${[...sentence.slice(0, 120)].slice(0, 60).join("")}"`;
 
 /** Keeps what has been worked out and decided about each Book between runs. */
 export interface Progress {

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { wordsIn, type Sentence } from "./book.ts";
 import { differences, type Difference } from "./comparison.ts";
 import { loudness } from "./loudness.ts";
-import { Unsayable, type Decoder, type Narration, type NarrationModel, type Progress, type Saying, type ToNarrate, type Transcriber } from "./ports.ts";
+import { Unheard, Unsayable, type Decoder, type Narration, type NarrationModel, type Progress, type Saying, type ToNarrate, type Transcriber } from "./ports.ts";
 
 /** Every passage ends up this loud, in LUFS. */
 const LOUDNESS = -20;
@@ -68,13 +68,15 @@ export function narrationWith(
     return { key, fresh, speech: levelled(trimmed(said, sampleRate), sampleRate) };
   }
 
-  async function listen(transcriber: Transcriber, key: string, speech: Int16Array) {
+  async function listen(transcriber: Transcriber, text: string, key: string, speech: Int16Array) {
     let heard = await progress.loadHeard(fingerprint, key, transcriber.id);
     const fresh = heard === undefined;
     if (heard === undefined) {
       const around = new Int16Array(speech.length + 2 * Math.round(AROUND * sampleRate));
       around.set(speech, Math.round(AROUND * sampleRate));
-      heard = await transcriber.transcribe(around, sampleRate);
+      heard = await transcriber.transcribe(around, sampleRate).catch((error: unknown) => {
+        throw error instanceof Unheard ? new Unheard(error.reason, error.log, text) : error;
+      });
       await progress.saveHeard(fingerprint, key, transcriber.id, heard);
     }
     return { fresh, heard };
@@ -87,12 +89,12 @@ export function narrationWith(
     let fresh = false;
     let kept: { speech: Int16Array; differences: Difference[]; wrong: number } | undefined;
     let takes = 0;
-    let unsaid: Unsayable | undefined;
+    let unsaid = "";
     while (takes < TAKES && kept?.wrong !== 0) {
       const before = performance.now();
       const one = await take(text, FIRST_SEED + takes++).catch((error: unknown) => {
         if (!(error instanceof Unsayable)) throw error;
-        unsaid = error;
+        unsaid = error.reason;
       });
       if (!one) {
         fresh = true;
@@ -103,7 +105,7 @@ export function narrationWith(
       const saidAt = performance.now();
       let found: Difference[] = [];
       if (transcriber) {
-        const { heard, fresh: heardNow } = await listen(transcriber, one.key, one.speech);
+        const { heard, fresh: heardNow } = await listen(transcriber, text, one.key, one.speech);
         fresh ||= heardNow;
         found = differences(text, heard, names);
       }
@@ -112,7 +114,7 @@ export function narrationWith(
       const wrong = found.reduce((sum, { words }) => sum + words, 0);
       if (!kept || wrong < kept.wrong) kept = { speech: one.speech, differences: found, wrong };
     }
-    if (!kept) throw unsaid;
+    if (!kept) throw new Unsayable(unsaid, ` in ${takes} tries`);
     return { ...kept, takes, ms: fresh ? performance.now() - start : undefined, checkMs: fresh ? checkMs : 0 };
   }
 

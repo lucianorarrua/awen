@@ -201,7 +201,7 @@ test("does not keep what the model was cut in the middle of", async () => {
   await writeFile(endless, "0");
   const stopped = await generate(["--chapters", "2"]);
   assert.equal(stopped.code, 1);
-  assert.match(stopped.err, /could not say a sentence: it went on until it was cut \(it starts with "Two"\)/);
+  assert.match(stopped.err, /could not say a sentence of chapter 2 in 3 tries: it went on until it was cut \(it starts with "Two"\)/);
   await rm(endless);
   assert.equal((await generate(["--chapters", "2"])).code, 0);
   assert.deepEqual((await requests(data)).asked.map(({ text, seed }) => `${seed} ${text}`), ["1 Two", "2 Two", "3 Two", "1 Two", "1 She slept until the evening came."]);
@@ -213,7 +213,7 @@ test("tries another seed when the voice cannot say a sentence, and counts it as 
   await writeFile(join(layout(data).folder, "endless"), "10 1");
   const result = await generate(["--chapters", "2"]);
   assert.equal(result.err, "");
-  assert.match(result.out, /1 of 2 passages were said again \(50%\)\..*\nEvery passage was heard as it is written\.\n/);
+  assert.match(result.out, /1 of 2 passages was said again \(50%\)\..*\nEvery passage was heard as it is written\.\n/);
   assert.deepEqual((await requests(data)).asked.map(({ text, seed }) => `${seed} ${text}`).slice(0, 2), ["1 Two", "1 She slept until the evening came."]);
   assert.deepEqual((await listened(data)).map(({ text, seed }) => `${seed} ${text}`), ["1 Two", "2 She slept until the evening came."]);
   assert.equal((await openPackage(output)).chapters.length, 1);
@@ -314,6 +314,20 @@ test("says a sentence again when words are added or missing, keeps the best take
   assert.match(again.out, /2 of 3 passages were said again \(66\.7%\)\.\nListen to this passage/);
 });
 
+test("lists where a passage starts rounded down, and not all of a very long one", async () => {
+  // The fake voice takes 0.07 seconds a character, so the second sentence starts at 7.51.
+  const first = `${"Alice sat down by it, ".repeat(4)}${"a".repeat(13)}.`;
+  const long = `She ${"was very tired of the river, ".repeat(20)}and slept.`;
+  const { data, narrator, generate } = await ready({ pages: { "1.xhtml": `<p>${first} ${long}</p>` } });
+  await narrator(["--choose", "rupert"]);
+  await mishear(data, { [long]: Array(3).fill(long.replaceAll("river", "reader")) });
+  const { out } = await generate(["--chapters", "1"]);
+  const [, time, shown, differences] = /Chapter 1 at (\S+) {2}(.*)\n {4}(.*)\n$/.exec(out)!;
+  assert.equal(time, "0:00:07");
+  assert.ok(shown!.length <= 201 && shown!.endsWith("…") && long.startsWith(shown!.slice(0, -1)));
+  assert.equal(differences, `${Array(8).fill('"river" heard as "reader"').join(", ")}, and 12 more`);
+});
+
 test("says once what is only heard spelled another way", async () => {
   const { data, narrator, generate } = await ready();
   await narrator(["--choose", "rupert"]);
@@ -346,7 +360,7 @@ test("stops when the transcriber crashes or answers something else", async () =>
   await narrator(["--choose", "rupert"]);
   for (const [fault, message] of [
     ["crash", /The transcriber stopped\. What it said is in .*server\.log/],
-    ["nonsense", /The transcriber could not hear a sentence: \{"words": \[\]\}/],
+    ["nonsense", /^The transcriber could not hear a sentence: its answer was not understood \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/],
   ] as const) {
     await breakTranscriber(data, fault);
     const result = await generate(["--chapters", "1"]);

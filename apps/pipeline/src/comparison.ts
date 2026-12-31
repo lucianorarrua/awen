@@ -116,7 +116,8 @@ function matcher(written: SpokenWord[], heard: SpokenWord[]) {
   };
   /** Whether a name, which a transcriber can only guess how to spell, was heard as the last words before a place. */
   const nameHeard = (word: SpokenWord, end: number, count: number): boolean => {
-    const like = (forms: string[]) => forms.some((form) => word.name.some((name) => resembles(name, form, keyOf)));
+    // The first form is the word as it is spelled, and only a possessive is also looked for in what a contraction stands for.
+    const like = (forms: string[]) => word.name.some((name) => (name.ending ? forms : forms.slice(0, 1)).some((form) => resembles(name, form, keyOf)));
     if (!like(heardRuns[count - 1]![end]!.forms)) return false;
     // When one of several heard words is the name by itself, the others were added.
     return count === 1 || !heard.slice(end - count, end).some(({ forms }) => like(forms));

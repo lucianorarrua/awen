@@ -4,7 +4,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { allThere } from "../files.ts";
 import type { Environment } from "../opus.ts";
-import { Refusal, type Transcriber } from "../ports.ts";
+import { Refusal, Unheard, type Transcriber } from "../ports.ts";
 import { localServer } from "../server.ts";
 import { wav } from "../wav.ts";
 import { layout } from "./layout.ts";
@@ -48,7 +48,7 @@ export function parakeet(dataFolder: string, env: Environment, timeLimit = TIME_
       writeFileSync(paths.clip, wav(samples, sampleRate));
       const response = await server.post("/v1/audio/transcriptions", { model: "asr", file: paths.clip });
       const text = response.ok ? textIn(response.content) : undefined;
-      if (text === undefined) throw new Refusal(`The transcriber could not hear a sentence: ${response.content.toString("utf8").slice(0, 500)}`);
+      if (text === undefined) throw new Unheard(response.ok ? "its answer was not understood" : "it answered with an error", paths.serverLog);
       return text;
     },
     close() {

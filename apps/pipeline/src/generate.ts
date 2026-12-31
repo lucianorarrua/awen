@@ -11,7 +11,7 @@ import { narrationWith, type Told } from "./narration.ts";
 import { checkEncoder, type Environment } from "./opus.ts";
 import { estimator } from "./progress-line.ts";
 import { namesIn } from "./spoken-words.ts";
-import { Refusal, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
+import { Refusal, Unsayable, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
 
 /** Chapters are counted from 1, among those that are narrated. Both ends are included. */
 export type ChapterRange = { first: number; last: number };
@@ -80,6 +80,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
       check.passage(passage);
     },
   });
+  let done = 0;
   await cleaningUp(
     () => {
       model.close();
@@ -97,7 +98,10 @@ export async function generate(path: string, options: GenerateOptions, { reader,
           line.clear();
           check.chapter(narrated.indexOf(chapter) + 1);
           stdout.write(`${`${narrated.indexOf(chapter) + 1}`.padStart(4)}  ${printable(chapter.title)}, ${clock(durationMs)}\n`);
+          done++;
         },
+      }).catch((error: unknown) => {
+        throw error instanceof Unsayable ? new Unsayable(error.reason, ` of chapter ${numbers[done]}${error.where}`) : error;
       }),
   );
   // Read again: hours may have passed, and another Narrator may have been chosen meanwhile.
@@ -109,6 +113,14 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   stdout.write(`Saved ${printable(output)} (${(size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\n`);
   check.report(stdout);
   return 0;
+}
+
+/** How much of a passage to listen to is shown: characters of its text and of each difference, and how many of these. */
+const SHOWN = { text: 200, words: 60, differences: 8 };
+
+function clipped(text: string, most: number): string {
+  const start = visibleCharacters(text, most + 1);
+  return start.length > most ? `${start.slice(0, most).join("").trimEnd()}…` : text;
 }
 
 /** Gathers what checking found, to say at the end which passages a person should listen to, and where they are. */
@@ -132,12 +144,18 @@ function checkList() {
     report(stdout: Terminal["stdout"]) {
       const share = ((100 * redone) / Math.max(passages, 1)).toLocaleString("en", { maximumFractionDigits: 1 });
       const took = checkMs ? ` Listening and saying again took ${clock(checkMs)}.` : "";
-      stdout.write(`\n${redone} of ${passages} passages were said again (${share}%).${took}\n`);
+      stdout.write(`\n${redone} of ${passages} passages ${redone === 1 ? "was" : "were"} said again (${share}%).${took}\n`);
       if (!toListen.length) return void stdout.write("Every passage was heard as it is written.\n");
       stdout.write(`Listen to ${toListen.length === 1 ? "this passage, which was" : `these ${toListen.length} passages, which were`} still not heard as written:\n`);
       for (const { number, at, told } of toListen) {
-        const found = told.differences.map(({ written, heard }) => (!heard ? `"${written}" not heard` : !written ? `"${heard}" added` : `"${written}" heard as "${heard}"`));
-        stdout.write(`\n  Chapter ${number} at ${clock(at * 1000)}  ${printable(told.text)}\n    ${printable(found.join(", "))}\n`);
+        const found = told.differences.slice(0, SHOWN.differences).map((one) => {
+          const [written, heard] = [clipped(one.written, SHOWN.words), clipped(one.heard, SHOWN.words)];
+          return !heard ? `"${written}" not heard` : !written ? `"${heard}" added` : `"${written}" heard as "${heard}"`;
+        });
+        const more = told.differences.length - found.length;
+        if (more) found.push(`and ${more} more`);
+        // Rounded down, so that going there never misses how it starts.
+        stdout.write(`\n  Chapter ${number} at ${clock(Math.floor(at) * 1000)}  ${printable(clipped(told.text, SHOWN.text))}\n    ${printable(found.join(", "))}\n`);
       }
     },
   };

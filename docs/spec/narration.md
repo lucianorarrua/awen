@@ -40,7 +40,7 @@ The Narrator is kept in `narration.json`, in the Book's folder, with who read ea
 Each sentence is a passage: the model says it on its own. So where every sentence starts and ends is known, and where each word is said is not.
 
 - The silence that the model leaves around a passage is cut, and a pause follows: 0.3 seconds, or 0.6 after the last sentence of a paragraph, heading and so on.
-- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, the voice could not say the sentence: nothing of it is kept, and it is said again with another seed, up to 3 tries in all. When none works, `narrator` or `generate` stops and says so. Any other failure of the model stops it at once.
+- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, the voice could not say the sentence: nothing of it is kept, and it is said again with another seed, up to 3 tries in all. When none works, `narrator` or `generate` stops and says how the sentence starts, and `generate` also its chapter. Any other failure of the model stops it at once.
 - The characters U+E000 to U+E00A are orders for the model's server, so those that a Book has are said as a space. The text of the Book does not change.
 - Every passage is levelled to -20 LUFS.
 - What the model said is kept in the data folder, named after the text, the voice, the decoder, the seed and the version of the model. So nothing is said twice: stopping and running the same command again continues where it left off, and a sample is reused by the chapter it comes from. They are WAV files, which take about 320 MB for each hour of audio.
@@ -52,7 +52,7 @@ The voice sometimes adds, drops or changes words. So when a chapter is generated
 - When the two differ, the sentence is said again with another seed, up to 3 times in all. The take with the fewest wrong words is kept, the first of them when they are even.
 - A try in which the voice [could not say the sentence](#passages) counts as one of the 3, and the sentence as said again.
 - A passage that still differs after 3 tries does not stop the run. It goes on the list of passages to listen to.
-- A transcriber that stops, or takes more than 5 minutes over a sentence, ends the run. What was done is kept.
+- A transcriber that stops, answers something else or takes more than 5 minutes over a sentence, ends the run. What was done is kept.
 - What was heard is kept beside the passage, so running again neither says nor transcribes anything twice, except the tries that could not be said, which left nothing to keep.
 
 ### What does not count as a difference
@@ -68,12 +68,12 @@ The transcriber spells what it hears in its own way, so a word only differs when
 - A day beside its month said as an ordinal: "4 July" and "the fourth of July". Any other number is not.
 - Roman numerals of two letters or more, up to 89. One letter, I, V or X, is a number only after another word with a capital: "Henry V" is "Henry the fifth", and "World War I" is also "World War One", as after "Chapter", "Part" and the like.
 - The symbols `= + × ÷ − % & ° < > ≤ ≥ √ #`, a minus sign before a number, which may be "minus" or "negative", and the words that say them.
-- Contractions and the words they stand for, "lookin'", "'em" and "rock 'n' roll", and abbreviations such as "Mr.", "Capt.", "e.g.", "No. 5", "p. 5", "lb." and "km".
-- British and American spellings, such as "cheque" and "check" or "learnt" and "learned", and a list of words that sound alike, such as "read" and "red".
+- Contractions and the words they stand for, "lookin'", "'em", "dunno" and "rock 'n' roll", and abbreviations such as "Mr.", "Capt.", "e.g.", "&c.", "No. 5", "p. 5", "lb." and "km".
+- British and American spellings, such as "cheque" and "check" or "learnt" and "learned", older ones such as "shewed", "waggon" and "hallo", and a list of words that sound alike, such as "read" and "red".
 - A list of names that sound alike, such as "Sean" and "Shawn".
-- A name spelled another way: a letter in four apart, going by how it sounds, and none when it has fewer than five. An "s" more or less at the end is never forgiven, so "Germans" and "German" are two words.
+- A name spelled another way: a letter in four apart, going by how it sounds, and none when it has fewer than five. An "s", "n", "ns" or "a" more or less at the end is never forgiven, nor "ian" in place of "a", since they make another word: "Germans" and "German", "American" and "America", "Robert" and "Roberta".
 
-A name is a word with a capital that is not a common word such as "The", and is not in a title. A title has more than two words, without counting "Mr.", "Doctor" and the like, and all of them have a capital, except articles, prepositions and conjunctions. The word that opens a sentence or a quotation always has a capital, so it is only a name when the whole Book, and not only the chapters being generated, uses it as one: with a capital in the middle of a sentence, and never without it there. Words in titles or all in capitals do not count for this.
+A name is a word with a capital that is not a common word such as "The". A title has more than two words, without counting "Mr.", "Doctor" and the like, and all of them have a capital, except articles, prepositions and conjunctions. In a title, or opening a sentence or a quotation, any word has a capital, so there it is only a name when the whole Book, and not only the chapters being generated, uses it as one: with a capital in the middle of a sentence, and never without it there. Words in titles or all in capitals do not count for this.
 
 These are the same and still count as a difference, so the sentence is said again:
 
