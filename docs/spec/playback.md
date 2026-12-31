@@ -6,7 +6,7 @@ The reader plays one chapter of the [Library](library.md) at a time. There is no
 
 - It shows the Book's title, the chapter's title, the position, and the length once it is known. It has buttons to play or pause, go back 10 seconds, go forward 10 seconds and go back to the Library.
 - Opening the chapter that is already in the player leaves it where it is, so that nothing is interrupted. One that had ended starts over.
-- When an import replaces the audio of the chapter in the player, it goes on in the new one, at the same sentence.
+- When an import replaces the audio of the chapter in the player, it goes on in the new one: at the same sentence if that is the reading position, and otherwise from its start.
 - When the audio cannot be played, it says so and asks to import the chapter again.
 
 ## Away from the screen

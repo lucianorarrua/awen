@@ -37,7 +37,8 @@ class Importer(private val context: Context, private val library: Library) {
 
     fun start(file: Uri) {
         if (state is ImportState.Running) return
-        val (name, size) = describe(file)
+        // A provider can fail here too, and the import then tells why.
+        val (name, size) = runCatching { describe(file) }.getOrDefault(file.lastPathSegment.orEmpty() to null)
         val running = ImportState.Running(file, name, read = 0, size = size)
         state = running
         val cancel = AtomicBoolean()
@@ -45,7 +46,7 @@ class Importer(private val context: Context, private val library: Library) {
         thread(name = "import") {
             var reported = 0L
             val result = try {
-                context.contentResolver.openInputStream(file)!!.use { input ->
+                (context.contentResolver.openInputStream(file) ?: throw IOException()).use { input ->
                     library.import(input, size, isCancelled = cancel::get, onProgress = { read ->
                         // Often enough for the bar to move, and no more.
                         if (read - reported >= PROGRESS_STEP) {
@@ -56,7 +57,8 @@ class Importer(private val context: Context, private val library: Library) {
                 }
             } catch (_: IOException) {
                 ImportResult.Damaged
-            } catch (_: SecurityException) {
+            } catch (_: RuntimeException) {
+                // Whatever another app's provider throws, such as a revoked permission.
                 ImportResult.Damaged
             }
             main.post {

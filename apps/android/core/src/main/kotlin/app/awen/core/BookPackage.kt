@@ -85,7 +85,7 @@ internal fun readIndex(json: String): PackageIndex {
         index.book.title.isNotEmpty() &&
         index.book.cover?.let(COVER::matches) != false &&
         chapters.isNotEmpty() &&
-        chapters.map { it.start }.toSet().size == chapters.size &&
+        index.contents.filter { it.narrated }.let { all -> all.map { it.start }.toSet().size == all.size } &&
         chapters.all { section ->
             val chapter = section.chapter!!
             section.narrated && chapter.durationMs > 0 && PATH.matches(chapter.text) && PATH.matches(chapter.audio)

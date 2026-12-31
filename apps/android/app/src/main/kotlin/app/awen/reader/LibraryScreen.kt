@@ -2,6 +2,8 @@ package app.awen.reader
 
 import android.graphics.BitmapFactory
 import android.text.format.Formatter
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -59,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -452,7 +456,10 @@ private fun ImportPanel(state: ImportState, actions: LibraryActions, modifier: M
             ImportResult.Cancelled -> return
         }
     }
-    Column(modifier.background(palette.voice)) {
+    // It appears as the notices do, unless the phone has animations removed.
+    val appeared = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appeared.animateTo(1f, tween(APPEAR_MS)) }
+    Column(modifier.graphicsLayer { alpha = appeared.value }.background(palette.voice)) {
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(palette.voiceQuiet))
         Column(
             Modifier.align(Alignment.CenterHorizontally).widthIn(max = 480.dp).fillMaxWidth()
@@ -586,6 +593,7 @@ private fun decode(file: File): ImageBitmap? {
 }
 
 private const val COVER_PIXELS = 300
+private const val APPEAR_MS = 150
 
 @Composable
 private fun PlayIcon() {

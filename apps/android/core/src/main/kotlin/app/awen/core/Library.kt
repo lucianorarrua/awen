@@ -34,11 +34,14 @@ data class Book(
     fun next(): Next? {
         val current = chapters.find { it.state == ChapterState.CURRENT }
         if (current != null) return Next(current, current.positionMs)
-        // With no current chapter, the one after the last that was heard.
         val heard = chapters.indexOfLast { it.state == ChapterState.HEARD }
-        val chapter = chapters.drop(heard + 1).firstOrNull { it.audio != null }
-            ?: chapters.lastOrNull { it.audio != null }
-        return chapter?.let { Next(it, 0) }
+        val chapter = if (heard < 0) {
+            chapters.firstOrNull { it.audio != null }
+        } else {
+            // The one after the last heard. A missing one is not skipped over, so the last is heard again.
+            chapters.getOrNull(heard + 1)?.takeIf { it.audio != null } ?: chapters[heard]
+        }
+        return chapter?.takeIf { it.audio != null }?.let { Next(it, 0) }
     }
 }
 
@@ -167,6 +170,7 @@ class Library(
         } catch (_: NewerFormat) {
             ImportResult.Newer
         } catch (failure: WriteFailure) {
+            extracted.deleteRecursively()
             val left = freeSpace()
             if (left < SPARE_BYTES || failure.cause?.message?.contains("ENOSPC") == true) {
                 ImportResult.NoSpace(size, left)
@@ -191,7 +195,9 @@ class Library(
         staging.deleteRecursively()
         for (book in folder.listFiles().orEmpty().filter { it.isDirectory }) {
             val record = record(book.name)
-            if (record == null) book.deleteRecursively() else prune(book, record)
+            // Only a Book whose first import did not finish has no record. One whose record cannot
+            // be read is left alone.
+            if (record != null) prune(book, record) else if (!File(book, RECORD).exists()) book.deleteRecursively()
         }
     }
 
@@ -203,7 +209,7 @@ class Library(
             val entry = zip.nextEntry ?: break
             if (entry.isDirectory) continue
             // Anything else could write outside the folder.
-            if (!isPackagePath(entry.name)) throw DamagedPackage()
+            if (leavesTheFolder(entry.name)) throw DamagedPackage()
             val file = File(into, entry.name)
             val output = writing {
                 file.parentFile!!.mkdirs()
@@ -307,8 +313,10 @@ class Library(
         var finished = false
         if (place != null && current >= 0) {
             val chapter = sections[current].chapter!!
-            finished = place.ended && place.audio == chapter.audio
-            positionMs = if (place.audio == chapter.audio) {
+            finished = place.ended
+            positionMs = if (finished) {
+                chapter.durationMs
+            } else if (place.audio == chapter.audio) {
                 place.positionMs
             } else {
                 // Narrated again: the same sentence, at its new time.
@@ -390,6 +398,9 @@ class Library(
     } catch (failure: IOException) {
         throw WriteFailure(failure)
     }
+
+    private fun leavesTheFolder(name: String): Boolean =
+        name.startsWith('/') || '\\' in name || name.split('/').any { it == ".." }
 
     private class Cancel : RuntimeException()
 

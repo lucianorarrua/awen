@@ -72,6 +72,28 @@
     "books": [{ "book": "a", "title": "Title a", "heard": 16, "chapters": ["10 current", "20 missing", "30 missing"], "place": { "chapter": 10, "ms": 6000 } }]
   },
   {
+    "name": "a finished chapter stays heard when it is replaced",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "finish", "book": "a", "chapter": 10 },
+      { "do": "import", "book": "a", "chapters": [10], "sentenceMs": 6000 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 33, "chapters": ["10 heard", "20 unheard", "30 missing"], "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "continuing does not skip over a missing chapter",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 30] },
+      { "do": "finish", "book": "a", "chapter": 10 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 33, "chapters": ["10 heard", "20 missing", "30 unheard"], "continue": { "chapter": 10, "ms": 0 } }]
+  },
+  {
+    "name": "a file that the index does not name is ignored",
+    "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "extra file", "expect": { "result": "imported", "added": 1, "newBook": true } }],
+    "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }]
+  },
+  {
     "name": "adding chapters keeps the place",
     "steps": [
       { "do": "import", "book": "a", "chapters": [10] },

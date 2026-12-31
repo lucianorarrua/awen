@@ -35,6 +35,6 @@ Each Book has one reading position: a chapter, the sentence reached and the time
 - The chapters before it count as heard, as does the current one once it has played to its end.
 - The share heard of a Book is that of its words: the chapters before the position, and the part of the current one in proportion to its time.
 - When an import replaces the chapter it is in, the position stays on the same sentence, at its time in the new audio.
-- When the current chapter has ended, continuing goes to the next chapter on the phone, from its start.
+- When the current chapter has ended, continuing goes to the next one, from its start. A missing chapter is never skipped over: when the next one is missing, the ended one starts over.
 
 In the cases, each chapter has two sentences, the second one starting `sentenceMs` into its audio (5000 unless a step says otherwise), and each `words` is 100. `contents` are the chapters a package lists, `chapters` those it has, and `damage` what is wrong with it. `reach` is the position reported by playing a chapter, and `finish` is the chapter playing to its end. After all the steps the app restarts, and `books` is what the Library then shows. Those that were read come first and in order.

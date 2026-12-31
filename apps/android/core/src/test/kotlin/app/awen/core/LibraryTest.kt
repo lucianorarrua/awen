@@ -89,7 +89,7 @@ class LibraryTest {
         val books = library.books()
         assertEquals(case.books.map { fingerprint(it.book) }.toSet(), books.map { it.fingerprint }.toSet())
         // The order of Books that were never read is not part of the case.
-        val read = case.books.takeWhile { it.place != null || it.chapters.any { c -> c.endsWith("current") } }
+        val read = case.books.takeWhile { it.place != null || it.chapters.any { c -> c.endsWith("current") || c.endsWith("heard") && !c.endsWith("unheard") } }
         assertEquals(read.map { fingerprint(it.book) }, books.take(read.size).map { it.fingerprint })
         for (expected in case.books) {
             val book = books.single { it.fingerprint == fingerprint(expected.book) }
@@ -142,6 +142,7 @@ class LibraryTest {
                 put("chapters/$start.json", if (step.damage == "bad chapter") "{".toByteArray() else text.toByteArray())
                 if (step.damage != "missing audio") put("chapters/$start.opus", ByteArray(2000) { it.toByte() })
             }
+            if (step.damage == "extra file") put("README", ByteArray(1))
             if (step.damage == "path outside") put("../outside", ByteArray(1))
             if (step.damage != "no index") put("awen.json", index.toByteArray())
         }
