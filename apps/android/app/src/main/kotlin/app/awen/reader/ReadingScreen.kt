@@ -418,7 +418,7 @@ private fun Following(
         // The words keep clear of the camera, and the margin beside them does not: it reaches the edge of the screen.
         val left = side + with(density) { sides.getLeft(this, LayoutDirection.Ltr).toDp() }
         val edge = if (side > 0.dp) left else 0.dp
-        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() })
+        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, height)
         val currentGeometry by rememberUpdatedState(geometry)
 
         /** The part of the page the voice is at: a sentence, or in one that does not fit, its line. */
@@ -609,13 +609,11 @@ private fun Following(
         val text: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier.graphicsLayer { alpha = jumpFade.value }) {
                 LazyColumn(
-                    Modifier.fillMaxSize(),
+                    // It ends where the dock starts, so that what has the focus is never behind it.
+                    Modifier.fillMaxSize().padding(bottom = if (sideways) 0.dp else with(density) { dockHeight.toDp() }),
                     state = list,
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(
-                        top = top,
-                        bottom = pageHeight * 0.38f + if (sideways) 0.dp else with(density) { dockHeight.toDp() },
-                    ),
+                    contentPadding = PaddingValues(top = top, bottom = pageHeight * 0.38f),
                 ) {
                     items(page.rows.size, key = { page.rows[it].key }, contentType = { page.rows[it]::class }) { position ->
                         when (val row = page.rows[position]) {
@@ -718,6 +716,7 @@ private class Geometry(
     private val textTop: Int,
     private val gap: Float,
     private val roomAboveTitle: Float,
+    private val screenHeight: Float,
 ) {
     private fun row(position: Int) = list.layoutInfo.visibleItemsInfo.find { it.index == position }
 
@@ -732,7 +731,7 @@ private class Geometry(
         val from = title?.let { it.offset - origin + roomAboveTitle }
         val item = row(page.lines[index])
             // Its title is in sight and it is not, so it ends at the end of the screen or further.
-            ?: return from?.let { Spot(it, maxOf(it, (list.layoutInfo.viewportEndOffset - origin).toFloat())) }
+            ?: return from?.let { Spot(it, maxOf(it, screenHeight)) }
         val above = if (line.opensParagraph) gap else 0f
         val top = item.offset - origin + above
         val bottom = item.offset - origin + item.size - if (line.closesParagraph) gap else 0f

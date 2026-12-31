@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.height
@@ -187,11 +188,25 @@ class ReadingScreenTest {
     }
 
     @Test
+    fun `the page ends where the dock starts, so that the focus never goes behind it`() {
+        show(long)
+        fun pageBottom() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)).getUnclippedBoundsInRoot().bottom
+        fun top(node: SemanticsMatcher) = compose.onNode(node).getUnclippedBoundsInRoot().top
+
+        assertTrue(pageBottom() <= top(hasContentDescription("0% of the chapter heard")))
+
+        // The notice makes the dock taller.
+        sentence(4).performTouchInput { click(centerLeft.copy(x = 2f)) }
+        settle()
+        assertTrue(pageBottom() <= top(hasText("Back to where you were")))
+    }
+
+    @Test
     fun `at a missing chapter it says which one, and leads to the Book`() {
         show()
 
         compose.onNode(hasText("The Pool of Tears is not on this phone yet", substring = true)).assertExists()
-        compose.onNode(hasText("Go to the Library")).performClick()
+        compose.onNode(hasText("Go to the Library")).performScrollTo().performClick()
         compose.waitForIdle()
 
         assertEquals("1-a", opened)
