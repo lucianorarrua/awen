@@ -18,6 +18,9 @@
   const query = new URLSearchParams(location.search);
   const root = document.documentElement;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const id = query.get("book") === "candle" ? "candle" : "willows";
+  // The way to the Library keeps what the address says about the phone.
+  const library = (more) => `library.html?${new URLSearchParams([...[...query].filter(([name]) => ["theme", "scale", "read", "bars", "new", "gone"].includes(name)), ["last", id], ["palette", root.dataset.palette], ...Object.entries(more)])}`;
 
   const NORMAL = 1, SPEEDS = [0.5, 0.75, 1, 1.25, 1.5], TIMERS = [10, 20, 30, 45], CHAPTER = "chapter", LARGE = 26, NEAR = 20;
   const AGAIN_MS = 2000, OFFER_MS = 10000, FOLLOW_MS = 700, TURN_MS = 600, FOLD_MS = 250;
@@ -106,7 +109,7 @@
       chapter.count = sentences.length - chapter.first;
     }
     const { part, missing } = chapters.at(-1);
-    page.insertAdjacentHTML("beforeend", `<div class="missing"><strong>The voice stops here</strong>${part} ${missing.number}, ${missing.title}, is not on this phone yet. Import it to go on. Play repeats the last sentence.<br><a href="index.html">Go to the Library</a></div>`);
+    page.insertAdjacentHTML("beforeend", `<div class="missing"><strong>The voice stops here</strong>${part} ${missing.number}, ${missing.title}, is not on this phone yet. Import it to go on. Play repeats the last sentence.<br><a href="${library({ book: id })}">Go to the Library</a></div>`);
   }
 
   function sentence(original, translation, chapter, list) {
@@ -597,6 +600,7 @@
     build();
     root.classList.toggle("large", parseFloat(getComputedStyle($(".original")).fontSize) >= LARGE);
     $(".bar .library").innerHTML = icon("back", 24) + '<span class="name">Library</span>';
+    $(".bar .library").href = library({});
     $(".bar .settings").innerHTML = icon("settings", 24) + '<span class="name">Settings</span>';
     $(".toggle").onclick = toggle;
     $(".repeat").onclick = repeat;
@@ -606,12 +610,13 @@
     page.addEventListener("touchmove", hand, { passive: true });
     addEventListener("wheel", hand, { passive: true });
     addEventListener("keydown", ({ key }) => {
-      // Escape does what Back does on the phone: it closes the choices, then the card, then the translation.
+      // Escape does what Back does on the phone: it closes the choices, then the card, then the translation, and then leaves the Book.
       if (key === "Escape" && state.choosing) {
         $(state.choosing === "speed" ? ".speed" : ".timer").focus();
         choose(null);
       } else if (key === "Escape" && state.card) close();
-      else if (key === "Escape") shut(true);
+      else if (key === "Escape" && state.open !== null) shut(true);
+      else if (key === "Escape") location.href = library({});
       if (dock.contains(document.activeElement)) return;
       if (["Tab", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(key)) hand();
     });
