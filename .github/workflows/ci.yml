@@ -27,7 +27,7 @@ jobs:
           java-version: 17
           cache: gradle
       - name: Build, test and lint
-        run: ./gradlew :core:test :app:lintDebug :app:assembleDebug
+        run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 
   pipeline:
     runs-on: ubuntu-latest

@@ -21,6 +21,9 @@ android {
         compose = true
     }
 
+    // Robolectric needs the merged manifest and the resources.
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     lint {
         warningsAsErrors = true
         // New library versions must not turn an unrelated PR red.
@@ -32,6 +35,22 @@ kotlin {
     jvmToolchain(17)
 }
 
+// Robolectric would download Android itself while the tests run. Gradle fetches it instead,
+// so that the tests need no network.
+val robolectricAndroid = configurations.create("robolectricAndroid") { isTransitive = false }
+val robolectricAndroidDir = layout.buildDirectory.dir("robolectric-android")
+val copyRobolectricAndroid = tasks.register<Sync>("copyRobolectricAndroid") {
+    from(robolectricAndroid)
+    into(robolectricAndroidDir)
+}
+
+tasks.withType<Test>().configureEach {
+    // An input and not only a dependency, so that another Android jar runs the tests again.
+    inputs.files(copyRobolectricAndroid).withPathSensitivity(PathSensitivity.NAME_ONLY)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricAndroidDir.get().asFile.path)
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(platform(libs.compose.bom))
@@ -39,4 +58,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.media3.test.utils.robolectric)
+    robolectricAndroid(libs.robolectric.android.all)
 }
