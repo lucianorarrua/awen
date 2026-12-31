@@ -27,19 +27,15 @@ type Job = {
   details: PackageDetails;
   narration: Narration;
   /** Of the sentence at a position. Undefined when it was not translated. */
-  meaning?: (at: number) => ContextualTranslation | undefined;
+  translationOf?: (at: number) => ContextualTranslation | undefined;
   encode: Encode;
   onChapter(chapter: Section, durationMs: number): void;
 };
 
 /** Narrates chapters and writes them as a Book Package. The file only appears, or is replaced, once it is complete. */
 export async function writePackage(path: string, job: Job): Promise<void> {
-  // Only the last step would fail, once everything is done.
-  const existing = await stat(path).catch(() => undefined);
-  if (existing?.isDirectory()) throw new Refusal(`${path} is a folder, so the package cannot be written there.`);
-  const draft = `${path}.${process.pid}.tmp`;
   // Opened first: a place that cannot be written is found out before doing the work, and leaves nothing to clean up.
-  const file = await open(draft, "w");
+  const { draft, file } = await openBeside(path, "tmp");
   await cleaningUp(
     () => rmSync(draft, { force: true }),
     async () => {
@@ -49,7 +45,22 @@ export async function writePackage(path: string, job: Job): Promise<void> {
   );
 }
 
-async function writeDraft(handle: FileHandle, { book, allChapters, chapters, details, narration, meaning, encode, onChapter }: Job): Promise<void> {
+/** Rejects as `writePackage` does when the file cannot be written there, for what comes before it. Leaves nothing behind. */
+export async function checkDestination(path: string): Promise<void> {
+  const { draft, file } = await openBeside(path, "try");
+  await cleaningUp(() => rmSync(draft, { force: true }), () => file.close());
+}
+
+/** Opens a file next to where the package goes, which is what writing it needs. */
+async function openBeside(path: string, extension: string): Promise<{ draft: string; file: FileHandle }> {
+  // Only the last step would fail, once everything is done.
+  const existing = await stat(path).catch(() => undefined);
+  if (existing?.isDirectory()) throw new Refusal(`${path} is a folder, so the package cannot be written there.`);
+  const draft = `${path}.${process.pid}.${extension}`;
+  return { draft, file: await open(draft, "w") };
+}
+
+async function writeDraft(handle: FileHandle, { book, allChapters, chapters, details, narration, translationOf, encode, onChapter }: Job): Promise<void> {
   const file = handle.createWriteStream({ flush: true });
   const zip = new ZipFile();
   const written = pipeline(zip.outputStream, file);
@@ -64,7 +75,7 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
     const packed = new Map<Section, { text: string; audio: string; durationMs: number }>();
     for (const chapter of chapters) {
       if (failure) throw failure.error;
-      const { text, audio, durationMs } = await narrateChapter(chapter, narration, meaning, encode);
+      const { text, audio, durationMs } = await narrateChapter(chapter, narration, translationOf, encode);
       const paths = { text: `chapters/${chapter.start}.json`, audio: `chapters/${chapter.start}.opus` };
       zip.addBuffer(json(text), paths.text);
       // Not compressed again, so that a reader can play it from any place inside the package.
@@ -99,7 +110,7 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
 
 const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n`);
 
-async function narrateChapter({ blocks }: Section, narration: Narration, meaning: Job["meaning"], encode: Encode) {
+async function narrateChapter({ blocks }: Section, narration: Narration, translationOf: Job["translationOf"], encode: Encode) {
   const sentences = toNarrate(blocks);
   const inMs = (samples: number): number => Math.round((samples / narration.sampleRate) * 1000);
   const timed: object[] = [];
@@ -108,7 +119,7 @@ async function narrateChapter({ blocks }: Section, narration: Narration, meaning
     for await (const passage of narration.narrate(sentences)) {
       const { at, text, words } = sentences[timed.length]!;
       const timesOf = ({ from, to }: Range) => ({ startMs: inMs(said + from), endMs: inMs(said + to) });
-      timed.push({ at, text, ...timesOf(passage.spoken), words: words.map((word, i) => ({ ...word, ...(passage.words[i] && timesOf(passage.words[i])) })), ...meaning?.(at) });
+      timed.push({ at, text, ...timesOf(passage.spoken), words: words.map((word, i) => ({ ...word, ...(passage.words[i] && timesOf(passage.words[i])) })), ...translationOf?.(at) });
       said += passage.samples.length;
       yield passage.samples;
     }

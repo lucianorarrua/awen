@@ -10,6 +10,9 @@ export type Reply = {
   sentences?: Record<number, object | null>;
 };
 
+/** `flagged` is a regular expression: no request gets an answer while it carries a text like that, even as context. */
+export type Plan = { auth?: object; replies?: Reply[]; flagged?: string };
+
 /**
  * Answers as Claude Code 2.1.358 does, with results written by hand in the shape of its own. It translates a text as the
  * same text between guillemets, and every word as itself in capitals.
@@ -36,6 +39,8 @@ const answered = JSON.parse(input).sentences.flatMap(({ n, text, words }) => {
   });
   return [{ n, translation: "«" + text + "»", words: entries, ...reply.sentences?.[n] }];
 });
+const carried = JSON.parse(input).sentences.flatMap(({ text, before = [] }) => [text, ...before]);
+const flagged = plan.flagged && carried.some((text) => new RegExp(plan.flagged).test(text));
 const model = args[args.indexOf("--model") + 1];
 const result = {
   type: "result",
@@ -45,6 +50,7 @@ const result = {
   result: "",
   structured_output: { sentences: answered },
   modelUsage: { [model]: { inputTokens: 10, outputTokens: 500, cacheReadInputTokens: 1000, cacheCreationInputTokens: 90 } },
+  ...(flagged && { is_error: true, result: "API Error: the safeguards flagged this message", structured_output: null }),
   ...reply.result,
 };
 console.log(JSON.stringify(result));
@@ -54,8 +60,8 @@ process.exit(result.is_error ? 1 : 0);
 export type FakeClaude = {
   /** The folder to put first in the PATH. */
   folder: string;
-  plan(plan: { auth?: object; replies?: Reply[] }): Promise<void>;
-  calls(): Promise<{ args: string[]; input: { chapter: string; before: string[]; sentences: { n: number; text: string; words: string }[] }; env: Record<string, string> }[]>;
+  plan(plan: Plan): Promise<void>;
+  calls(): Promise<{ args: string[]; input: { book: string; chapter: string; sentences: { n: number; text: string; words: string; before?: string[] }[] }; env: Record<string, string> }[]>;
 };
 
 export async function fakeClaude(): Promise<FakeClaude> {

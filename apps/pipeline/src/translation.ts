@@ -1,26 +1,39 @@
 import { createHash } from "node:crypto";
 import { countWords, wordsIn, type Book, type Section, type Sentence } from "./book.ts";
-import { Refusal, UnusableAnswer, type ContextualTranslation, type Progress, type Tokens, type Translated, type Translator } from "./ports.ts";
+import { Refusal, UnusableAnswer, type ContextualTranslation, type Progress, type Tokens, type Translated, type Translator, type WordTranslation } from "./ports.ts";
 
 /** Goes up when what is asked changes so much that what was answered before should be asked again. */
 const VERSION = 1;
 /** About how many words of the text go in one request: what is lost if it is cut short. */
 const REQUEST_WORDS = 300;
-/** How many sentences before the first one of a request are given, to understand it. */
+/** How many sentences before one are given, to understand it, when the request does not have them. */
 const CONTEXT = 3;
-/** How many times a sentence is asked for, at most, while the answer does not fit it. */
+/** How many answers a sentence gets, at most, while none fits it whole. */
 const TRIES = 3;
+/** How many requests the sentences of one may end up taking, split and asked again. */
+const REQUESTS = 10;
 
 /** Words that may be left without a meaning of their own, in English. Any other one that is left out is asked for again. */
-const EMPTY_WORDS = new Set("a an the to of do does did is am are was were be been being has have had will would shall as than that it there s".split(" "));
+const EMPTY_WORDS = new Set("a an the to do does did is am are was were be been being has have had will would shall it there s".split(" "));
 
-type Asked = Sentence & { key: string; words: string[]; chapter: Section; before: string[] };
 /** What an answer got right for a sentence, and the words that it left without the meaning they should have. */
-type Checked = { meaning: ContextualTranslation; missing: string[] };
+type Checked = { translation: ContextualTranslation; missing: string[] };
+type Asked = Sentence & {
+  key: string;
+  words: string[];
+  chapter: Section;
+  /** The sentences just before it in the chapter, the closest one last. */
+  before: Asked[];
+  /** How many answers it got, and the best of them. */
+  tries: number;
+  best: Checked | undefined;
+  /** The last request that carried it got no answer, perhaps because of what it says. */
+  refused: boolean;
+};
 
 export type TranslationRun = {
   /** Of the sentence at a position. Undefined when the model gave none that fits. */
-  meaning(at: number): ContextualTranslation | undefined;
+  translationOf(at: number): ContextualTranslation | undefined;
   /** The sentences that are not complete: without a translation at all, or with words that have none. */
   incomplete: { chapter: Section; text: string; missing: string[] | undefined }[];
   requests: number;
@@ -42,82 +55,103 @@ type Job = {
 
 /** Translates the sentences of some chapters in context, and their words. What was already translated is not asked again. */
 export async function translate({ book, chapters, language, translationLanguage, translator, progress, onStart, onProgress }: Job): Promise<TranslationRun> {
-  const meanings = new Map<number, ContextualTranslation>();
-  const result: TranslationRun = { meaning: (at) => meanings.get(at), incomplete: [], requests: 0, tokens: { input: 0, output: 0 } };
+  const all: Asked[] = [];
   const left: Asked[] = [];
   for (const chapter of chapters) {
-    const sentences = chapter.blocks.flat();
-    for (const [i, { at, text }] of sentences.entries()) {
+    const first = all.length;
+    for (const { at, text } of chapter.blocks.flat()) {
       const key = createHash("sha256").update(JSON.stringify([VERSION, translator.id, language, translationLanguage, at, text])).digest("hex");
+      const words = wordsOf(text);
       const saved = await progress.loadTranslation(book.fingerprint, key);
-      if (saved) {
-        meanings.set(at, saved);
-        const missing = missingIn(saved, wordsOf(text), language);
-        if (missing.length) result.incomplete.push({ chapter, text, missing });
-      } else left.push({ at, text, key, chapter, words: wordsOf(text), before: sentences.slice(Math.max(i - CONTEXT, 0), i).map((one) => one.text) });
+      const best = saved && checked(saved.translation, saved.wordTranslations ?? [], words, language);
+      const sentence: Asked = { at, text, key, chapter, words, before: all.slice(Math.max(all.length - CONTEXT, first)), tries: saved?.tries ?? 0, best, refused: false };
+      all.push(sentence);
+      if (!saved || saved.tries !== undefined) left.push(sentence);
     }
   }
-  if (!left.length) return result;
 
-  await translator.check();
-  onStart(left.length);
+  let requests = 0;
+  const tokens: Tokens = { input: 0, output: 0 };
+  let failure = "";
+  /** What was answered for some sentences. Undefined when the request got no answer that can be used. */
+  const ask = async (sentences: Asked[]): Promise<(Translated | undefined)[] | undefined> => {
+    requests++;
+    try {
+      const answered = await translator.translate({
+        book: book.authors.length ? `${book.title}, by ${book.authors.join(", ")}` : book.title,
+        chapter: sentences[0]!.chapter.title,
+        from: language,
+        into: translationLanguage,
+        sentences: sentences.map(({ text, words, before }, i) => ({
+          text,
+          words,
+          // One that got no answer would keep those that follow it from getting theirs.
+          before: i && before.at(-1) === sentences[i - 1] ? [] : before.filter(({ refused }) => !refused).map((one) => one.text),
+        })),
+      });
+      add(tokens, answered.tokens);
+      return answered.sentences;
+    } catch (error) {
+      if (!(error instanceof UnusableAnswer)) throw error;
+      add(tokens, error.tokens);
+      failure = error.message;
+      return undefined;
+    }
+  };
+  const stop = () => new Refusal(`The language model gave no translation that could be used${failure ? `: ${failure}` : "."}`);
+
+  if (left.length) {
+    await translator.check();
+    onStart(left.length);
+  }
   let done = 0;
-  for (const request of requestsOf(left)) {
-    const best = new Map<Asked, Checked>();
-    let pending = request;
-    let failure = "";
-    const keep = async (sentence: Asked, { meaning, missing }: Checked) => {
-      await progress.saveTranslation(book.fingerprint, sentence.key, meaning);
-      meanings.set(sentence.at, meaning);
-      if (missing.length) result.incomplete.push({ chapter: sentence.chapter, text: sentence.text, missing });
-      onProgress(++done, left.length);
-    };
-    for (let tries = 0; tries < TRIES && pending.length; tries++) {
-      const [first] = pending as [Asked];
-      let answers: (Translated | undefined)[];
-      result.requests++;
-      try {
-        const answered = await translator.translate({
-          book: `${book.title}, by ${book.authors.join(", ")}`,
-          chapter: first.chapter.title,
-          from: language,
-          into: translationLanguage,
-          before: first.before,
-          sentences: pending.map(({ text, words }) => ({ text, words })),
-        });
-        add(result.tokens, answered.tokens);
-        answers = answered.sentences;
-      } catch (error) {
-        if (!(error instanceof UnusableAnswer)) throw error;
-        add(result.tokens, error.tokens);
-        failure = error.message;
+  /** How many of the last batches used up their requests for nothing. */
+  let wasted = 0;
+  for (const batch of batchesOf(left)) {
+    let groups = [batch];
+    let again: Asked[] = [];
+    let asked = 0;
+    let useful = false;
+    for (; asked < REQUESTS; asked++) {
+      // Words that are missing wait until every sentence had its turn.
+      if (!groups.length && again.length) [groups, again] = [[again], []];
+      const group = groups.shift();
+      if (!group) break;
+      const answers = await ask(group);
+      for (const sentence of group) sentence.refused = !answers;
+      if (!answers) {
+        // The same request would fail the same way. The first half goes first, so what is wrong in it is known by the second.
+        const half = Math.ceil(group.length / 2);
+        if (group.length > 1) groups.unshift(group.slice(0, half), group.slice(half));
+        else onProgress(++done, left.length);
         continue;
       }
-      const again: Asked[] = [];
-      for (const [i, sentence] of pending.entries()) {
-        const one = answers[i];
-        const checked = one && against(one, sentence.words, language);
-        const before = best.get(sentence);
-        if (checked && (!before || checked.missing.length < before.missing.length)) best.set(sentence, checked);
-        // What is complete is saved at once: the next request may be the one that reaches the limit.
-        if (checked && !checked.missing.length) await keep(sentence, checked);
+      for (const [i, sentence] of group.entries()) {
+        const answer = answers[i];
+        const found = answer && checkedAgainst(answer, sentence.words, language);
+        if (found) useful = true;
+        if (found && (!sentence.best || found.missing.length < sentence.best.missing.length)) sentence.best = found;
+        const { best } = sentence;
+        const finished = ++sentence.tries >= TRIES || best?.missing.length === 0;
+        // Saved at once, complete or not: the next request may be the one that reaches the limit.
+        if (best) await progress.saveTranslation(book.fingerprint, sentence.key, finished ? best.translation : { ...best.translation, tries: sentence.tries });
+        if (finished) onProgress(++done, left.length);
         else again.push(sentence);
       }
-      pending = again;
     }
-    if (pending.length === request.length && !best.size) {
-      throw new Refusal(`The language model gave no translation that could be used${failure ? `: ${failure}` : "."}`);
-    }
-    for (const sentence of pending) {
-      const checked = best.get(sentence);
-      if (checked) await keep(sentence, checked);
-      else {
-        result.incomplete.push({ chapter: sentence.chapter, text: sentence.text, missing: undefined });
-        onProgress(++done, left.length);
-      }
-    }
+    for (const _ of [...groups.flat(), ...again]) onProgress(++done, left.length);
+    wasted = asked === REQUESTS && !useful ? wasted + 1 : 0;
+    if (wasted === 2) throw stop();
   }
-  return result;
+  if (left.length && !all.some(({ best }) => best)) throw stop();
+
+  const translations = new Map(all.map(({ at, best }) => [at, best?.translation]));
+  return {
+    translationOf: (at) => translations.get(at),
+    incomplete: all.filter(({ best }) => !best || best.missing.length).map(({ chapter, text, best }) => ({ chapter, text, missing: best?.missing })),
+    requests,
+    tokens,
+  };
 }
 
 const add = (total: Tokens, { input, output }: Tokens): void => {
@@ -131,29 +165,29 @@ const wordsOf = (text: string): string[] => {
 };
 
 /** Consecutive sentences of one chapter. */
-function requestsOf(sentences: Asked[]): Asked[][] {
-  const requests: Asked[][] = [];
+function batchesOf(sentences: Asked[]): Asked[][] {
+  const batches: Asked[][] = [];
   let words = 0;
   for (const sentence of sentences) {
-    const last = requests.at(-1);
+    const last = batches.at(-1);
     const length = countWords(sentence.text);
     if (last && last[0]!.chapter === sentence.chapter && words + length <= REQUEST_WORDS) last.push(sentence);
     else {
-      requests.push([sentence]);
+      batches.push([sentence]);
       words = 0;
     }
     words += length;
   }
-  return requests;
+  return batches;
 }
 
-/** Words as they are compared: the model may change the case, the apostrophes or the punctuation. */
-const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+/** Words as they are compared: the model may change the case, the apostrophes, the punctuation or how a letter is encoded. */
+const plain = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 
 /** Keeps the entries that are about words of the sentence, each word only once. */
-function against({ translation, entries }: Translated, words: string[], language: string): Checked {
+function checkedAgainst({ translation, entries }: Translated, words: string[], language: string): Checked {
   const taken = new Set<number>();
-  const wordTranslations: ContextualTranslation["wordTranslations"] = [];
+  const wordTranslations: WordTranslation[] = [];
   for (const { words: numbers, text, translation: meaning, pronunciation: ipa } of entries) {
     const indexes = [...new Set(numbers)].sort((a, b) => a - b);
     const pronunciation = ipa.trim().replace(/^[/[]+|[/\]]+$/g, "");
@@ -165,12 +199,17 @@ function against({ translation, entries }: Translated, words: string[], language
     wordTranslations.push({ words: indexes, translation: meaning.trim(), pronunciation });
   }
   wordTranslations.sort((a, b) => a.words[0]! - b.words[0]!);
-  const meaning = { translation: translation.trim(), wordTranslations };
-  return { meaning, missing: missingIn(meaning, words, language) };
+  return checked(translation.trim(), wordTranslations, words, language);
+}
+
+/** A list with nothing in it would say that no word has a meaning of its own, so it is left out when some should. */
+function checked(translation: string, wordTranslations: WordTranslation[], words: string[], language: string): Checked {
+  const missing = missingIn(wordTranslations, words, language);
+  return { translation: !wordTranslations.length && missing.length ? { translation } : { translation, wordTranslations }, missing };
 }
 
 /** The words that carry meaning and have none. Only in English is it known which ones may have none. */
-function missingIn({ wordTranslations }: ContextualTranslation, words: string[], language: string): string[] {
+function missingIn(wordTranslations: WordTranslation[], words: string[], language: string): string[] {
   if (!/^en(-|$)/.test(language)) return [];
   const taken = new Set(wordTranslations.flatMap((entry) => entry.words));
   return words.filter((word, i) => !taken.has(i) && !EMPTY_WORDS.has(word.toLowerCase()));

@@ -356,7 +356,7 @@ test("leaves nothing behind when it is stopped", async () => {
   // Never ends by itself, so the command is always stopped in the middle.
   await writeFile(join(tools, "ffmpeg"), "#!/bin/sh\nexec sleep 5\n", { mode: 0o755 });
   const child = spawn(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", "1"], { cwd: folder, env: { PATH: `${tools}:${withClaude()}`, AWEN_DATA_DIR: data } });
-  while (!(await readdir(folder)).length) await new Promise((resolve) => setTimeout(resolve, 20));
+  while (!(await readdir(folder)).some((name) => name.endsWith(".tmp"))) await new Promise((resolve) => setTimeout(resolve, 20));
   child.kill("SIGTERM");
   assert.deepEqual(await once(child, "exit"), [143, null]);
   assert.deepEqual(await readdir(folder), []);

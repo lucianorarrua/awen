@@ -146,9 +146,6 @@ export class Unheard extends Refusal {
 /** Enough of a sentence to find it. */
 export const startOf = (sentence: string): string => `it starts with "${[...sentence.slice(0, 120)].slice(0, 60).join("")}"`;
 
-/** The language model will answer nothing else until its limit renews. */
-export class LimitReached extends Refusal {}
-
 /**
  * The connection to a language model, which the ports that need one share. It may be a subscription, a paid API or a
  * model on this computer.
@@ -156,7 +153,7 @@ export class LimitReached extends Refusal {}
 export interface LanguageModel {
   /** Changes whenever another model would answer, so that what one said is told apart. */
   readonly id: string;
-  /** Where the text goes and what it costs, to say before any is sent. */
+  /** Where what it is given goes and what that costs, to say before any is sent. */
   readonly notice: string;
   /** Rejects with `Refusal` when it cannot be asked, so that a long job fails before it starts. */
   check(): Promise<void>;
@@ -203,16 +200,15 @@ export interface Translator {
   close(): void;
 }
 
-/** Consecutive sentences of one chapter. */
+/** Sentences of one chapter, in order. */
 export type ToTranslate = {
   book: string;
   chapter: string;
   /** BCP 47, of the text and of the translations. */
   from: string;
   into: string;
-  /** The sentences just before them, only to understand them. */
-  before: string[];
-  sentences: { text: string; words: string[] }[];
+  /** `before` has the sentences just before one, only to understand it. It is empty when the previous one is also here. */
+  sentences: { text: string; words: string[]; before: string[] }[];
 };
 
 /** What was answered for a sentence. `text` says which words an entry is about, besides their indexes. */
@@ -224,9 +220,13 @@ export type Translated = {
 /** The Contextual Translations of a sentence and its words. See `docs/spec/book-package.md`. */
 export type ContextualTranslation = {
   translation: string;
-  /** `words` are indexes of the sentence's words. A word that is in none has no meaning of its own. */
-  wordTranslations: { words: number[]; translation: string; pronunciation: string }[];
+  /** A word that is in none has no meaning of its own, or the model gave none. Absent when it gave none for any. */
+  wordTranslations?: WordTranslation[];
 };
+/** `words` are indexes of the sentence's words. */
+export type WordTranslation = { words: number[]; translation: string; pronunciation: string };
+/** `tries` is how many answers it took so far. Without it, the sentence is finished and is not asked again. */
+export type SavedTranslation = ContextualTranslation & { tries?: number };
 
 /** Keeps what has been worked out and decided about each Book between runs. */
 export interface Progress {
@@ -244,8 +244,8 @@ export interface Progress {
   loadHeard(fingerprint: string, key: string, transcriber: string): Promise<string | undefined>;
   saveHeard(fingerprint: string, key: string, transcriber: string, text: string): Promise<void>;
   /** What a sentence means, so that it is only asked once. Undefined when it was not asked yet. */
-  loadTranslation(fingerprint: string, key: string): Promise<ContextualTranslation | undefined>;
-  saveTranslation(fingerprint: string, key: string, translation: ContextualTranslation): Promise<void>;
+  loadTranslation(fingerprint: string, key: string): Promise<SavedTranslation | undefined>;
+  saveTranslation(fingerprint: string, key: string, translation: SavedTranslation): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */

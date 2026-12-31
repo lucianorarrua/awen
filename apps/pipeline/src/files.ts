@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type ContextualTranslation, type Progress } from "./ports.ts";
+import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type Progress, type SavedTranslation } from "./ports.ts";
 import { readWav, wav } from "./wav.ts";
 
 const CHOICE_VERSION = 1;
@@ -26,7 +26,7 @@ export function progressIn(folder: string): Progress {
     return decision;
   }
   const heardOf = (fingerprint: string, key: string, transcriber: string) => pathOf(fingerprint, join("passages", `${key}.${transcriber.replace(/\W+/g, "-")}.txt`));
-  const meaningOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("translations", `${key}.json`));
+  const translationOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("translations", `${key}.json`));
   return {
     saveBook: (book) => saveJson(pathOf(book.fingerprint, "book.json"), book),
     saveChoice: (fingerprint, sections) => saveJson(pathOf(fingerprint, "choice.json"), { version: CHOICE_VERSION, sections }),
@@ -41,15 +41,15 @@ export function progressIn(folder: string): Progress {
     loadHeard: async (fingerprint, key, transcriber) => (await readIfThere(heardOf(fingerprint, key, transcriber)))?.toString("utf8"),
     saveHeard: (fingerprint, key, transcriber, text) => saveFile(heardOf(fingerprint, key, transcriber), text),
     async loadTranslation(fingerprint, key) {
-      const content = await readIfThere(meaningOf(fingerprint, key));
+      const content = await readIfThere(translationOf(fingerprint, key));
       // One that cannot be read is asked for again.
       try {
-        return content && (JSON.parse(content.toString("utf8")) as ContextualTranslation);
+        return content && (JSON.parse(content.toString("utf8")) as SavedTranslation);
       } catch {
         return undefined;
       }
     },
-    saveTranslation: (fingerprint, key, meaning) => saveJson(meaningOf(fingerprint, key), meaning),
+    saveTranslation: (fingerprint, key, translation) => saveJson(translationOf(fingerprint, key), translation),
   };
 }
 

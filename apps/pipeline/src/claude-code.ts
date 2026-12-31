@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import type { Environment } from "./opus.ts";
-import { LimitReached, Refusal, UnusableAnswer, type LanguageModel, type Question, type Tokens } from "./ports.ts";
+import { Refusal, UnusableAnswer, type LanguageModel, type Question, type Tokens } from "./ports.ts";
 
 /** The full name: an alias may stand for any version, so nothing could tell whether the right model answered. */
-export const MODEL = "claude-sonnet-5-6";
+const MODEL = "claude-sonnet-5-6";
 /** How long one answer may take. */
 const TIMEOUT_MS = 10 * 60_000;
 const SIGN_IN = "Run `claude`, then /logout and /login with the account of your subscription.";
@@ -63,7 +63,7 @@ export function claudeCode(env: Environment): LanguageModel {
       child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
       child.on("error", (error: NodeJS.ErrnoException) => {
         done();
-        reject(error.code === "ENOENT" ? new Refusal("Claude Code is not installed: there is no `claude` command.") : error);
+        reject(error.code === "ENOENT" ? new Refusal("Claude Code is not installed: there is no `claude` command. Install it, run `claude`, and then /login with the account of your subscription.") : error);
       });
       child.on("close", (code) => {
         done();
@@ -77,7 +77,7 @@ export function claudeCode(env: Environment): LanguageModel {
 
   return {
     id: `claude-code/${MODEL}`,
-    notice: `The text of these chapters is sent to Anthropic, to translate it with Claude Code (${MODEL}). This uses the limit of your plan, and costs money if usage credits are turned on in your account.`,
+    notice: `What it is given is sent to Anthropic, with Claude Code (${MODEL}). This uses the limit of your plan, and costs money if usage credits are turned on in your account.`,
     /** The environment cannot rule out the key that `/login` keeps for a Console account, which bills the API. */
     async check() {
       const answer = await run(["auth", "status"], "");
@@ -136,9 +136,9 @@ function read({ code, stdout, stderr }: Run): { answer: unknown; tokens: Tokens 
     output: used.reduce((sum, u) => sum + u.outputTokens, 0),
   };
   if (is_error && (api_error_status === 429 || /hit your .*limit|usage limit reached/i.test(said))) {
-    throw new LimitReached(`Claude Code reached a limit of your plan: ${said}. Run the same command again once it renews: what is already translated is kept.`);
+    throw new Refusal(`Claude Code reached a limit of your plan: ${said}. Run the same command again once it renews: what is already translated is kept.`);
   }
-  if (subtype === "error_max_structured_output_retries" || stop_reason === "refusal" || /safeguards flagged|Usage Policy|content filtering|output token maximum/.test(said)) {
+  if (subtype === "error_max_structured_output_retries" || stop_reason === "refusal" || (is_error && /safeguards flagged|Usage Policy|content filtering|output token maximum/.test(said))) {
     throw new UnusableAnswer(said || subtype, tokens);
   }
   if (is_error) throw new Refusal(`Claude Code stopped answering: ${said || subtype}. Run the same command again to continue.`);

@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
-import { writePackage } from "./book-package.ts";
+import { checkDestination, writePackage } from "./book-package.ts";
 import { toBook, visibleCharacters, type Book, type Section } from "./book.ts";
 import { savedAnswer } from "./choice.ts";
 import { CANCELLED, choose, type Terminal } from "./choose.ts";
@@ -64,6 +64,8 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   await checkEncoder(terminal.env);
 
   const output = resolve(options.output ?? defaultName(path, numbers, narrated.length));
+  // Before asking the language model, which uses up a limit, and the narration, which takes hours.
+  await checkDestination(output);
   const cover = await content.cover();
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
   const chapters = numbers.map((number) => narrated[number - 1]!);
@@ -72,7 +74,11 @@ export async function generate(path: string, options: GenerateOptions, { reader,
 
   // Before the narration, which takes hours: a limit or a missing login is found out in minutes.
   const translation = await cleaningUp(
-    () => translator.close(),
+    () => {
+      translator.close();
+      // What comes next may be an error, which would follow the progress on its line.
+      if (stdout.isTTY) stdout.write("\r\x1b[K");
+    },
     () =>
       translate({
         book,
@@ -114,7 +120,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
         chapters,
         details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
         narration,
-        meaning: translation.meaning,
+        translationOf: translation.translationOf,
         encode,
         onChapter: (chapter, durationMs) => {
           line.clear();
@@ -145,14 +151,15 @@ function clipped(text: string, most: number): string {
   return start.length > most ? `${start.slice(0, most).join("").trimEnd()}…` : text;
 }
 
-/** What translating used, and what it could not complete, which running it again does not change. */
+/** What translating used, and what it could not complete. */
 function reportTranslation({ requests, tokens, incomplete }: TranslationRun, narrated: Section[], stdout: Terminal["stdout"]): void {
   const count = (n: number) => n.toLocaleString("en");
   if (requests) stdout.write(`Translated in ${requests} ${requests === 1 ? "request" : "requests"}, which read ${count(tokens.input)} tokens and wrote ${count(tokens.output)}.\n`);
   if (!incomplete.length) return;
+  const numberOf = new Map(narrated.map((chapter, i) => [chapter, i + 1]));
   stdout.write(`${incomplete.length === 1 ? "This sentence is" : `These ${incomplete.length} sentences are`} not fully translated:\n`);
   for (const { chapter, text, missing } of incomplete) {
-    stdout.write(`\n  Chapter ${narrated.indexOf(chapter) + 1}  ${printable(text)}\n    ${missing ? `no meaning for ${printable(missing.map((word) => `"${word}"`).join(", "))}` : "no translation"}\n`);
+    stdout.write(`\n  Chapter ${numberOf.get(chapter)}  ${printable(text)}\n    ${missing ? `no meaning for ${printable(missing.map((word) => `"${word}"`).join(", "))}` : "no translation"}\n`);
   }
   stdout.write("\n");
 }

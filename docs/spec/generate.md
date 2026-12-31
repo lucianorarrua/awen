@@ -20,7 +20,7 @@ Chapters are numbered from 1, counting only what is narrated.
 
 ## What it does
 
-First the chapters are [translated](#translating). Then the Narrator reads them, [sentence by sentence](narration.md#passages), and each passage is [checked against its text](narration.md#checking-what-was-said). It shows how many passages are done and about how long is left, going by how long those of this run took, except the first, which also waits for the model to start. Then each chapter as it is done, with its length, and at the end where the package is and its size.
+First it checks that the package can be written where it goes, and that `ffmpeg` can write its audio. Then the chapters are [translated](#translating). After that the Narrator reads them, [sentence by sentence](narration.md#passages), and each passage is [checked against its text](narration.md#checking-what-was-said). It shows how many passages are done and about how long is left, going by how long those of this run took, except the first, which also waits for the model to start. Then each chapter as it is done, with its length, and at the end where the package is and its size.
 
 After that it says how many passages were said again, their share, and how long transcribing and saying again took in this run. Then it lists the passages a person should listen to, those that still differ: for each, the chapter, where it starts in the chapter's audio, rounded down to the second, its text, and which words were added, not heard or heard as others. Of a very long passage it shows the start, and the first of its differences.
 
@@ -34,11 +34,15 @@ The authors are those that the EPUB names, without those it says only did someth
 
 A language model translates every sentence of the chapters as it is used in the Book, and gives each word that carries meaning its meaning in that sentence and its pronunciation in the International Phonetic Alphabet. An expression, such as "give up", has one meaning for all its words, also when they are apart. Words with no meaning of their own where they are, such as articles, have none.
 
+For a Book whose language is plain `en`, the pronunciation is General American, whatever the accent of the Narrator. With a country, such as `en-GB`, the model is only told that language.
+
 The model is Claude Sonnet, asked through Claude Code (`claude -p`) with the subscription of whoever runs the command ([ADR 0004](../adr/0004-language-model-through-claude-code.md)). No API key reaches it, and it does not start unless Claude Code is signed in with a subscription and holds no key. Before sending anything it says that the text of the chapters goes to Anthropic, that this uses the plan's limit, and that it costs money if the account has usage credits turned on.
 
-Each request has about 300 words of one chapter, with the Book's and the chapter's titles and the sentences just before. Each answer is checked against its sentence before it is kept: a meaning is only taken for words that are in the sentence, each word once. A sentence whose answer does not fit, or that leaves a word that carries meaning without one, is asked for again, up to three times in all. Which words may have none is only known for English.
+The sentences are sent in batches of about 300 words of one chapter, with the Book's title and authors and the chapter's title. A sentence also comes with the three before it, unless the previous one is in the same request. Each answer is checked against its sentence before it is kept: a meaning is only taken for words that are in the sentence, each word once. A sentence whose answer does not fit, or that leaves a word that carries meaning without one, is asked for again, up to three times in all. Which words may have none is only known for English. Some of them, such as "have", "do", "will", "it" and "there", have a meaning in some sentences and not in others, so when the model leaves out one that has it, nothing notices.
 
-Each sentence is saved once it is complete, or after its last try, so what is finished is not asked for twice, and a run where everything was already translated asks nothing. At the end it says how many requests it made and how many tokens they read and wrote. Then it lists the sentences that are not fully translated, with the words that have no meaning. Those without any translation are asked for again in the next run.
+A request that gets no answer that can be used, such as one that the model's safeguards refuse, is not repeated as it was. It is split in halves, down to the sentence that causes it, which is left without translation and is not given as context to those that follow. A batch takes at most ten requests, counting those that ask again. What is left then keeps what it got, and the run goes on. It only stops when two batches in a row use up their ten requests with nothing that can be used, or when the whole run gets nothing and nothing was translated before.
+
+Each sentence is saved after every answer, with how many it took, so what is finished is not asked for twice and what is not goes on with the tries it had left. A request with no answer does not count as a try. A run where everything was already translated asks nothing. At the end it says how many requests it made and how many tokens they read and wrote. Then it lists the sentences that are not fully translated, with the words that have no meaning. Those without any translation are asked for again in the next run.
 
 ## When it cannot go on
 
@@ -59,7 +63,7 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | Claude Code is not installed, or is not on a subscription | that, and how to sign in |
 | The plan's limit is reached | when it renews, as Claude Code says it, and to run the same command again |
 | Another model than the one asked for answers | which one, and nothing of that answer is kept |
-| The model gives nothing that can be used | what it said |
+| The model gives nothing that can be used, in two whole batches in a row or in the whole run | what it said |
 | The output is a folder | that, and its full path |
 | `ffmpeg`, which writes the audio, is missing | that, before anything is said |
 | `ffmpeg` fails | that, and what it complained about |
