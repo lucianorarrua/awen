@@ -258,7 +258,7 @@ The voice. It appears only where the voice is, or where the reader stops to deci
 - **voice-quiet**: icons on the block, and the thread along a woven edge.
 - **voice-aside**: the translation on the block.
 - **edge**: the teeth of a woven edge. The same as `voice`, or a little lighter where `voice` and `ground` are too close to tell apart.
-- **press** / **press-ink**: the one filled button of a dock: play and pause, or "Import a book" in an empty Library.
+- **press** / **press-ink**: the one filled button of a dock: play and pause, or in the Library a word: "Import", "Delete" or "Import a book".
 
 ### Neutral
 - **ground** / **ink**: the page and its words.
@@ -396,7 +396,7 @@ While the voice leads, only the spoken sentence shows its icons. The others fade
 For TalkBack each sentence is one element that reads its text, with "Play from here" and "Translate" as custom actions, so that a long chapter does not have a thousand stops.
 
 ### Dock controls
-A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`; in an empty Library it is "Import a book". For 2 seconds after a tap, Repeat says "Previous".
+A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`; in the Library a word can take the place of its icon. For 2 seconds after a tap, Repeat says "Previous".
 
 ### Choices
 They open on top of the dock and close when one is taken. The chosen one differs by fill, weight and lines, not only by color. Sleep starts with a line that says what it does.
@@ -415,7 +415,7 @@ One at a time, in `voice` and `voice-ink`, across the top of the dock. What happ
 Library on the left; the chapter, the share heard and the minutes left in the center; settings on the right. On `ground`, with a line of `rule` below. It is there only while the voice is not leading.
 
 ### Book row
-Cover, title (up to 3 lines, whole on the Book's page), author (up to 2; several are joined with commas, and none leaves no line), progress line and a note: "56% heard · 7 of 12 chapters here", or "Not started". The whole row opens the Book.
+Cover, title (up to 3 lines, whole on the Book's page), author (up to 2; several are joined with commas, and none leaves no line), progress line and a note: "56% heard · 7 of 12 chapters here", "Not started · …" or "Finished · All 12 chapters here". A finished Book has its line full, and nothing else marks it. While two Books share title and authors, each has one more line under the author, in the type of a note: "Edition 1", "Edition 2", in the order they were imported. The whole row opens the Book.
 
 ### Progress line
 4dp, `rule` for the whole Book and `quiet` for what was heard, closed by 3dp of `ink`: the Dim Progress Rule. The note says it in words.
@@ -424,13 +424,16 @@ Cover, title (up to 3 lines, whole on the Book's page), author (up to 2; several
 The image of the Book Package, never cropped to another shape than 2:3 without keeping its center. In the dark it is drawn at 25% of its brightness (each sRGB channel times 0.25): white becomes `#404040`, which gives off no more light for its size than the play button with its icon, in either Palette, so that no cover is a bright area. A new Palette with a darker play button needs this value measured again. A Book without one gets a double frame of `ink`, 4dp in all, around the first letter of its title.
 
 ### Chapter row
-Title and a note: its minutes, "Heard" before them once it was, or "You are here" and the minutes left. The chapter the voice is in is turned over like the spoken sentence, with the edges of the Binding. A chapter that is not on the phone has its title in regular weight and says "Not on this phone · Import"; touching it imports. During an import it says only "Not on this phone" and does not answer; the words keep their room, so that no row moves.
+Title and a note: its minutes, "Heard" before them once it was, or "You are here" and the minutes left. The chapter the voice is in is turned over like the spoken sentence, with the edges of the Binding. A chapter that is not on the phone has its title in regular weight and says "Not on this phone · Import"; touching it imports. During an import it says only "Not on this phone" and does not answer; the words keep their room, so that no row moves. One that was heard and deleted says "Heard · Not on this phone · Import". No row is turned over once its chapter was heard to the end, or while it is not on the phone.
+
+### Deleting
+The last row of a Book's page, at least 64dp, says "Delete from this phone" in the type of a note, 600 and underlined; it is not there during an import, and its room stays empty. It changes the page in its place: "Done" instead of "Import" in the top bar, "34 min · 28 MB · Delete" in each chapter on the phone, a plain "Not on this phone" in the others, which do not answer, and in the dock "All chapters", the Book and its size, with "Delete" in the button. Only that button answers, not the whole dock. The import panel asks before anything is deleted, with "Keep" and "Delete". "Delete" has no color of its own: the question says what is lost.
 
 ### Continue
-The dock of the Library: "Continue" (or "Start"), the Book and its chapter with the minutes left, and play. The minutes go before the chapter title; the Book and the chapter take up to 2 lines each, 3 for the Book on its side. The whole dock answers. On a Book's page it is about that Book, and names the chapter. A Book not started starts at its first chapter on the phone. With an empty Library it is one button, "Import a book", in `press`, which is not there during an import.
+The dock of the Library: "Continue" (or "Start"), the Book and its chapter with the minutes left, and play. The minutes go before the chapter title; the Book and the chapter take up to 2 lines each, 3 for the Book on its side. The whole dock answers. When the next chapter is not on the phone, the button says "Import" (600, 15sp up to 18dp) in the same 88 by 64dp, and the words are "Next chapter not on this phone", the Book and the chapter; on a Book's page, "Next chapter", the chapter and "Not on this phone". During an import that button goes and the words stay where they are. A finished Book says "Finished", the Book and "Start again", and on its page "Start again" and the chapter, with play. On a Book's page it is about that Book, and names the chapter. A Book not started, or finished, starts at its first chapter on the phone. With an empty Library it is one button, "Import a book", in `press`, which is not there during an import.
 
 ### Import panel
-On top of the dock, in `voice`: what is happening or what happened, in bold, then why, and its actions at the lower right. While importing it has a 6dp bar, outlined in `voice-quiet` and filled with `voice-ink`, the share done and "Cancel". A 1dp line of `voice-quiet` closes it above and below, because `voice` and `dock` can be the same color; on its side it opens to the left of the dock, and the line is above and along the dock. Nothing else offers to import while one runs. It is the Library's notice, with room for a sentence.
+On top of the dock, in `voice`: what is happening or what happened, in bold, then why, and its actions at the lower right. While importing it has a 6dp bar, outlined in `voice-quiet` and filled with `voice-ink`, the share done and "Cancel". A 1dp line of `voice-quiet` closes it above and below, because `voice` and `dock` can be the same color; on its side it opens to the left of the dock, and the line is above and along the dock. Nothing else offers to import while one runs. Its words scroll inside beyond 34% of the screen, 60% on its side. It also asks before deleting. It is the Library's notice, with room for a sentence.
 
 ### Focus
 A 2dp outline in the color of the content, 4dp inside the edge.

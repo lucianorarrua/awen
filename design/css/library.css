@@ -23,6 +23,7 @@ a { text-decoration: none; }
 .by, .about-book p, .note { font-size: var(--small); line-height: 1.4; }
 .note { font-variant-numeric: tabular-nums lining-nums; }
 .books .note { margin-top: 6px; }
+.shelf .edition { margin-top: 0; }
 
 /* How much of the Book was heard: dim, and only its last mark is bright. */
 .heard-line { display: block; height: 4px; margin-top: 10px; background: var(--rule); }
@@ -46,15 +47,18 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.25); }
 @container (max-width: 20rem) { .about-book { grid-template-columns: minmax(0, 1fr); } }
 .chapters li + li { border-top: 1px solid var(--rule); }
 .chapters li.current, .chapters li.current + li { border-top-color: transparent; }
-.chapters :is(a, button) { display: block; width: 100%; min-height: 64px; padding: 12px 28px; text-align: start; }
+.chapters :is(a, button, div) { display: block; width: 100%; min-height: 64px; padding: 12px 28px; text-align: start; }
 .chapters b { display: block; font-size: var(--title); font-weight: 600; line-height: 1.3; hyphens: auto; }
 .chapters .note { display: block; margin-top: 2px; }
 /* A chapter that is not on the phone is lighter, and says so. */
 .chapters .absent b { font-weight: 400; }
-.chapters .absent u { font-weight: 600; text-underline-offset: 4px; }
+.shelf u { font-weight: 600; text-underline-offset: 4px; }
 /* A second import cannot start, so nothing offers one meanwhile. The words keep their room, and the rows do not move. */
 .chapters .absent button:disabled { cursor: default; }
 .absent button:disabled .offer { visibility: hidden; }
+/* After the chapters, the way to delete. */
+.remove { display: block; width: 100%; min-height: 64px; padding: 12px 28px; border-top: 1px solid var(--rule); font-size: var(--small); line-height: 1.4; text-align: start; }
+.remove:disabled { visibility: hidden; }
 /* The voice is in this one, so it is turned over, as the spoken sentence is. */
 .current { position: relative; --gutter: 17px; margin-block: 10px; color: var(--voice-ink); }
 .current::before { content: ""; position: absolute; background: var(--voice); }
@@ -65,11 +69,14 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.25); }
 .empty p { margin-top: 12px; font-size: min(1rem, 32px); line-height: 1.5; }
 
 /* The last Book read, under the right thumb. The whole of it continues. */
-.foot > a, .foot > .only { display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 12px; align-items: center; padding: 12px 12px 0 16px; }
+.foot > :is(a, button, .all, .only) { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 88px; gap: 12px; align-items: center; padding: 12px 12px 0 16px; text-align: start; }
 .foot :is(b, span) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.4; }
 .foot span { font-size: var(--label); }
 .foot b { font-size: var(--value); font-weight: 600; }
-.foot .play { display: grid; place-items: center; height: 64px; border-radius: 4px; background: var(--press); color: var(--press-ink); }
+.foot .play { display: grid; place-items: center; min-width: 0; height: 64px; font-size: var(--notice); font-weight: 600; border-radius: 4px; background: var(--press); color: var(--press-ink); }
+/* A second import cannot start: its button goes, and the words stay where they are. */
+.foot > :disabled { cursor: default; }
+.foot > :disabled .play { visibility: hidden; }
 .foot > .only { grid-template-columns: minmax(0, 1fr); padding-left: 12px; }
 .foot > .only:has(:disabled) { display: none; }
 .foot > .only button { min-height: 64px; border-radius: 4px; background: var(--press); color: var(--press-ink); font-size: var(--value); font-weight: 600; }
@@ -94,9 +101,9 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.25); }
 @media (orientation: landscape) and (max-height: 520px) {
   html { scroll-padding-bottom: calc(var(--panel-height, 0px) + 16px); }
   .shelf { max-width: 36rem; padding-bottom: calc(var(--panel-height, 0px) + 16px); }
-  .foot > a, .foot > .only { grid-template-columns: minmax(0, 1fr); padding: 0 8px; gap: 8px; }
+  .foot > :is(a, button, .all, .only) { grid-template-columns: minmax(0, 1fr); padding: 0 8px; gap: 8px; }
   .foot b { -webkit-line-clamp: 3; }
   /* Like the card of a word, it opens to the left of the dock. */
   .dock > .panel { position: absolute; right: 100%; bottom: 0; width: min(360px, 100vw - 168px); max-height: 100dvh; border-width: 1px 1px 0 0; }
-  .panel .why { max-height: 50dvh; }
+  .panel .why { max-height: 60dvh; }
 }
