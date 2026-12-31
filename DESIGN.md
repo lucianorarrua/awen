@@ -301,7 +301,7 @@ The voice. It appears only where the voice is, or where the reader stops to deci
 
 **The Dim Progress Rule.** In the dark, what was heard is drawn dim and only its last mark is bright. The screen must not get brighter as the reader gets sleepier.
 
-**The Sixteen Roles Rule.** A Palette is these sixteen roles, each with a light and a dark value. To add one, write its block in `design/css/palettes.css` and here, and run `node design/checks/contrast.mjs`. It requires 4.5:1 for text, 3:1 for icons and for the outline of the spoken block, and 1.5:1 for a woven edge, and that this file repeats the same values.
+**The Sixteen Roles Rule.** A Palette is these sixteen roles, each with a light and a dark value. To add one, write its block in `design/css/palettes.css` and here, add its name to `PALETTES` in `design/js/reader.js` and to the form in `design/index.html`, and run `node design/checks/contrast.mjs`. It requires 4.5:1 for text, 3:1 for icons and for the outline of the spoken block, and 1.5:1 for a woven edge, and that this file repeats the same values.
 
 In Compose, a Palette is an immutable class with these sixteen colors, provided through a `CompositionLocal`. Do not map them onto Material's color scheme: roles such as `voice-aside` or `unheard` have no equivalent there. Do not use dynamic color.
 
@@ -342,7 +342,7 @@ One column of text between two columns of controls: 48dp, the words, 48dp, with 
 - **Settings:** a panel from the bottom, at most 62% of the screen, with 18dp at its sides. The page above it stays in sight. On its side it stands on the right, 320dp wide over the dock, and the page takes the width that is left.
 - **On its side** (landscape, up to 520dp tall): the dock stands on the right, 168dp wide, and the text takes the rest without a maximum width. The choices and the word card open to its left.
 
-The spoken sentence is comfortable between 12% of the screen from the top, or 24dp under the top bar if that is lower, and 10% above the dock. When it is not, the page brings its top to 24% of the screen, or to the upper limit if the sentence is long.
+The spoken sentence is comfortable between 12% of the screen from the top, or 24dp under the top bar if that is lower, and 10% above the dock. When it is not, the page brings its top to 24% of the screen, or to the upper limit if the sentence is long. While the settings are open the zone is what they leave, from 16dp under the status bar to 16dp above the panel, and the page brings the sentence to its upper limit.
 
 Every target is at least 48 by 48dp, and those of the sentences fill their margin. Draw edge to edge, and keep the page, the top bar and the dock clear of the camera and the system bars.
 
@@ -356,7 +356,7 @@ The Library belongs to no Book, so its form is that of a Book that suggests noth
 
 ## Elevation & Depth
 
-Flat. There are no shadows, no blur and no transparency. Depth is color: the dock is darker than the page, and the spoken block is opaque and painted over the text. From back to front: page, spoken block, translation, top bar, dock.
+Flat. There are no shadows, no blur and no transparency. Depth is color: the dock is darker than the page, and the spoken block is opaque and painted over the text. From back to front: page, spoken block, translation, top bar, dock, settings panel.
 
 In Compose, set tonal and shadow elevation to 0 and do not use the ripple in the text; a plain change of color is enough.
 
@@ -428,7 +428,7 @@ It rises over the reading page from the control on the right of the top bar, and
 
 It is drawn by the Binding as the choices of the dock are, and so changes with it. Woven: the band and edge of the choices, the chosen option a patch of `ground`. Ruled: on `dock`, the options as bars, the chosen one filled with `voice` and closed by the double barline. Section headings are 600, 15sp; the name of each setting 400, 13sp.
 
-- **Text size:** a slider from 18 to 36 in steps of 2, with the number. The track is 4dp and the thumb a square bar of 8 by 28dp. A small and a large "A" at its ends, 48 by 48dp, take one step each. Woven: `voice-ink` over `voice-quiet`. Ruled: `heard` over `unheard`, with the thumb in `lit`. When the phone's font scale already makes the words 48dp, a line says so.
+- **Text size:** a slider from 18 to 36 in steps of 2, with the number. The track is 4dp and the thumb a square bar of 8 by 28dp. A small and a large "A" at its ends, 48 by 48dp, take one step each. At the end of the range its "A" is crossed out by a 2dp diagonal, 30dp long, and both are in `voice-quiet` (woven) or `heard` (ruled). The slider, woven: `voice-ink` over `voice-quiet`; ruled: `heard` over `unheard`, with the thumb in `lit`. When the phone's font scale already makes the words 48dp, a line says so.
 - **Theme:** Phone, Light and Dark, in one row.
 - **Binding:** one option each.
 - **Palette:** its `ground` and `voice` side by side, two patches of 12 by 22dp outlined in the color of the text, and its name. Options fill as many to a row as fit at 132dp, two on a 360dp phone, so that more Palettes only add rows.
@@ -473,8 +473,9 @@ A 2dp outline in the color of the content, 4dp inside the edge.
 - **Glide:** 700ms, sine in and out (`EaseInOutSine`). It starts 750ms before the next sentence and is over when the block turns.
 - **Fold:** 250ms with the curve of the turn. A translation opens and closes by its height and opacity, and the sentence that was touched stays where it is.
 - **Hear:** the waves of the icon go from 20% to full, 450ms twice, the second one 120ms later. In the app they last as long as the word.
+- **Settings:** 250ms with the curve of the turn. The panel comes in whole from the bottom, or from the right on its side, and leaves at once.
 - **Appear:** 150ms for choices, the word card, notices and the import panel, 200ms for the top bar.
-- **With animations removed on the phone:** no turn, fold or fades, and the page jumps with a 200ms fade.
+- **With animations removed on the phone:** no turn, fold, fades or entrance of the settings, and the page jumps with a 200ms fade.
 
 **The Still Page Rule.** Text moves only when the spoken words would leave the comfortable zone, or because the reader asked for something. Never two movements of the page at once.
 

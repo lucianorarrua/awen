@@ -42,8 +42,8 @@ html[data-binding="ruled"].large { --sign: var(--voice-ink); --under-sign: var(-
 @media (orientation: landscape) and (max-height: 520px) { [data-binding="ruled"] { --marks: 16; } }
 
 /* The settings are one more band, or one more sheet of bars, with what each binding draws for the choices. */
-[data-binding="woven"] .settings-panel { --filled: var(--voice-ink); --empty: var(--voice-quiet); --thumb: var(--voice-ink); --divider: var(--voice-quiet); }
-[data-binding="ruled"] .settings-panel { background: var(--dock); color: var(--dock-ink); border-top: 1px solid var(--unheard); --filled: var(--heard); --empty: var(--unheard); --thumb: var(--lit); --divider: var(--unheard); }
+[data-binding="woven"] .settings-panel { --filled: var(--voice-ink); --empty: var(--voice-quiet); --thumb: var(--voice-ink); --spent: var(--voice-quiet); --divider: var(--voice-quiet); }
+[data-binding="ruled"] .settings-panel { background: var(--dock); color: var(--dock-ink); border-top: 1px solid var(--unheard); --filled: var(--heard); --empty: var(--unheard); --thumb: var(--lit); --spent: var(--heard); --divider: var(--unheard); }
 @media (orientation: landscape) and (max-height: 520px) {
   [data-binding] .settings-panel { border-width: 0 0 0 1.5px; border-style: solid; }
   [data-binding="woven"] .settings-panel { border-color: var(--voice-quiet); }
