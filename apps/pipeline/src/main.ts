@@ -12,8 +12,9 @@ import { languageTag } from "./language.ts";
 import { mp3Encoder, opusEncoder, type Environment } from "./opus.ts";
 import { DECODERS, Refusal, UnreadableBook, UnreadableChoice, type Decoder } from "./ports.ts";
 import { zonos3 } from "./zonos3/model.ts";
-import { RELEASE, type Release } from "./zonos3/release.ts";
-import { setup } from "./zonos3/setup.ts";
+import { parakeet } from "./parakeet/model.ts";
+import { RELEASE } from "./release.ts";
+import { setup, type Release } from "./setup.ts";
 
 export type Io = Terminal & {
   stderr: Writable;
@@ -26,7 +27,8 @@ const USAGE = `Usage:
   awen narrator <book.epub> [options]
   awen generate <book.epub> --translate-to <language> [options]
 
-setup gets the voice model and builds what runs it. About 1.1 GB, once.
+setup gets the voice model and the transcriber that checks it, and builds what
+runs them. About 2 GB, once.
 
   --full-decoder             Also get the full decoder, another 2.2 GB
 
@@ -153,7 +155,7 @@ export async function main(args: string[], io: Io, release: Release = RELEASE): 
   }
 
   const data = dataFolder(io.env);
-  const tools = { reader: epubReader, progress: progressIn(data), model: zonos3(data, io.env), encode: opusEncoder(io.env) };
+  const tools = { reader: epubReader, progress: progressIn(data), model: zonos3(data, io.env), transcriber: parakeet(data, io.env), encode: opusEncoder(io.env) };
   const samplesFolder = (fingerprint: string) => join(data, "books", fingerprint, "samples");
   try {
     switch (command.name) {

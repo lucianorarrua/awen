@@ -62,7 +62,7 @@ node apps/pipeline/src/cli.ts inspect book.epub
 
 This shows the sections of a book and lets you choose which to narrate. What it keeps goes to `~/.local/share/awen`, or to the folder in `AWEN_DATA_DIR`. [What it does in detail](docs/spec/inspect.md).
 
-The voice is [ZONOS3-Mini](https://huggingface.co/Zyphra/ZONOS3-Mini), which runs on the laptop with no graphics card. Set it up once, which downloads about 1.1 GB and builds its server. It needs `git`, a C++ compiler, [Rust](https://rustup.rs) and `cmake` or [uv](https://docs.astral.sh/uv):
+The voice is [ZONOS3-Mini](https://huggingface.co/Zyphra/ZONOS3-Mini), which runs on the laptop with no graphics card. [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) checks what it says, and passages that do not match the text are said again. Set both up once, which downloads about 2 GB and builds their servers. It needs `git`, a C++ compiler, [Rust](https://rustup.rs) and `cmake` or [uv](https://docs.astral.sh/uv):
 
 ```sh
 node apps/pipeline/src/cli.ts setup
@@ -78,7 +78,7 @@ node apps/pipeline/src/cli.ts narrator book.epub
 node apps/pipeline/src/cli.ts generate book.epub --translate-to es
 ```
 
-This lets you choose chapters, narrates them and writes them to a `.awen` file in the current folder. It takes about as long as listening to it, or less when the laptop is idle. [What it does in detail](docs/spec/generate.md), [how it is narrated](docs/spec/narration.md), and [what is in the file](docs/spec/book-package.md).
+This lets you choose chapters, narrates them and writes them to a `.awen` file in the current folder. It can take longer than listening to it: a 15 minute chapter took 22 minutes, checking included, with other programs running. [What it does in detail](docs/spec/generate.md), [how it is narrated](docs/spec/narration.md), and [what is in the file](docs/spec/book-package.md).
 
 To check a change, run `pnpm typecheck` and `pnpm test` inside `apps/pipeline/`. When the format of the file changes on purpose, `pnpm sample` updates the shared sample.
 

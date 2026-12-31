@@ -1,4 +1,4 @@
-import type { OnPassage } from "./narration.ts";
+import type { Told } from "./narration.ts";
 import type { Terminal } from "./choose.ts";
 
 /** How often a line is written when there is no terminal to write over. */
@@ -8,7 +8,7 @@ const EVERY_MS = 30_000;
  * Says how many passages are done and how long is left, from how fast the ones of this run were said, leaving out the first.
  * In a terminal it writes over its own line.
  */
-export function estimator(sentences: { text: string }[], stdout: Terminal["stdout"], now = () => performance.now()): { passage: OnPassage; clear(): void } {
+export function estimator(sentences: { text: string }[], stdout: Terminal["stdout"], now = () => performance.now()): { passage(told: Pick<Told, "characters" | "ms">): void; clear(): void } {
   let left = sentences.reduce((sum, { text }) => sum + text.length, 0);
   let [done, characters, spent] = [0, 0, 0];
   let written = -Infinity;

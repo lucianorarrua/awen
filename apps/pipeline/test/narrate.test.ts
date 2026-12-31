@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,11 +9,14 @@ import { loudness } from "../src/loudness.ts";
 import { estimator } from "../src/progress-line.ts";
 import { layout } from "../src/zonos3/layout.ts";
 import { zonos3 } from "../src/zonos3/model.ts";
-import { installVoice, requests } from "./fake-voice.ts";
+import { parakeet } from "../src/parakeet/model.ts";
+import { breakTranscriber, installVoice, listened, mishear, requests } from "./fake-voice.ts";
+import { layout as transcriber } from "../src/parakeet/layout.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
 import { listen, openPackage } from "./packages.ts";
 import { run, save, tempFolder, type Options, type Result } from "./run.ts";
 
+const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
 const [ENTER, DOWN, ESCAPE] = ["\r", "\x1b[B", "\x1b"];
 const book: EpubOptions = {
   pages: {
@@ -197,10 +201,33 @@ test("does not keep what the model was cut in the middle of", async () => {
   await writeFile(endless, "0");
   const stopped = await generate(["--chapters", "2"]);
   assert.equal(stopped.code, 1);
-  assert.match(stopped.err, /could not say a sentence: it went on until it was cut \(it starts with "Two"\)/);
+  assert.match(stopped.err, /could not say a sentence of chapter 2 in 3 tries: it went on until it was cut \(it starts with "Two"\)/);
   await rm(endless);
   assert.equal((await generate(["--chapters", "2"])).code, 0);
-  assert.deepEqual((await requests(data)).asked.map(({ text }) => text), ["Two", "Two", "She slept until the evening came."]);
+  assert.deepEqual((await requests(data)).asked.map(({ text, seed }) => `${seed} ${text}`), ["1 Two", "2 Two", "3 Two", "1 Two", "1 She slept until the evening came."]);
+});
+
+test("tries another seed when the voice cannot say a sentence, and counts it as said again", async () => {
+  const { data, output, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await writeFile(join(layout(data).folder, "endless"), "10 1");
+  const result = await generate(["--chapters", "2"]);
+  assert.equal(result.err, "");
+  assert.match(result.out, /1 of 2 passages was said again \(50%\)\..*\nEvery passage was heard as it is written\.\n/);
+  assert.deepEqual((await requests(data)).asked.map(({ text, seed }) => `${seed} ${text}`).slice(0, 2), ["1 Two", "1 She slept until the evening came."]);
+  assert.deepEqual((await listened(data)).map(({ text, seed }) => `${seed} ${text}`), ["1 Two", "2 She slept until the evening came."]);
+  assert.equal((await openPackage(output)).chapters.length, 1);
+});
+
+test("does not try again when the voice stops", async () => {
+  const { data, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await writeFile(join(layout(data).folder, "crash"), "");
+  const result = await generate(["--chapters", "2"]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /^The voice model stopped\./);
+  const { starts, asked } = await requests(data);
+  assert.deepEqual([starts.length, asked.length], [1, 1]);
 });
 
 test("says again in halves what takes longer than its length says, and gives up when that does not help", async () => {
@@ -264,6 +291,107 @@ test("keeps the chapters that were generated while the samples were made", async
   assert.match(result.out, /Imogen is the Narrator/);
   const saved = JSON.parse(await readFile(path, "utf8"));
   assert.deepEqual([saved.narrator, saved.chapters], ["Imogen", chapters]);
+});
+
+test("says a sentence again when words are added or missing, keeps the best take and lists what to listen to", async () => {
+  const { data, output, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await mishear(data, {
+    "Alice sat down by the river.": ["Alice sat by the river."],
+    "She was very tired of it.": ["She was tired.", "She was very very tired of it.", "She very tired."],
+  });
+  const result = await generate(["--chapters", "1"]);
+  assert.equal(result.err, "");
+  assert.deepEqual((await listened(data)).map(({ text, seed }) => `${seed} ${text}`), ["1 One", "1 Alice sat down by the river.", "2 Alice sat down by the river.", "1 She was very tired of it.", "2 She was very tired of it.", "3 She was very tired of it."]);
+  assert.match(result.out, /2 of 3 passages were said again \(66\.7%\)\. Listening and saying again took 0:00:0\d\./);
+  assert.match(result.out, /Listen to this passage, which was still not heard as written:\n\n {2}Chapter 1 at 0:00:0\d {2}She was very tired of it\.\n {4}"very" added\n$/);
+  assert.equal((await openPackage(output)).chapters.length, 1);
+
+  // Nothing is said or heard twice, and the list is the same.
+  const again = await generate(["--chapters", "1"]);
+  assert.equal((await listened(data)).length, 6);
+  assert.equal((await requests(data)).asked.length, 6);
+  assert.match(again.out, /2 of 3 passages were said again \(66\.7%\)\.\nListen to this passage/);
+});
+
+test("lists where a passage starts rounded down, and not all of a very long one", async () => {
+  // The fake voice takes 0.07 seconds a character, so the second sentence starts at 7.51.
+  const first = `${"Alice sat down by it, ".repeat(4)}${"a".repeat(13)}.`;
+  const long = `She ${"was very tired of the river, ".repeat(20)}and slept.`;
+  const { data, narrator, generate } = await ready({ pages: { "1.xhtml": `<p>${first} ${long}</p>` } });
+  await narrator(["--choose", "rupert"]);
+  await mishear(data, { [long]: Array(3).fill(long.replaceAll("river", "reader")) });
+  const { out } = await generate(["--chapters", "1"]);
+  const [, time, shown, differences] = /Chapter 1 at (\S+) {2}(.*)\n {4}(.*)\n$/.exec(out)!;
+  assert.equal(time, "0:00:07");
+  assert.ok(shown!.length <= 201 && shown!.endsWith("…") && long.startsWith(shown!.slice(0, -1)));
+  assert.equal(differences, `${Array(8).fill('"river" heard as "reader"').join(", ")}, and 12 more`);
+});
+
+test("says once what is only heard spelled another way", async () => {
+  const { data, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await mishear(data, { "She slept until the evening came.": ["She slept until the eve ning came"] });
+  const result = await generate(["--chapters", "2"]);
+  assert.match(result.out, /0 of 2 passages were said again \(0%\).*\nEvery passage was heard as it is written\.\n/);
+});
+
+test("needs the transcriber before it generates", async () => {
+  const { data, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await rm(transcriber(data).server);
+  assert.match((await generate(["--chapters", "1"])).err, /transcriber.*not set up\. Run: awen setup/);
+  assert.equal((await requests(data)).asked.length, 0);
+});
+
+test("tells a name that opens a sentence by how the whole book uses it, also in chapters that are not generated", async () => {
+  const pages = { "1.xhtml": "<h1>One</h1><p>Oakshott looked up at him.</p>", "2.xhtml": "<h1>Two</h1><p>Then she asked Oakshott about it.</p>" };
+  const { data, narrator, generate } = await ready({ ...book, pages });
+  await narrator(["--choose", "rupert"]);
+  await mishear(data, { "Oakshott looked up at him.": ["Oakshot looked up at him."] });
+  assert.match((await generate(["--chapters", "1"])).out, /0 of 2 passages were said again/);
+});
+
+/** What a run leaves in the transcriber's folder only while it lasts. */
+const ownFiles = async (data: string): Promise<string[]> => (await readdir(transcriber(data).folder)).filter((name) => /^(passage|server)-/.test(name)).sort();
+
+test("stops when the transcriber crashes or answers something else", async () => {
+  const { data, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  for (const [fault, message, logged = /^/] of [
+    ["crash", /The transcriber stopped\. What it said is in .*server\.log/],
+    ["error", /^The transcriber could not hear a sentence: it answered with an error \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/, /^\nIt answered: out of memory\n$/],
+    ["nonsense", /^The transcriber could not hear a sentence: its answer was not understood \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/, /^\nIt answered: \{"words":\[\],"more":"a{1900,2000}\n$/],
+  ] as const) {
+    await breakTranscriber(data, fault);
+    const result = await generate(["--chapters", "1"]);
+    assert.equal(result.code, 1);
+    assert.match(result.err, message);
+    assert.match(await readFile(transcriber(data).serverLog, "utf8"), logged);
+    assert.deepEqual(await ownFiles(data), []);
+  }
+});
+
+test("does not wait forever for a transcriber that never answers", async () => {
+  const { data } = await ready();
+  await breakTranscriber(data, "silence");
+  const hearing = parakeet(data, { PATH: process.env.PATH }, 200);
+  await assert.rejects(hearing.transcribe(new Int16Array(100), 44_100), /The transcriber stopped\./);
+  hearing.close();
+  assert.deepEqual(await ownFiles(data), []);
+});
+
+test("leaves nothing of its own beside the transcriber when it is stopped", async () => {
+  const { data, file, output, narrator } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await breakTranscriber(data, "silence");
+  const child = spawn(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--output", output, "--chapters", "1"], { env: { PATH: process.env.PATH, AWEN_DATA_DIR: data } });
+  while ((await ownFiles(data)).length < 2) await new Promise((resolve) => setTimeout(resolve, 20));
+  // Another run at the same time has its own.
+  assert.deepEqual(await ownFiles(data), [`passage-${child.pid}.wav`, `server-${child.pid}.json`]);
+  child.kill("SIGINT");
+  assert.deepEqual(await once(child, "exit"), [130, null]);
+  assert.deepEqual(await ownFiles(data), []);
 });
 
 test("warns about chapters that another Narrator read", async () => {

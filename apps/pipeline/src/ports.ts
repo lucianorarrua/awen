@@ -76,8 +76,23 @@ export interface NarrationModel {
   readonly voices: readonly Voice[];
   /** Rejects with `Refusal` when it cannot narrate like this, so that a long job fails before it starts. */
   check(language: string, decoder: Decoder): Promise<void>;
-  /** One channel. The same request with the same seed is meant to sound the same. */
+  /**
+   * One channel. The same request with the same seed is meant to sound the same. Rejects with `Unsayable` when the
+   * model works but cannot say this text with this seed.
+   */
   say(text: string, how: Saying): Promise<Int16Array>;
+  /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
+  close(): void;
+}
+
+/** Writes down what is said, to check it against what should have been. */
+export interface Transcriber {
+  /** Changes whenever it could hear the same sound differently. */
+  readonly id: string;
+  /** Rejects with `Refusal` when it is not set up, so that a long job fails before it starts. */
+  check(): Promise<void>;
+  /** What one channel of speech says, in its own spelling. Rejects with `Unheard` when it does not answer with that. */
+  transcribe(samples: Int16Array, sampleRate: number): Promise<string>;
   /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
   close(): void;
 }
@@ -104,6 +119,33 @@ export type Encode = (samples: AsyncIterable<Int16Array>, sampleRate: number) =>
 /** Something that a person can solve. The message tells them how. */
 export class Refusal extends Error {}
 
+/** The model did not manage to say a text, and may with another seed. */
+export class Unsayable extends Refusal {
+  readonly reason: string;
+  readonly where: string;
+  /** @param where which sentence it was and what was tried, such as " of chapter 2 in 3 tries" */
+  constructor(reason: string, where = "") {
+    super(`The voice model could not say a sentence${where}: ${reason}`);
+    this.reason = reason;
+    this.where = where;
+  }
+}
+
+/** The transcriber answered, and not with what it heard. */
+export class Unheard extends Refusal {
+  readonly reason: string;
+  readonly log: string;
+  /** @param sentence what it was listening to, which the transcriber itself does not know */
+  constructor(reason: string, log: string, sentence?: string) {
+    super(`The transcriber could not hear a sentence: ${reason}${sentence === undefined ? "" : ` (${startOf(sentence)})`}. What it said is in ${log}.`);
+    this.reason = reason;
+    this.log = log;
+  }
+}
+
+/** Enough of a sentence to find it. */
+export const startOf = (sentence: string): string => `it starts with "${[...sentence.slice(0, 120)].slice(0, 60).join("")}"`;
+
 /** Keeps what has been worked out and decided about each Book between runs. */
 export interface Progress {
   saveBook(book: Book): Promise<void>;
@@ -116,6 +158,9 @@ export interface Progress {
   /** A passage as the model said it, so that it is never asked for twice. Undefined when it was not said yet. */
   loadPassage(fingerprint: string, key: string): Promise<Int16Array | undefined>;
   savePassage(fingerprint: string, key: string, samples: Int16Array, sampleRate: number): Promise<void>;
+  /** What a transcriber heard in a saved passage, so that it listens only once. */
+  loadHeard(fingerprint: string, key: string, transcriber: string): Promise<string | undefined>;
+  saveHeard(fingerprint: string, key: string, transcriber: string, text: string): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */

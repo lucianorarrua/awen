@@ -4,12 +4,12 @@ A Book is read aloud by a speech model on the laptop, [ZONOS3-Mini](../adr/0007-
 
 ## Setting up
 
-`setup` gets the model from where its authors publish it and builds the program that runs it. It is done once, and keeps everything in the data folder.
+`setup` gets the voice model, and the transcriber that [checks what it says](#checking-what-was-said), from where they are published, and builds the programs that run them. It is done once, and keeps everything in the data folder. The transcriber is [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), run by [audio.cpp](https://github.com/0xShug0/audio.cpp).
 
-- It downloads about 1.1 GB: the model, its small decoder and the codes of its English voices. `--full-decoder` adds the full decoder, another 2.2 GB.
-- It then gets the source of the model's server and builds it, which takes several minutes. That needs `git`, a C++ compiler, Rust's `cargo` 1.88 or later, `cmake` (or [uv](https://docs.astral.sh/uv), which provides it) and `ffmpeg`. It names everything that is missing, or too old in the case of `cargo`, before it downloads anything.
+- It downloads about 2 GB: the voice model, its small decoder, the codes of its English voices and the transcriber (0.9 GB). `--full-decoder` adds the full decoder, another 2.2 GB.
+- It then gets the source of the two servers and builds them, which takes several minutes. That needs `git`, a C++ compiler, Rust's `cargo` 1.88 or later, `cmake` (or [uv](https://docs.astral.sh/uv), which provides it) and `ffmpeg`. It names everything that is missing, or too old in the case of `cargo`, before it downloads anything.
 - Every file is checked against its size and its SHA-256, so a later run says whether they are still whole and gets again only what is not. The exception is a damaged full decoder: without `--full-decoder` it is not downloaded again, and `setup` finishes the rest, says so and gives the command that gets it. A download that was interrupted continues where it stopped.
-- The versions of the model and of the source are fixed, so the same command always gets the same voice.
+- The versions of the models and of the sources are fixed, so the same command always gets the same voice.
 
 ## Choosing the Narrator
 
@@ -40,7 +40,46 @@ The Narrator is kept in `narration.json`, in the Book's folder, with who read ea
 Each sentence is a passage: the model says it on its own. So where every sentence starts and ends is known, and where each word is said is not.
 
 - The silence that the model leaves around a passage is cut, and a pause follows: 0.3 seconds, or 0.6 after the last sentence of a paragraph, heading and so on.
-- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, `narrator` or `generate` stops and says so, and nothing of the sentence is kept.
+- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, the voice could not say the sentence: nothing of it is kept, and it is said again with another seed, up to 3 tries in all. When none works, `narrator` or `generate` stops and says how the sentence starts, and `generate` also its chapter. Any other failure of the model stops it at once.
 - The characters U+E000 to U+E00A are orders for the model's server, so those that a Book has are said as a space. The text of the Book does not change.
 - Every passage is levelled to -20 LUFS.
 - What the model said is kept in the data folder, named after the text, the voice, the decoder, the seed and the version of the model. So nothing is said twice: stopping and running the same command again continues where it left off, and a sample is reused by the chapter it comes from. They are WAV files, which take about 320 MB for each hour of audio.
+
+## Checking what was said
+
+The voice sometimes adds, drops or changes words. So when a chapter is generated, every passage is transcribed and compared with its text. Samples for choosing the Narrator are not checked.
+
+- When the two differ, the sentence is said again with another seed, up to 3 times in all. The take with the fewest wrong words is kept, the first of them when they are even.
+- A try in which the voice [could not say the sentence](#passages) counts as one of the 3, and the sentence as said again.
+- A passage that still differs after 3 tries does not stop the run. It goes on the list of passages to listen to.
+- A transcriber that stops, answers something else or takes more than 5 minutes over a sentence, ends the run. What was done is kept.
+- What was heard is kept beside the passage, so running again neither says nor transcribes anything twice, except the tries that could not be said, which left nothing to keep.
+
+### What does not count as a difference
+
+The transcriber spells what it hears in its own way, so a word only differs when it could not be that way of writing the same sounds. These are the same, and [the test cases](cases/heard.json) show each:
+
+- Capitals, punctuation, hyphens and accents.
+- Words written together or apart, such as "sixpence" and "six pence".
+- Numbers in digits or in words: years and other numbers said in two parts, such as "ten sixty-six", "seven forty-seven" and "twenty-five hundred", decades, ordinals, decimals, money, percentages, and digits one by one, with "oh" for a zero.
+- Fractions, such as "½", "1 1/2" and "one and a half", which is also "1.5".
+- Ranges, such as "1914–1918", with "to" or with nothing between the numbers.
+- Times, such as "10:00" and "ten o'clock", or "7:30" and "half past seven". A transcriber may also write "eleven o'clock" as "11", but a written "11" is not said with "o'clock".
+- A day beside its month said as an ordinal: "4 July" and "the fourth of July". Any other number is not.
+- Roman numerals of two letters or more, up to 89. One letter, I, V or X, is a number only after another word with a capital: "Henry V" is "Henry the fifth", and "World War I" is also "World War One", as after "Chapter", "Part" and the like.
+- The symbols `= + × ÷ − % & ° < > ≤ ≥ √ #`, a minus sign before a number, which may be "minus" or "negative", and the words that say them.
+- Contractions and the words they stand for, "lookin'", "'em", "dunno" and "rock 'n' roll", and abbreviations such as "Mr.", "Capt.", "e.g.", "&c.", "No. 5", "p. 5", "lb." and "km".
+- British and American spellings, such as "cheque" and "check" or "learnt" and "learned", older ones such as "shewed", "waggon" and "hallo", and a list of words that sound alike, such as "read" and "red".
+- A list of names that sound alike, such as "Sean" and "Shawn".
+- A name spelled another way: a letter in four apart, going by how it sounds, and none when it has fewer than five. An "s", "n", "ns" or "a" more or less at the end is never forgiven, nor "ian" in place of "a", since they make another word: "Germans" and "German", "American" and "America", "Robert" and "Roberta".
+
+A name is a word with a capital that is not a common word such as "The". A title has more than two words, without counting "Mr.", "Doctor" and the like, and all of them have a capital, except articles, prepositions and conjunctions. In a title, or opening a sentence or a quotation, any word has a capital, so there it is only a name when the whole Book, and not only the chapters being generated, uses it as one: with a capital in the middle of a sentence, and never without it there. Words in titles or all in capitals do not count for this.
+
+These are the same and still count as a difference, so the sentence is said again:
+
+- Roman numerals from 90, or with C, D or M.
+- A date with its parts in another order, such as "the fourth of July" and "July 4".
+- "½ million" and "half a million", and "$1.50" and "a dollar fifty".
+- A small raised number and its name, such as "x²" and "x squared".
+
+Any other word that is added, left out or changed is a difference.

@@ -2,6 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKBONE, DECODER_FILES, VOICES, voiceCodes } from "../src/zonos3/release.ts";
 import { layout } from "../src/zonos3/layout.ts";
+import { layout as transcriber } from "../src/parakeet/layout.ts";
+import { WEIGHTS } from "../src/parakeet/release.ts";
 
 /**
  * Answers as the real server did when it was tried, with a tone in place of speech: WAV, one channel, 44.1 kHz, with
@@ -35,8 +37,10 @@ require("node:http").createServer((request, response) => {
       return response.end("too long");
     }
     const quiet = rate / 2;
-    const endless = existsSync(join(folder, "endless")) ? Number(readFileSync(join(folder, "endless"), "utf8")) : Infinity;
-    // The file says above how many characters it never ends: the real one gives what it has when it gets to 2000 frames of 2940 samples, without the last nine.
+    if (existsSync(join(folder, "crash"))) process.exit(1);
+    const [most, seeds = Infinity] = existsSync(join(folder, "endless")) ? readFileSync(join(folder, "endless"), "utf8").split(" ").map(Number) : [Infinity];
+    const endless = asked.seed <= seeds ? most : Infinity;
+    // The file says above how many characters it never ends, and up to which seed when it is not with all: the real one gives what it has when it gets to 2000 frames of 2940 samples, without the last nine.
     const loud = asked.text.length > endless ? 1991 * 2940 - 2 * quiet : Math.round(rate * 0.07 * asked.text.length);
     const volume = 1000 + 5000 * (asked.text.length % 3);
     const samples = new Int16Array(loud + 2 * quiet);
@@ -45,6 +49,59 @@ require("node:http").createServer((request, response) => {
   });
 }).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
 `;
+
+/**
+ * Answers as the real transcriber did when it was tried: JSON with what was heard. It hears the last sentence that the
+ * voice above was asked for, as written unless `heard.json` says what each seed of it sounds like. A file called
+ * `fault` makes it fail in one of the ways of `Fault`.
+ */
+const TRANSCRIBER = `#!${process.execPath}
+const { appendFileSync, readFileSync, existsSync } = require("node:fs");
+const { join } = require("node:path");
+const folder = join(__dirname, "..", "..");
+const voice = join(folder, "..", "zonos3");
+const lines = (path) => (existsSync(path) ? readFileSync(path, "utf8").split("\\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
+const { port, models } = JSON.parse(readFileSync(process.argv[process.argv.indexOf("--config") + 1]));
+require("node:http").createServer((request, response) => {
+  if (request.url === "/v1/models") return response.end("{}");
+  let body = "";
+  request.on("data", (chunk) => (body += chunk));
+  request.on("end", () => {
+    const fault = existsSync(join(folder, "fault")) ? readFileSync(join(folder, "fault"), "utf8") : "";
+    if (fault === "crash") process.exit(1);
+    if (fault === "silence") return;
+    if (fault === "nonsense") return response.end(JSON.stringify({ words: [], more: "a".repeat(5000) }));
+    if (fault === "error") {
+      response.writeHead(500);
+      return response.end("out of memory");
+    }
+    const { model, file } = JSON.parse(body);
+    const sound = readFileSync(file);
+    const found = lines(join(voice, "requests.jsonl")).filter((one) => one.text !== undefined);
+    // The take it listens to is told by its length, which the fake voice makes depend on the text. A long one was said in pieces.
+    const seconds = (sound.length - 44) / 2 / 44100;
+    const saying = (count) => found.map((_, i) => found.slice(i, i + count)).findLast((pieces) => Math.abs(seconds - 0.6 - pieces.reduce((sum, { text }) => sum + 0.07 * text.length + 0.08, 0)) < 0.02);
+    const pieces = saying(1) ?? saying(2);
+    const asked = { text: pieces.map(({ text }) => text).join(" "), seed: pieces[0].seed };
+    appendFileSync(join(folder, "heard.jsonl"), JSON.stringify({ model, path: models[0].path, text: asked.text, seed: asked.seed }) + "\\n");
+    const script = existsSync(join(folder, "heard.json")) ? JSON.parse(readFileSync(join(folder, "heard.json"))) : {};
+    response.end(JSON.stringify({ text: script[asked.text]?.[asked.seed - 1] ?? asked.text }));
+  });
+}).listen(port, "127.0.0.1");
+`;
+
+/** What the fake transcriber should hear for each seed of a sentence. Those not given are heard as written. */
+export const mishear = (data: string, script: Record<string, string[]>): Promise<void> => writeFile(join(transcriber(data).folder, "heard.json"), JSON.stringify(script));
+
+/** It stops, never answers, answers something else, or says that it failed. */
+export type Fault = "crash" | "silence" | "nonsense" | "error";
+export const breakTranscriber = (data: string, fault: Fault): Promise<void> => writeFile(join(transcriber(data).folder, "fault"), fault);
+
+/** What the transcriber was asked to listen to, in order. */
+export async function listened(data: string): Promise<{ text: string; seed: number }[]> {
+  const text = await readFile(join(transcriber(data).folder, "heard.jsonl"), "utf8").catch(() => "");
+  return text.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+}
 
 /** A table of two rows of ten 32-bit integers, as NumPy writes it. */
 function codes(): Buffer {
@@ -64,6 +121,11 @@ export async function installVoice(data: string, { fullDecoder = false } = {}): 
   await writeFile(paths.server, SERVER, { mode: 0o755 });
   for (const file of [BACKBONE, DECODER_FILES.small, ...(fullDecoder ? [DECODER_FILES.full] : [])]) await writeFile(join(paths.models, file), "");
   for (const { file } of VOICES) await writeFile(join(paths.models, voiceCodes(file)), codes());
+  const hearing = transcriber(data);
+  await mkdir(join(hearing.server, ".."), { recursive: true });
+  await mkdir(join(hearing.models, WEIGHTS, ".."), { recursive: true });
+  await writeFile(hearing.server, TRANSCRIBER, { mode: 0o755 });
+  await writeFile(join(hearing.models, WEIGHTS), "");
 }
 
 export type Request = { args?: string[]; text: string; seed: number; decoder: string; speaker_reference_codes: number[][] };
