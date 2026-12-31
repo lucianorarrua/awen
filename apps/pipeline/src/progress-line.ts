@@ -5,13 +5,14 @@ import type { Terminal } from "./choose.ts";
 const EVERY_MS = 30_000;
 
 /**
- * Says how many passages are done and how long is left, from how fast the ones of this run were said.
+ * Says how many passages are done and how long is left, from how fast the ones of this run were said, leaving out the first.
  * In a terminal it writes over its own line.
  */
 export function estimator(sentences: { text: string }[], stdout: Terminal["stdout"], now = () => performance.now()): { passage: OnPassage; clear(): void } {
   let left = sentences.reduce((sum, { text }) => sum + text.length, 0);
   let [done, characters, spent] = [0, 0, 0];
   let written = -Infinity;
+  let started = false;
   const clear = () => {
     if (stdout.isTTY) stdout.write("\r\x1b[K");
   };
@@ -22,6 +23,11 @@ export function estimator(sentences: { text: string }[], stdout: Terminal["stdou
       left -= length;
       // What had already been said takes no time, so it says nothing about how fast the rest will go.
       if (ms === undefined) return;
+      // The first one said also waits for the model to start, which only happens once.
+      if (!started) {
+        started = true;
+        return;
+      }
       characters += length;
       spent += ms;
       const time = `${done} of ${sentences.length} passages, ${left ? `about ${duration((left * spent) / characters)} left` : "finishing"}`;

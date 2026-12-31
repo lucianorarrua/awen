@@ -20,7 +20,7 @@ Chapters are numbered from 1, counting only what is narrated.
 
 ## What it does
 
-The Narrator reads the chapters, [sentence by sentence](narration.md#passages). It shows how many passages are done and about how long is left, going by how long those of this run took. Then each chapter as it is done, with its length, and at the end where the package is and its size.
+The Narrator reads the chapters, [sentence by sentence](narration.md#passages). It shows how many passages are done and about how long is left, going by how long those of this run took, except the first, which also waits for the model to start. Then each chapter as it is done, with its length, and at the end where the package is and its size.
 
 When chapters generated before were read by another Narrator, and are not among those of this run, it warns and lists them. An existing package with the same name is replaced, but only once the new one is complete: when something fails or the command is stopped, the old one stays as it was and nothing else is left behind. The passages that were already said are kept, so running it again continues from there.
 

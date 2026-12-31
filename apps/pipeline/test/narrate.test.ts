@@ -104,7 +104,7 @@ test("narrates each sentence with the Narrator, all of them equally loud", async
   const result = await generate(["--chapters", "1"]);
   assert.equal(result.err, "");
   assert.match(result.out, /read by Thaddeus\./);
-  assert.match(result.out, /1 of 3 passages, about \d+ min left/);
+  assert.match(result.out, /2 of 3 passages, about \d+ min left/);
 
   const { starts, asked } = await requests(data);
   assert.equal(starts.length, 1);
@@ -186,14 +186,17 @@ test("estimates the time left from what it took to say the passages of this run"
   let out = "";
   let time = 0;
   const stdout = { isTTY: false, write: (text: string) => (out += text) } as never;
-  const line = estimator(["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc", "dddddddddd"].map((text) => ({ text })), stdout, () => time);
+  const line = estimator(["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc", "dddddddddd", "eeeeeeeeee"].map((text) => ({ text })), stdout, () => time);
   line.passage({ characters: 10, ms: undefined });
+  // The first one said also waits for the model to start, so it says nothing about the rest.
+  line.passage({ characters: 10, ms: 600_000 });
+  assert.equal(out, "");
   line.passage({ characters: 10, ms: 90_000 });
   time += 1000;
   line.passage({ characters: 10, ms: 90_000 });
   time += 60_000;
   line.passage({ characters: 10, ms: 90_000 });
-  assert.equal(out, "  2 of 4 passages, about 3 min left\n  4 of 4 passages, finishing\n");
+  assert.equal(out, "  3 of 5 passages, about 3 min left\n  5 of 5 passages, finishing\n");
 });
 
 test("measures loudness as the standard does", () => {
