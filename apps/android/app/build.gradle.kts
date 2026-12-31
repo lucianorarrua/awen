@@ -59,6 +59,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     testImplementation(libs.junit)
+    testImplementation(libs.compose.ui.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.media3.test.utils.robolectric)
     robolectricAndroid(libs.robolectric.android.all)

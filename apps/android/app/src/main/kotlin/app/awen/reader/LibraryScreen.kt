@@ -74,9 +74,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -243,8 +247,9 @@ private fun Chapters(book: Book, canImport: Boolean, actions: LibraryActions, mo
 @Composable
 private fun AboutBook(book: Book) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp)) {
-        // With no room for some 20 characters beside the cover, the title goes under it.
-        val under = maxWidth - 112.dp < with(LocalDensity.current) { 180.sp.toDp() }
+        // With no room for some 20 characters of 16sp beside the cover, the title goes under it.
+        // Scaled from 16sp: Android barely scales a size as large as the whole line.
+        val under = maxWidth - 112.dp < with(LocalDensity.current) { 16.sp.toDp() * 11.25f }
         val about: @Composable () -> Unit = {
             Column {
                 Ink(book.title, words(22f, 28f, 600, book.language), Modifier.semantics { heading() })
@@ -308,10 +313,18 @@ private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, actions
         if (note != null) {
             Ink(note, words(14f, 20f), Modifier.padding(top = 2.dp), color = ink)
         } else {
-            Row(Modifier.padding(top = 2.dp)) {
-                Ink(stringResource(R.string.not_on_phone), words(14f, 20f))
-                Ink(stringResource(R.string.import_action), words(14f, 20f, 600).copy(textDecoration = TextDecoration.Underline))
-            }
+            // One sentence, so that with large text "Import" moves to the next line whole.
+            val absent = stringResource(R.string.not_on_phone)
+            val action = stringResource(R.string.import_action)
+            Text(
+                buildAnnotatedString {
+                    append(absent)
+                    withStyle(SpanStyle(fontWeight = FontWeight(600), textDecoration = TextDecoration.Underline)) { append(action) }
+                },
+                Modifier.padding(top = 2.dp),
+                color = palette.ink,
+                style = words(14f, 20f),
+            )
         }
     }
 }
