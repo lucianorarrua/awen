@@ -55,6 +55,7 @@ BOOK = "awen test book"
 PACKAGE = f"{BOOK}.awen"
 # In a folder of its own: another one for each change of what the package has.
 PACKAGE_FILE = CACHE / "package-2" / PACKAGE
+PICKER_SCROLLS = 40
 PIN = "1234"
 CALLER = "5551234"
 
@@ -629,6 +630,24 @@ def pick_package():
         time.sleep(1)
         tap("Downloads")
         time.sleep(1)
+        scroll_to_package()
+
+
+def scroll_to_package():
+    """Downloads can hold more files than fit on the screen."""
+    before = None
+    for _ in range(PICKER_SCROLLS):
+        nodes = dump_screen()
+        if find(nodes, PACKAGE) is not None:
+            return
+        now = [(node.get("text"), node.get("bounds")) for node in nodes]
+        if now == before:
+            raise Failure(f"{PACKAGE!r} is not in Downloads, seen to its end in the file picker")
+        before = now
+        # Less than a screen and slowly, so that no file is passed over.
+        device.shell("input swipe 540 1900 540 900 1000")
+        time.sleep(1)
+    raise Failure(f"{PACKAGE!r} was not found in Downloads after scrolling {PICKER_SCROLLS} times. Delete old files there.")
 
 
 def shows(text):
