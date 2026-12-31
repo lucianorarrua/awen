@@ -84,6 +84,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -272,9 +273,9 @@ private fun Modifier.press(color: Color, onClick: () -> Unit): Modifier {
         .focusOutline(color, focused)
 }
 
-private fun Modifier.focusOutline(color: Color, focused: Boolean): Modifier = drawBehind {
+private fun Modifier.focusOutline(color: Color, focused: Boolean, inside: Dp = 4.dp): Modifier = drawBehind {
     if (focused) {
-        val inset = 4.dp.toPx()
+        val inset = inside.toPx()
         drawRect(color, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(2.dp.toPx()))
     }
 }
@@ -678,7 +679,7 @@ private fun ImportPanel(
         line()
         Column(
             Modifier.align(Alignment.CenterHorizontally).widthIn(max = 480.dp).fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
         ) {
             val body = chrome(15f, 18f)
             val source = remember { MutableInteractionSource() }
@@ -686,25 +687,30 @@ private fun ImportPanel(
             // Like everything that is pressed, it takes the focus only from a keyboard.
             val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
             Column(
-                Modifier.heightIn(max = maxWords)
+                // The margin above and below is room for the outline, and does not count as words.
+                Modifier.heightIn(max = maxWords + 8.dp)
                     .focusRequester(focus.words).focusProperties { canFocus = keyboard }.focusable(interactionSource = source)
-                    .focusOutline(palette.voiceInk, focused)
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)
+                    .focusOutline(palette.voiceInk, focused, inside = 1.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .verticalScroll(rememberScrollState())
                     .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
             ) {
                 Text(title, color = palette.voiceInk, style = chrome(15f, 18f, 700))
                 if (text.isNotEmpty()) Text(text, color = palette.voiceInk, style = body)
             }
             if (state is ImportState.Running) ImportProgress(state, size)
-            FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+            FlowRow(Modifier.fillMaxWidth().padding(top = if (state is ImportState.Running) 4.dp else 0.dp), horizontalArrangement = Arrangement.End) {
+                // Once pressed, "Cancel" goes. Its place stays, and the focus with it, until the import ends.
+                val gone = state is ImportState.Running && state.cancelling
                 keys.forEachIndexed { i, (label, onClick) ->
                     Box(
                         Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
                             .then(if (i == 0) Modifier.focusRequester(focus.action) else Modifier)
-                            .press(palette.voiceInk, onClick = onClick).padding(horizontal = 12.dp),
+                            .then(if (gone) Modifier.semantics { disabled() } else Modifier)
+                            .press(palette.voiceInk) { if (!gone) onClick() }.padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(stringResource(label), color = palette.voiceInk, style = chrome(15f, 18f, 600))
+                        Text(stringResource(label), color = if (gone) Color.Transparent else palette.voiceInk, style = chrome(15f, 18f, 600))
                     }
                 }
             }
@@ -731,7 +737,7 @@ private fun ImportProgress(state: ImportState.Running, size: (Long) -> String) {
     val share = total?.let { (state.read.toFloat() / it).coerceIn(0f, 1f) }
     val name = stringResource(R.string.imported_share)
     Box(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp).height(6.dp)
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp).height(6.dp)
             .semantics {
                 contentDescription = name
                 progressBarRangeInfo = if (share != null) ProgressBarRangeInfo(share, 0f..1f) else ProgressBarRangeInfo.Indeterminate

@@ -18,7 +18,13 @@ sealed interface ImportState {
     val name: String
 
     /** The name is empty until the provider of the file gives it. */
-    data class Running(override val name: String, val read: Long, val size: Long?) : ImportState
+    data class Running(
+        override val name: String,
+        val read: Long,
+        val size: Long?,
+        /** Whether it was asked to stop. It takes a moment, and can still end in another way. */
+        val cancelling: Boolean = false,
+    ) : ImportState
 
     data class Finished(val file: Uri, override val name: String, val result: ImportResult) : ImportState
 
@@ -48,7 +54,7 @@ class Importer(private val context: Context, private val library: Library) {
             // A provider can fail here too, and the import then tells why.
             val (name, size) = runCatching { describe(file) }.getOrDefault(file.lastPathSegment.orEmpty() to null)
             fun report(read: Long) = main.post {
-                if (cancelled === cancel && state is ImportState.Running) state = ImportState.Running(name, read, size)
+                if (cancelled === cancel && state is ImportState.Running) state = ImportState.Running(name, read, size, cancel.get())
             }
             report(0)
             var reported = 0L
@@ -75,7 +81,11 @@ class Importer(private val context: Context, private val library: Library) {
         }
     }
 
-    fun cancel() = cancelled.set(true)
+    fun cancel() {
+        val running = state as? ImportState.Running ?: return
+        cancelled.set(true)
+        state = running.copy(cancelling = true)
+    }
 
     fun dismiss() {
         if (state is ImportState.Running) return

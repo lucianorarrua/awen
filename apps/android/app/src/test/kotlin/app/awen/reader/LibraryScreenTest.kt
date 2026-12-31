@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -68,12 +69,13 @@ class LibraryScreenTest {
         Book("1-a", "Alice’s Adventures in Wonderland", listOf("Lewis Carroll"), "en", null, null, listOf(missing), 0, false)
 
     private var picks = 0
+    private var cancels = 0
     private var importing by mutableStateOf<ImportState?>(null)
     private lateinit var input: InputModeManager
 
     private fun show(book: Book = this.book, onBook: Boolean = true) = compose.setContent {
         input = LocalInputModeManager.current
-        val actions = LibraryActions({}, {}, { _, _ -> }, { _, _ -> }, { picks++ }, {}, { importing = null }, {}, {})
+        val actions = LibraryActions({}, {}, { _, _ -> }, { _, _ -> }, { picks++ }, { cancels++ }, { importing = null }, {}, {})
         LibraryScreen(listOf(book), book.takeIf { onBook }, importing, actions)
     }
 
@@ -139,6 +141,25 @@ class LibraryScreenTest {
         says("a.awen could not be imported").assertIsFocused()
         compose.runOnIdle { importing = null }
         row.assertIsFocused()
+    }
+
+    @Test
+    fun `Cancel answers at once and only once, and keeps its place and the focus`() {
+        importing = ImportState.Running("a.awen", 1, 2)
+        show(waiting)
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        val cancel = says("Cancel")
+        cancel.performSemanticsAction(SemanticsActions.RequestFocus)
+        val place = cancel.getUnclippedBoundsInRoot()
+
+        cancel.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { importing = ImportState.Running("a.awen", 1, 2, cancelling = true) }
+        cancel.assertIsNotEnabled().assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(1, cancels)
+        assertEquals(place, cancel.getUnclippedBoundsInRoot())
+        compose.runOnIdle { importing = ImportState.Finished(Uri.EMPTY, "a.awen", ImportResult.Damaged) }
+        says("a.awen could not be imported").assertIsFocused()
     }
 
     @Test

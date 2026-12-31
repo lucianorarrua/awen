@@ -95,7 +95,7 @@ sealed interface ImportResult {
     /** What the Library keeps about this Book cannot be read. Going on would delete its chapters. */
     data object UnreadableBook : ImportResult
 
-    /** [needed] is null when the size of the package is not known. */
+    /** [needed] is null when it is not known, or the package alone would fit. */
     data class NoSpace(val needed: Long?, val free: Long) : ImportResult
 
     data object Cancelled : ImportResult
@@ -234,7 +234,8 @@ class Library(
             extracted.deleteRecursively()
             val left = freeSpace()
             if (left < SPARE_BYTES || failure.cause?.message?.contains("ENOSPC") == true) {
-                ImportResult.NoSpace(size, left)
+                // The size is that of the package, compressed. When that much is free it explains nothing.
+                ImportResult.NoSpace(size?.takeIf { it > left }, left)
             } else {
                 ImportResult.Damaged
             }

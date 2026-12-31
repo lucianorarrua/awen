@@ -253,6 +253,15 @@ class LibraryTest {
 
         assertEquals(ImportResult.NoSpace(needed = null, free = 0), result)
         assertEquals(emptyList(), library.books())
+
+        // Its compressed size would fit, so it is not what it needs.
+        val nearlyFull = Library(temp, freeSpace = { 1_000_000 })
+        assertEquals(ImportResult.NoSpace(null, 1_000_000), sample.inputStream().use { nearlyFull.import(it, size = 700_000) })
+
+        // Other apps can take the space that was free at the start.
+        val left = mutableListOf(1_000_000L, 5_000L)
+        val filling = Library(temp, freeSpace = { left.removeAt(0) })
+        assertEquals(ImportResult.NoSpace(700_000, 5_000), sample.inputStream().use { filling.import(it, size = 700_000) })
     }
 
     @Test

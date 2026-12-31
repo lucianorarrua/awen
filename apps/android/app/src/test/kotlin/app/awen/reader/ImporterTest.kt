@@ -8,9 +8,13 @@ import android.net.Uri
 import android.os.Looper
 import android.provider.OpenableColumns
 import app.awen.core.ImportResult
+import java.io.InputStream
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -48,15 +52,50 @@ class ImporterTest {
         val file = Uri.parse("content://app.awen.test/1")
 
         importer.start(file)
-        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
-        while (importer.state !is ImportState.Finished) {
-            check(System.nanoTime() < deadline) { "Still importing after 10 seconds" }
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(5)
-        }
+        waitUntil { importer.state is ImportState.Finished }
 
         assertEquals(ImportState.Finished(file, "a.awen", ImportResult.Damaged), importer.state)
         assertNotEquals(null, provider.asked)
         assertNotEquals(Looper.getMainLooper().thread, provider.asked)
+    }
+
+    private fun waitUntil(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "Still waiting after 10 seconds" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+    }
+
+    @Test
+    fun `cancelling shows at once, before the import has stopped`() {
+        val app = RuntimeEnvironment.getApplication() as AwenApp
+        val file = Uri.parse("content://app.awen.slow/1")
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        // A read that lasts until the test says so.
+        shadowOf(app.contentResolver).registerInputStream(file, object : InputStream() {
+            override fun read(): Int {
+                reading.countDown()
+                release.await()
+                return -1
+            }
+        })
+        app.importer.start(file)
+        assertTrue(reading.await(10, TimeUnit.SECONDS))
+
+        app.importer.cancel()
+        assertTrue((app.importer.state as ImportState.Running).cancelling)
+        // The name arrives after it, and does not bring "Cancel" back.
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue((app.importer.state as ImportState.Running).cancelling)
+
+        release.countDown()
+        // It was at the end of the file, so what it tells is what happened, and not that it was cancelled.
+        waitUntil { app.importer.state !is ImportState.Running }
+        assertEquals(ImportResult.Damaged, (app.importer.state as ImportState.Finished).result)
+        app.importer.cancel()
+        assertTrue(app.importer.state is ImportState.Finished)
     }
 }
