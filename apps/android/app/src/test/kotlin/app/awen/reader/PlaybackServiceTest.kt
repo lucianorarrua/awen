@@ -1,7 +1,6 @@
 package app.awen.reader
 
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
@@ -13,7 +12,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import app.awen.core.PlaybackMemory
 import java.io.File
+import java.nio.ByteBuffer
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -69,6 +70,31 @@ class PlaybackServiceTest {
     }
 
     @Test
+    fun `a previous track button does nothing on a file that cannot jump`() {
+        val controller = startAndConnect()
+        controller.choose(unseekableFile(seconds = 60))
+        controller.play()
+        waitUntil { controller.currentPosition > 2_000 }
+        controller.pause()
+        settle()
+        val place = controller.currentPosition
+
+        press(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        settle()
+
+        // The position can still settle a little after a pause, but it cannot go back.
+        assertTrue("at ${controller.currentPosition}", controller.currentPosition in place..place + 1_000)
+    }
+
+    /** Android can kill the process without stopping the service first. */
+    @Test
+    fun `a jump is remembered at once`() {
+        startAndConnect().chooseAt(30_000)
+
+        assertEquals(30_000L, PlaybackMemory(PreferencesPlaybackStorage(app)).resumePoint?.positionMs)
+    }
+
+    @Test
     fun `a plain AAC file can skip forward and back`() {
         val controller = startAndConnect()
         controller.chooseAt(30_000)
@@ -105,7 +131,8 @@ class PlaybackServiceTest {
         startService()
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
         val controller = connect()
-        settle()
+        // The screen gets the restored audio ready. Nobody has pressed play.
+        waitUntil { controller.playbackState == Player.STATE_READY }
 
         controller.seekForward()
         settle()
@@ -122,6 +149,8 @@ class PlaybackServiceTest {
     fun `a play button starts the service when there is audio to continue`() {
         startAndConnect().chooseAt(30_000)
         stopService()
+        // Playing may have started the service already, which is not what this test is about.
+        shadowOf(app).clearStartedServices()
 
         pressWithNoService(KeyEvent.KEYCODE_MEDIA_PLAY)
 
@@ -236,13 +265,60 @@ class PlaybackServiceTest {
             (((length and 7) shl 5) or 0x1F).toByte(),
             0xFC.toByte(),
         )
-        val file = File((app as Context).cacheDir, "tone.aac")
+        val file = File(app.cacheDir, "tone.aac")
         file.outputStream().buffered().use { out ->
             repeat(seconds * 44_100 / 1024) {
                 out.write(header)
                 out.write(ByteArray(payload))
             }
         }
+        return file
+    }
+
+    /** A Matroska file of silence with no cues, the index that jumping in it would need. */
+    private fun unseekableFile(seconds: Int): File {
+        fun element(id: Long, vararg content: ByteArray): ByteArray {
+            val body = content.fold(ByteArray(0), ByteArray::plus)
+            val name = ByteBuffer.allocate(8).putLong(id).array().dropWhile { it == 0.toByte() }
+            val size = ByteBuffer.allocate(8).putLong(body.size.toLong() or (1L shl 56)).array()
+            return name.toByteArray() + size + body
+        }
+        fun number(id: Long, value: Long) = element(id, ByteBuffer.allocate(8).putLong(value).array())
+        fun text(id: Long, value: String) = element(id, value.toByteArray())
+
+        val track = element(
+            0xAE,
+            number(0xD7, 1),
+            number(0x73C5, 1),
+            number(0x83, 2), // audio
+            text(0x86, "A_PCM/INT/LIT"),
+            element(
+                0xE1,
+                element(0xB5, ByteBuffer.allocate(8).putDouble(8_000.0).array()),
+                number(0x9F, 1),
+                number(0x6264, 16),
+            ),
+        )
+        // One block of 100 ms: track 1, its time within the cluster, a key frame, the samples.
+        fun block(index: Int) = element(
+            0xA3,
+            byteArrayOf(0x81.toByte()),
+            ByteBuffer.allocate(2).putShort((index * 100).toShort()).array(),
+            byteArrayOf(0x80.toByte()),
+            ByteArray(1_600),
+        )
+        val clusters = (0 until seconds).map { second ->
+            element(0x1F43B675, number(0xE7, second * 1_000L), *Array(10, ::block))
+        }
+        val file = File(app.cacheDir, "silence.mka")
+        file.writeBytes(
+            element(0x1A45DFA3, text(0x4282, "matroska")) + element(
+                0x18538067,
+                element(0x1549A966, number(0x2AD7B1, 1_000_000)),
+                element(0x1654AE6B, track),
+                *clusters.toTypedArray(),
+            ),
+        )
         return file
     }
 }

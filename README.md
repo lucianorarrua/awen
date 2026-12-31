@@ -40,7 +40,7 @@ Each computer signs the APK with its own key, so an APK built elsewhere installs
 ### Check it
 
 ```sh
-./gradlew :core:test :app:lintDebug
+./gradlew :core:test :app:testDebugUnitTest :app:lintDebug
 ```
 
 To try playback on an emulator, with the screen locked, a call, a restart and so on:
