@@ -1,11 +1,18 @@
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import "./guard.ts";
 import { PassThrough } from "node:stream";
 import { main } from "../src/main.ts";
+import { fakeClaude } from "./fake-claude.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
 
 export const tempFolder = (): Promise<string> => mkdtemp(join(tmpdir(), "awen-test-"));
+
+const claude = await fakeClaude();
+
+/** A PATH where `claude` is the fake one. Without it, `guard.ts` leaves only one that fails. */
+export const withClaude = (path = process.env.PATH): string => `${claude.folder}${delimiter}${path}`;
 
 export type Result = { code: number; out: string; err: string; data: string };
 
@@ -42,7 +49,7 @@ export async function run(args: string[], options: Options = {}): Promise<Result
     setTimeout(next, 5);
   });
   stderr.on("data", (chunk) => (err += chunk));
-  const code = await main(args, { stdin, stdout, stderr, env: { PATH: process.env.PATH, AWEN_DATA_DIR: data, ...options.env } });
+  const code = await main(args, { stdin, stdout, stderr, env: { PATH: withClaude(), AWEN_DATA_DIR: data, ...options.env } });
   await new Promise(setImmediate);
   return { code, out, err, data };
 }

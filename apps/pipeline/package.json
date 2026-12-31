@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "test": "node --test --test-timeout=20000 'test/**/*.test.ts'",
+    "test": "node --import ./test/guard.ts --test --test-timeout=20000 'test/**/*.test.ts'",
     "sample": "node test/update-sample.ts"
   },
   "dependencies": {

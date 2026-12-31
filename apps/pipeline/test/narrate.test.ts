@@ -14,7 +14,7 @@ import { breakTranscriber, installVoice, listened, mishear, requests } from "./f
 import { layout as transcriber } from "../src/parakeet/layout.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
 import { listen, openPackage } from "./packages.ts";
-import { run, save, tempFolder, type Options, type Result } from "./run.ts";
+import { run, save, tempFolder, withClaude, type Options, type Result } from "./run.ts";
 
 const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
 const [ENTER, DOWN, ESCAPE] = ["\r", "\x1b[B", "\x1b"];
@@ -385,7 +385,7 @@ test("leaves nothing of its own beside the transcriber when it is stopped", asyn
   const { data, file, output, narrator } = await ready();
   await narrator(["--choose", "rupert"]);
   await breakTranscriber(data, "silence");
-  const child = spawn(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--output", output, "--chapters", "1"], { env: { PATH: process.env.PATH, AWEN_DATA_DIR: data } });
+  const child = spawn(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--output", output, "--chapters", "1"], { env: { PATH: withClaude(), AWEN_DATA_DIR: data } });
   while ((await ownFiles(data)).length < 2) await new Promise((resolve) => setTimeout(resolve, 20));
   // Another run at the same time has its own.
   assert.deepEqual(await ownFiles(data), [`passage-${child.pid}.wav`, `server-${child.pid}.json`]);

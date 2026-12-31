@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
-import { writePackage } from "./book-package.ts";
+import { checkDestination, writePackage } from "./book-package.ts";
 import { toBook, visibleCharacters, type Book, type Section } from "./book.ts";
 import { savedAnswer } from "./choice.ts";
 import { CANCELLED, choose, type Terminal } from "./choose.ts";
@@ -11,7 +11,8 @@ import { narrationWith, type Told } from "./narration.ts";
 import { checkEncoder, type Environment } from "./opus.ts";
 import { estimator } from "./progress-line.ts";
 import { namesIn } from "./spoken-words.ts";
-import { Refusal, Unsayable, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
+import { translate, type TranslationRun } from "./translation.ts";
+import { Refusal, Unsayable, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type Translator, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
 
 /** Chapters are counted from 1, among those that are narrated. Both ends are included. */
 export type ChapterRange = { first: number; last: number };
@@ -26,10 +27,10 @@ export type GenerateOptions = {
   decoder: Decoder | undefined;
 };
 
-type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; encode: Encode };
+type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; translator: Translator; encode: Encode };
 
-/** Narrates chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
+/** Translates and narrates chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, translator, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
   const { stdin, stdout } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
@@ -63,11 +64,37 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   await checkEncoder(terminal.env);
 
   const output = resolve(options.output ?? defaultName(path, numbers, narrated.length));
+  // Before asking the language model, which uses up a limit, and the narration, which takes hours.
+  await checkDestination(output);
   const cover = await content.cover();
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
   const chapters = numbers.map((number) => narrated[number - 1]!);
   warnAboutOthers(chosen, narrated, chapters, stdout);
   stdout.write(`Generating ${numbers.length} of ${narrated.length} chapters, read by ${narrator}${decoder === "full" ? " with the full decoder" : ""}.\n`);
+
+  // Before the narration, which takes hours: a limit or a missing login is found out in minutes.
+  const translation = await cleaningUp(
+    () => {
+      translator.close();
+      // What comes next may be an error, which would follow the progress on its line.
+      if (stdout.isTTY) stdout.write("\r\x1b[K");
+    },
+    () =>
+      translate({
+        book,
+        chapters,
+        language,
+        translationLanguage: options.translationLanguage,
+        translator,
+        progress,
+        onStart: (left) => stdout.write(`${translator.notice}\nTranslating ${left} ${left === 1 ? "sentence" : "sentences"}.\n`),
+        onProgress: (done, of) => {
+          if (stdout.isTTY) stdout.write(`\r\x1b[K  ${done} of ${of} sentences translated${done === of ? "\n" : ""}`);
+          else if (done === of || done % 25 === 0) stdout.write(`  ${done} of ${of} sentences translated\n`);
+        },
+      }),
+  );
+  reportTranslation(translation, narrated, stdout);
 
   const line = estimator(chapters.flatMap(({ blocks }) => blocks.flat()), stdout);
   const check = checkList();
@@ -93,6 +120,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
         chapters,
         details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
         narration,
+        translationOf: translation.translationOf,
         encode,
         onChapter: (chapter, durationMs) => {
           line.clear();
@@ -115,12 +143,25 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   return 0;
 }
 
-/** How much of a passage to listen to is shown: characters of its text and of each difference, and how many of these. */
+/** How much is shown of a passage to listen to, or of a sentence without a full translation: characters of its text and of each difference, and how many of these. */
 const SHOWN = { text: 200, words: 60, differences: 8 };
 
 function clipped(text: string, most: number): string {
   const start = visibleCharacters(text, most + 1);
   return start.length > most ? `${start.slice(0, most).join("").trimEnd()}…` : text;
+}
+
+/** What translating used, and what it could not complete. */
+function reportTranslation({ requests, tokens, incomplete }: TranslationRun, narrated: Section[], stdout: Terminal["stdout"]): void {
+  const count = (n: number) => n.toLocaleString("en");
+  if (requests) stdout.write(`Translated in ${requests} ${requests === 1 ? "request" : "requests"}, which read ${count(tokens.input)} tokens and wrote ${count(tokens.output)}.\n`);
+  if (!incomplete.length) return;
+  const numberOf = new Map(narrated.map((chapter, i) => [chapter, i + 1]));
+  stdout.write(`${incomplete.length === 1 ? "This sentence is" : `These ${incomplete.length} sentences are`} not fully translated:\n`);
+  for (const { chapter, text, missing } of incomplete) {
+    stdout.write(`\n  Chapter ${numberOf.get(chapter)}  ${printable(clipped(text, SHOWN.text))}\n    ${missing ? `no meaning for ${printable(clipped(missing.map((word) => `"${word}"`).join(", "), SHOWN.text))}` : "no translation"}\n`);
+  }
+  stdout.write("\n");
 }
 
 /** Gathers what checking found, to say at the end which passages a person should listen to, and where they are. */

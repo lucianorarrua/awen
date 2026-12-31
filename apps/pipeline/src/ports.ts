@@ -146,6 +146,88 @@ export class Unheard extends Refusal {
 /** Enough of a sentence to find it. */
 export const startOf = (sentence: string): string => `it starts with "${[...sentence.slice(0, 120)].slice(0, 60).join("")}"`;
 
+/**
+ * The connection to a language model, which the ports that need one share. It may be a subscription, a paid API or a
+ * model on this computer.
+ */
+export interface LanguageModel {
+  /** Changes whenever another model would answer, so that what one said is told apart. */
+  readonly id: string;
+  /** Where what it is given goes and what that costs, to say before any is sent. */
+  readonly notice: string;
+  /** Rejects with `Refusal` when it cannot be asked, so that a long job fails before it starts. */
+  check(): Promise<void>;
+  /**
+   * An answer shaped as the schema says, which may still be wrong. Rejects with `UnusableAnswer` when this request got none,
+   * and with `Refusal` when no other would get one either.
+   */
+  ask(question: Question): Promise<Answer>;
+  /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
+  close(): void;
+}
+
+export type Question = {
+  /** What it has to do, which is the same from one request to the next. */
+  instructions: string;
+  /** What to do it with. */
+  input: string;
+  /** A JSON Schema of the answer. */
+  schema: object;
+};
+export type Answer = { answer: unknown; tokens: Tokens };
+/** What a request used. `input` counts what was cached too. */
+export type Tokens = { input: number; output: number };
+
+/** This request got no answer because of what it carries. Others may still get one. */
+export class UnusableAnswer extends Error {
+  readonly tokens: Tokens;
+  constructor(message: string, tokens: Tokens) {
+    super(message);
+    this.tokens = tokens;
+  }
+}
+
+/** Translates sentences and their words as they are used in a Book. */
+export interface Translator {
+  /** Changes whenever another one would answer. */
+  readonly id: string;
+  /** Where the text goes and what it costs, to say before any is sent. */
+  readonly notice: string;
+  /** Rejects with `Refusal` when it cannot be asked. */
+  check(): Promise<void>;
+  /** Rejects as `LanguageModel.ask` does. What it answers still has to be checked against the sentences. */
+  translate(passage: ToTranslate): Promise<{ sentences: (Translated | undefined)[]; tokens: Tokens }>;
+  close(): void;
+}
+
+/** Sentences of one chapter, in order. */
+export type ToTranslate = {
+  book: string;
+  chapter: string;
+  /** BCP 47, of the text and of the translations. */
+  from: string;
+  into: string;
+  /** `before` has the sentences just before one, only to understand it. It is empty when the previous one is also here. */
+  sentences: { text: string; words: string[]; before: string[] }[];
+};
+
+/** What was answered for a sentence. `text` says which words an entry is about, besides their indexes. */
+export type Translated = {
+  translation: string;
+  entries: { words: number[]; text: string; translation: string; pronunciation: string }[];
+};
+
+/** The Contextual Translations of a sentence and its words. See `docs/spec/book-package.md`. */
+export type ContextualTranslation = {
+  translation: string;
+  /** A word that is in none has no meaning of its own, or the model gave none. Absent when it gave none for any. */
+  wordTranslations?: WordTranslation[];
+};
+/** `words` are indexes of the sentence's words. */
+export type WordTranslation = { words: number[]; translation: string; pronunciation: string };
+/** `tries` is how many answers it took so far. Without it, the sentence is finished and is not asked again. */
+export type SavedTranslation = ContextualTranslation & { tries?: number };
+
 /** Keeps what has been worked out and decided about each Book between runs. */
 export interface Progress {
   saveBook(book: Book): Promise<void>;
@@ -161,6 +243,9 @@ export interface Progress {
   /** What a transcriber heard in a saved passage, so that it listens only once. */
   loadHeard(fingerprint: string, key: string, transcriber: string): Promise<string | undefined>;
   saveHeard(fingerprint: string, key: string, transcriber: string, text: string): Promise<void>;
+  /** What a sentence means, so that it is only asked once. Undefined when it was not asked yet. */
+  loadTranslation(fingerprint: string, key: string): Promise<SavedTranslation | undefined>;
+  saveTranslation(fingerprint: string, key: string, translation: SavedTranslation): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */

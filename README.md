@@ -78,7 +78,7 @@ node apps/pipeline/src/cli.ts narrator book.epub
 node apps/pipeline/src/cli.ts generate book.epub --translate-to es
 ```
 
-This lets you choose chapters, narrates them and writes them to a `.awen` file in the current folder. It can take longer than listening to it: a 15 minute chapter took 22 minutes, checking included, with other programs running. [What it does in detail](docs/spec/generate.md), [how it is narrated](docs/spec/narration.md), and [what is in the file](docs/spec/book-package.md).
+This lets you choose chapters, translates and narrates them, and writes them to a `.awen` file in the current folder. The translations need [Claude Code](https://claude.com/claude-code) signed in with a Claude subscription: the text of those chapters is sent to Anthropic, and it uses your plan's limit. It can take longer than listening to it: a 15 minute chapter took 22 minutes, checking included, with other programs running. [What it does in detail](docs/spec/generate.md), [how it is narrated](docs/spec/narration.md), and [what is in the file](docs/spec/book-package.md).
 
 To check a change, run `pnpm typecheck` and `pnpm test` inside `apps/pipeline/`. When the format of the file changes on purpose, `pnpm sample` updates the shared sample.
 

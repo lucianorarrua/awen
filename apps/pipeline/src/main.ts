@@ -2,6 +2,7 @@ import { basename, join, resolve } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import type { Terminal } from "./choose.ts";
+import { claudeCode } from "./claude-code.ts";
 import { epubReader } from "./epub/reader.ts";
 import { dataFolder, progressIn } from "./files.ts";
 import { generate, parseChapters, type GenerateOptions } from "./generate.ts";
@@ -13,6 +14,7 @@ import { mp3Encoder, opusEncoder, type Environment } from "./opus.ts";
 import { DECODERS, Refusal, UnreadableBook, UnreadableChoice, type Decoder } from "./ports.ts";
 import { zonos3 } from "./zonos3/model.ts";
 import { parakeet } from "./parakeet/model.ts";
+import { translatorWith } from "./translator.ts";
 import { RELEASE } from "./release.ts";
 import { setup, type Release } from "./setup.ts";
 
@@ -43,7 +45,9 @@ choose as the Narrator of the book.
   --decoder <small|full>     The decoder of the book. By default, the one it has, or small
   --language <language>      The language of the book, when its file does not say it well
 
-generate narrates chapters of an inspected book into a .awen file for the phone.
+generate translates and narrates chapters of an inspected book into a .awen file
+for the phone. The translations are made with Claude Code on your subscription:
+the text of the chapters is sent to Anthropic.
 
   --translate-to <language>  The language of the translations, such as es
   --chapters <numbers>       Which chapters, such as 2 or 1,3-5
@@ -166,7 +170,7 @@ export async function main(args: string[], io: Io, release: Release = RELEASE): 
       case "narrator":
         return await narrator(command.path, command.options, { ...tools, encode: mp3Encoder(io.env), samplesFolder }, io);
       case "generate":
-        return await generate(command.path, command.options, tools, io);
+        return await generate(command.path, command.options, { ...tools, translator: translatorWith(claudeCode(io.env)) }, io);
     }
   } catch (error) {
     io.stderr.write(`${explain(error, command.path)}\n`);

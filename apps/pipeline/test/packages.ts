@@ -7,7 +7,7 @@ import * as yauzl from "yauzl";
 import { tempFolder } from "./run.ts";
 
 export type Word = { from: number; to: number; startMs?: number; endMs?: number };
-export type SentenceInFile = { at: number; text: string; startMs: number; endMs: number; words: Word[] };
+export type SentenceInFile = { at: number; text: string; startMs: number; endMs: number; words: Word[]; translation?: string; wordTranslations?: { words: number[]; translation: string; pronunciation?: string }[] };
 export type ChapterInFile = { blocks: { type: string; sentences: SentenceInFile[] }[] };
 export type Entry = { title: string; start: number; end: number; words: number; narrated: boolean; chapter?: { text: string; audio: string; durationMs: number } };
 export type Index = {
