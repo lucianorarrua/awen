@@ -6,7 +6,7 @@ An audiobook reader for language learners: read and listen at the same time.
 
 ## The reader
 
-The Android app lives in [`apps/android/`](apps/android). For now it plays one audio file and keeps going with the screen locked. [`docs/spec/`](docs/spec) describes what it does.
+The Android app lives in [`apps/android/`](apps/android). For now it imports Book Packages into a Library and plays their chapters, also with the screen locked. [`docs/spec/`](docs/spec) describes what it does.
 
 ### Build it on Linux
 
@@ -35,7 +35,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Without a cable, copy the APK to the phone and open it there. Android asks for permission to install apps from that source.
 
-Each computer signs the APK with its own key, so an APK built elsewhere installs only after uninstalling the previous one, which forgets the position.
+Each computer signs the APK with its own key, so an APK built elsewhere installs only after uninstalling the previous one, which deletes the Library and the positions.
 
 ### Check it
 
@@ -49,7 +49,7 @@ To try playback on an emulator, with the screen locked, a call, a restart and so
 apps/android/scripts/device walkthrough   # run from the repo root; --help lists every command
 ```
 
-It starts the emulator, creates it if needed, and leaves screenshots and a log in the main checkout's `.ignore/evidence/<branch>/`, even when run from a worktree. Stop the emulator afterwards with `apps/android/scripts/device stop`. The emulator needs KVM and two more SDK packages, which the script names if they are missing.
+It starts the emulator, creates it if needed, and leaves screenshots and a log in the main checkout's `.ignore/evidence/<branch>/`, even when run from a worktree. Stop the emulator afterwards with `apps/android/scripts/device stop`. The emulator needs KVM and two more SDK packages, and the test package needs [ffmpeg](https://ffmpeg.org) with Opus (`libopus`). The script says so at the start if something is missing.
 
 ## Preparing a book
 

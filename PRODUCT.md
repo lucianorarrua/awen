@@ -61,7 +61,7 @@ There is no logo, palette or typeface to preserve. The current launcher icon is 
 
 ## Evidence on Hand
 
-- `apps/android/` plays one audio file with the screen locked. It has no text, Library or styling yet.
+- `apps/android/` imports Book Packages into a Library and plays their chapters, with the screen locked too. It does not show their text yet.
 - There are no real Book Packages, covers or user testimonials in the repo, and none may be invented as real. Books the user owns, generated audio and excerpts from them never enter the repo: prototypes use public-domain texts, with translations written for the prototype and labeled as such.
 
 ## Product Principles

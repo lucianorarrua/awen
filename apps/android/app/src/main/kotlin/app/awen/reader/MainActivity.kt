@@ -1,19 +1,22 @@
 package app.awen.reader
 
 import android.content.ComponentName
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -21,27 +24,88 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.awen.core.Book
+import app.awen.core.Chapter
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private var connection: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
 
+    /** Counts the times the screen was shown again, when the Library may have changed. */
+    private var shown by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let(::play) }
-            MaterialTheme {
-                Surface {
-                    PlayerScreen(controller, onChooseAudio = { picker.launch(AUDIO_TYPES) })
-                }
+        setContent { Screens() }
+    }
+
+    @Composable
+    private fun Screens() {
+        val app = application as AwenApp
+        val importing = app.importer.state
+        var openBook by rememberSaveable { mutableStateOf<String?>(null) }
+        var playing by rememberSaveable { mutableStateOf(false) }
+        // Read again while on screen, since listening moves the reading position.
+        var tick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(REFRESH_MS)
+                tick++
             }
         }
+        val result = (importing as? ImportState.Finished)?.result
+        val books = remember(shown, tick, result, playing, openBook) { app.library.books() }
+        val book = books.find { it.fingerprint == openBook }
+        val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let(app.importer::start) }
+        // A .awen file has no registered type, so every file has to be offered.
+        val pick = { picker.launch(arrayOf("*/*")) }
+
+        // What an import ended in is told until it is closed.
+        val told = importing != null && importing !is ImportState.Running
+        BackHandler(enabled = playing || book != null || told) {
+            when {
+                playing -> playing = false
+                told -> app.importer.dismiss()
+                else -> openBook = null
+            }
+        }
+        if (playing) {
+            MaterialTheme { Surface { PlayerScreen(controller, onLibrary = { playing = false }) } }
+            return
+        }
+        LibraryScreen(
+            books,
+            book,
+            importing,
+            LibraryActions(
+                openBook = { openBook = it.fingerprint },
+                openLibrary = { openBook = null },
+                openChapter = { of, chapter ->
+                    openChapter(of, chapter, app.library.resumeAt(chapter.id) ?: 0, play = false)
+                    playing = true
+                },
+                carryOn = { of, next ->
+                    openChapter(of, next.chapter, next.positionMs, play = true)
+                    playing = true
+                },
+                pickPackage = { pick() },
+                cancelImport = app.importer::cancel,
+                closeImport = app.importer::dismiss,
+                retryImport = { (importing as? ImportState.Finished)?.file?.let(app.importer::start) },
+                openImported = {
+                    openBook = it.fingerprint
+                    app.importer.dismiss()
+                },
+            ),
+        )
     }
 
     override fun onStart() {
         super.onStart()
+        shown++
         connect()
     }
 
@@ -64,19 +128,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun play(audio: Uri) {
-        // Without this the app could no longer open the file after a restart.
-        contentResolver.takePersistableUriPermission(audio, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val item = MediaItem.Builder()
-            .setMediaId(audio.toString())
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(titleOf(audio)).build())
-            .build()
-        // The file picker covers this screen, so its answer can arrive before the player is connected.
-        whenConnected {
-            it.setMediaItem(item)
+    /**
+     * A chapter that is already in the player stays where it is, so that nothing is interrupted.
+     * Going on with one that is paused is from the reading position, and not from where it was
+     * skipped to since.
+     */
+    private fun openChapter(book: Book, chapter: Chapter, positionMs: Long, play: Boolean) = whenConnected {
+        val loaded = it.currentMediaItem?.mediaId == chapter.id &&
+            it.playerError == null && it.playbackState != Player.STATE_ENDED
+        if (!loaded) {
+            val metadata = MediaMetadata.Builder().setTitle(chapter.title).setArtist(book.title).build()
+            it.setMediaItem(MediaItem.Builder().setMediaId(chapter.id).setMediaMetadata(metadata).build(), positionMs)
             it.prepare()
-            it.play()
+            if (!play) it.pause()
+        } else if (play && !it.playWhenReady) {
+            // Asked for again, since the Library on screen can be a few seconds old.
+            it.seekTo((application as AwenApp).library.resumeAt(chapter.id) ?: positionMs)
         }
+        if (play) it.play()
     }
 
     /** Does nothing if the screen is left before the connection is ready. */
@@ -88,13 +157,7 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun titleOf(audio: Uri): String =
-        contentResolver.query(audio, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            ?: getString(R.string.untitled)
-
     private companion object {
-        /** Some phones report Opus files as application/ogg. */
-        val AUDIO_TYPES = arrayOf("audio/*", "application/ogg")
+        const val REFRESH_MS = 2_000L
     }
 }

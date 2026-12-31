@@ -2,6 +2,8 @@
 
 A `.awen` file carries one or more chapters of a Book to the reader, along with the whole Book's details and contents. It is an ordinary ZIP, so any tool opens it once it is renamed to `.zip`. [ADR 0005](../adr/0005-book-package-is-a-zip.md) has the reasons.
 
+How a reader adds a package to its Library is in [library.md](library.md).
+
 This is version 1 of the format. [`schema/index.schema.json`](schema/index.schema.json) and [`schema/chapter.schema.json`](schema/chapter.schema.json) describe its two kinds of JSON file. [`cases/sample.awen`](cases/sample.awen) is a complete package, [explained below](#the-sample).
 
 ## What is inside

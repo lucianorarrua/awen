@@ -1,12 +1,76 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">awen</string>
-    <string name="choose_audio">Choose an audio file</string>
-    <string name="nothing_chosen">No audio chosen yet</string>
+
+    <string name="library">Library</string>
+    <string name="import_action">Import</string>
+    <string name="import_book">Import a book</string>
+    <string name="no_books">No books yet</string>
+    <string name="no_books_hint">Books are prepared on your computer. Copy a .awen file to this phone and import it here.</string>
+    <string name="not_started">Not started</string>
+    <string name="percent_heard">%1$d%% heard</string>
+    <plurals name="all_chapters_here">
+        <item quantity="one">%1$d chapter here</item>
+        <item quantity="other">All %1$d chapters here</item>
+    </plurals>
+    <plurals name="some_chapters_here">
+        <item quantity="one">%1$d of %2$d chapter here</item>
+        <item quantity="other">%1$d of %2$d chapters here</item>
+    </plurals>
+    <string name="minutes">%1$d min</string>
+    <string name="heard_minutes">Heard · %1$d min</string>
+    <string name="here_minutes">You are here · %1$d of %2$d min left</string>
+    <string name="minutes_left">%1$d min left</string>
+    <string name="not_on_phone">Not on this phone</string>
+    <string name="carry_on">Continue</string>
+    <string name="start">Start</string>
+    <string name="start_again">Start again</string>
+    <string name="finished">Finished</string>
+    <string name="edition">Edition %1$d</string>
+    <string name="next_chapter">Next chapter</string>
+    <string name="next_chapter_missing">Next chapter not on this phone</string>
+
+    <string name="importing">Importing %1$s</string>
+    <string name="share_of">%1$d%% of %2$s</string>
+    <string name="imported_share">Imported</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="open">Open</string>
+    <string name="choose_another">Choose another file</string>
+    <string name="try_again">Try again</string>
+    <string name="book_added">%1$s is in your Library</string>
+    <string name="book_updated">%1$s was updated</string>
+    <plurals name="chapters_added">
+        <item quantity="one">%1$d chapter added.</item>
+        <item quantity="other">%1$d chapters added.</item>
+    </plurals>
+    <plurals name="added">
+        <item quantity="one">%1$d added</item>
+        <item quantity="other">%1$d added</item>
+    </plurals>
+    <plurals name="replaced">
+        <item quantity="one">%1$d replaced</item>
+        <item quantity="other">%1$d replaced</item>
+    </plurals>
+    <string name="both">%1$s and %2$s.</string>
+    <string name="still_at_your_place">You are still at your place.</string>
+    <string name="twin_added">Another “%1$s” is in your Library</string>
+    <string name="twin_why">Its text is different from the one you had, so it is a separate book. The other one has not changed.</string>
+    <string name="not_imported">%1$s could not be imported</string>
+    <string name="damaged">It is damaged, or it is not a Book Package. Your Library has not changed.</string>
+    <string name="unreadable_book">This book is on this phone already, but awen cannot read what it saved about it. Your Library has not changed.</string>
+    <string name="interrupted">%1$s was not imported</string>
+    <string name="interrupted_why">awen was closed before it finished. Your Library has not changed.</string>
+    <string name="choose_again">Choose the file again</string>
+    <string name="needs_newer">%1$s needs a newer awen</string>
+    <string name="newer">Update awen, then import it again. Your Library has not changed.</string>
+    <string name="no_space">Not enough space on this phone</string>
+    <string name="no_space_sizes">This package needs %1$s and %2$s are free. Your Library has not changed.</string>
+    <string name="no_space_free">%1$s are free. Your Library has not changed.</string>
+
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="skip_back">Back 10 s</string>
     <string name="skip_forward">Forward 10 s</string>
-    <string name="cannot_play">This audio cannot be played. Choose the file again.</string>
-    <string name="untitled">Audio</string>
+    <string name="cannot_play">This audio cannot be played. Import the chapter again.</string>
 </resources>
