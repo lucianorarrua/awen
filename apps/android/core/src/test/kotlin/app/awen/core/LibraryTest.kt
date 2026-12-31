@@ -19,6 +19,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
+/** Blank space that is valid in JSON, compresses to almost nothing and takes a file over the limit. */
+private fun blank() = " ".repeat(16 * 1024 * 1024)
+
 private val cases = File(System.getProperty("awen.spec.cases"))
 
 /** Runs the cases every awen reader shares: docs/spec/cases/library.json. */
@@ -49,6 +52,7 @@ class LibraryTest {
         val added: Int = 0,
         val replaced: Int = 0,
         val newBook: Boolean = false,
+        val twin: Boolean = false,
     )
 
     @Serializable
@@ -59,10 +63,12 @@ class LibraryTest {
         val chapters: List<String>,
         val place: Target? = null,
         val `continue`: Target? = null,
+        val finished: Boolean = false,
+        val edition: Int? = null,
     )
 
     @Serializable
-    private data class Target(val chapter: Int, val ms: Long)
+    private data class Target(val chapter: Int, val ms: Long = 0, val missing: Boolean = false)
 
     @TestFactory
     fun `shared cases`(): List<DynamicTest> =
@@ -87,14 +93,13 @@ class LibraryTest {
         }
         library = Library(folder) // Everything survives a restart.
         val books = library.books()
-        assertEquals(case.books.map { fingerprint(it.book) }.toSet(), books.map { it.fingerprint }.toSet())
-        // The order of Books that were never read is not part of the case.
-        val read = case.books.takeWhile { it.place != null || it.chapters.any { c -> c.endsWith("current") || c.endsWith("heard") && !c.endsWith("unheard") } }
-        assertEquals(read.map { fingerprint(it.book) }, books.take(read.size).map { it.fingerprint })
+        assertEquals(case.books.map { fingerprint(it.book) }, books.map { it.fingerprint })
         for (expected in case.books) {
             val book = books.single { it.fingerprint == fingerprint(expected.book) }
             assertEquals(expected.title, book.title)
             assertEquals(expected.heard, book.percentHeard)
+            assertEquals(expected.finished, book.finished)
+            assertEquals(expected.edition, book.edition)
             assertEquals(
                 expected.chapters,
                 book.chapters.map { "${it.start} ${it.state.name.lowercase()}" },
@@ -104,15 +109,20 @@ class LibraryTest {
                 assertEquals(it.ms, library.resumeAt(chapter.id))
             }
             expected.`continue`?.let {
-                assertEquals(it, book.next()!!.let { next -> Target(next.chapter.start, next.positionMs) })
+                val next = when (val next = book.next()!!) {
+                    is Next.Here -> Target(next.chapter.start, next.positionMs)
+                    is Next.Missing -> Target(next.chapter.start, missing = true)
+                }
+                assertEquals(it, next)
             }
         }
     }
 
     private fun describe(result: ImportResult) = when (result) {
-        is ImportResult.Imported -> ExpectedResult("imported", result.added, result.replaced, result.newBook)
+        is ImportResult.Imported -> ExpectedResult("imported", result.added, result.replaced, result.newBook, result.twin)
         ImportResult.Newer -> ExpectedResult("newer")
         ImportResult.Damaged -> ExpectedResult("damaged")
+        ImportResult.UnreadableBook -> ExpectedResult("unreadable book")
         is ImportResult.NoSpace -> ExpectedResult("no space")
         ImportResult.Cancelled -> ExpectedResult("cancelled")
     }
@@ -136,18 +146,36 @@ class LibraryTest {
             {"fingerprint":"$fingerprint","title":"${step.title ?: "Title ${step.book}"}","authors":["An Author"],"language":"en"}}"""
         val files = buildMap {
             for (start in step.chapters) {
+                val second = when (step.damage) {
+                    "repeated sentence" -> start
+                    "sentence outside" -> start + 10
+                    else -> start + 5
+                }
+                val words = when (step.damage) {
+                    "word before the start" -> """{"from":-1,"to":3}"""
+                    "words that overlap" -> """{"from":0,"to":3},{"from":2,"to":4}"""
+                    // Its last character is two UTF-16 units, and only code points count.
+                    "word past the end" -> """{"from":4,"to":6}"""
+                    else -> """{"from":0,"to":3},{"from":4,"to":5}"""
+                }
                 val text = """{"blocks":[{"type":"text","sentences":[
-                    {"at":$start,"text":"One.","startMs":0,"endMs":${step.sentenceMs},"words":[]},
-                    {"at":${start + 5},"text":"Two.","startMs":${step.sentenceMs},"endMs":${step.sentenceMs * 2},"words":[]}]}]}"""
-                put("chapters/$start.json", if (step.damage == "bad chapter") "{".toByteArray() else text.toByteArray())
+                    {"at":$start,"text":"One 😀","startMs":0,"endMs":${step.sentenceMs},"words":[$words]},
+                    {"at":$second,"text":"Two.","startMs":${step.sentenceMs},"endMs":${step.sentenceMs * 2},"words":[]}]}]}"""
+                put("chapters/$start.json", chapterJson(step.damage, text).toByteArray())
                 if (step.damage != "missing audio") put("chapters/$start.opus", ByteArray(2000) { it.toByte() })
             }
             if (step.damage == "extra file") put("README", ByteArray(1))
             if (step.damage == "path outside") put("../outside", ByteArray(1))
-            if (step.damage != "no index") put("awen.json", index.toByteArray())
+            if (step.damage != "no index") put("awen.json", (if (step.damage == "huge index") index + blank() else index).toByteArray())
         }
         val zip = zipOf(files)
         return if (step.damage == "truncated") zip.copyOf(zip.size / 3) else zip
+    }
+
+    private fun chapterJson(damage: String?, text: String) = when (damage) {
+        "bad chapter" -> "{"
+        "huge chapter" -> text + blank()
+        else -> text
     }
 
     private fun zipOf(files: Map<String, ByteArray>): ByteArray {
@@ -279,6 +307,146 @@ class LibraryTest {
         temp.walk().single { it.name == "book.json" }.writeText("")
 
         assertEquals(before, library.books())
+    }
+
+    private fun chapterOf(library: Library) = library.books().single().chapters.first()
+
+    @Test
+    fun `a place that cannot be saved is kept, and saved with the next one`() {
+        val library = Library(temp)
+        sample.inputStream().use { library.import(it) }
+        val chapter = chapterOf(library)
+        // A folder where the next file is written, so that writing fails as on a full disk.
+        val obstacle = File(temp, "places.json.new").apply { mkdirs() }
+
+        library.reach(chapter.id, chapter.audio!!, 2_000)
+        assertEquals(2_000L, library.resumeAt(chapter.id))
+        assertEquals(null, Library(temp).resumeAt(chapter.id))
+
+        obstacle.delete()
+        library.reach(chapter.id, chapter.audio!!, 3_000)
+        assertEquals(3_000L, Library(temp).resumeAt(chapter.id))
+    }
+
+    @Test
+    fun `an import whose record cannot be written leaves no files behind`() {
+        // As above, for a new Book and then for one that is there.
+        val library = Library(temp)
+        val sampleBook = sample.inputStream().use { assertIs<ImportResult.Imported>(library.import(it)).book.fingerprint }
+        val before = folderContents()
+        File(temp, "$sampleBook/book.json.new").mkdirs()
+        sample.inputStream().use { assertEquals(ImportResult.Damaged, library.import(it)) }
+        assertEquals(before, folderContents())
+
+        val other = File(temp, fingerprint("a"))
+        File(other, "book.json.new").mkdirs()
+        val step = Step("import", "a", chapters = listOf(10))
+        assertEquals(ImportResult.Damaged, library.import(ByteArrayInputStream(packageOf(step))))
+        assertEquals(before, folderContents())
+        assertTrue(!other.exists())
+    }
+
+    @Test
+    fun `a Book whose record cannot be read is not imported over`() {
+        sample.inputStream().use { Library(temp).import(it) }
+        val record = temp.walk().single { it.name == "book.json" }
+        val good = record.readText()
+        for (bad in listOf("{ damaged", good.replaceFirst("\"version\":1", "\"version\":2"))) {
+            record.writeText(bad)
+            val before = folderContents()
+            val library = Library(temp)
+            library.cleanUp()
+
+            assertEquals(ImportResult.UnreadableBook, sample.inputStream().use { library.import(it) })
+
+            assertEquals(before, folderContents())
+            assertEquals(bad, record.readText())
+        }
+    }
+
+    @Test
+    fun `places that cannot be read are set aside, and not written over`() {
+        sample.inputStream().use { Library(temp).import(it) }
+        val places = File(temp, "places.json")
+        for ((i, bad) in listOf("[ damaged", """{"version":2,"places":[]}""").withIndex()) {
+            places.writeText(bad)
+            val library = Library(temp)
+            val chapter = chapterOf(library)
+
+            library.reach(chapter.id, chapter.audio!!, 2_000)
+
+            assertEquals(bad, File(temp, "places-unreadable-${i + 1}.json").readText())
+            assertEquals(2_000L, Library(temp).resumeAt(chapter.id))
+        }
+    }
+
+    @Test
+    fun `what was saved before there was a version is still read`() {
+        val library = Library(temp)
+        sample.inputStream().use { library.import(it) }
+        val chapter = chapterOf(library)
+        library.reach(chapter.id, chapter.audio!!, 2_000)
+        val before = library.books()
+        val record = temp.walk().single { it.name == "book.json" }
+        val places = File(temp, "places.json")
+        assertTrue(""""version":1""" in record.readText() && """"version":1""" in places.readText())
+
+        record.writeText(record.readText().replace(""""version":1,""", "").replace(""","coverDim":null""", ""))
+        places.writeText(places.readText().removePrefix("""{"version":1,"places":""").removeSuffix("}"))
+
+        assertEquals(before, Library(temp).books())
+    }
+
+    @Test
+    fun `an import that the app was closed in the middle of is told, and one that was all in is not`() {
+        val library = Library(File(temp, "library"))
+        // What a phone keeps when the app dies in the middle.
+        val cut = File(temp, "cut")
+        sample.inputStream().use {
+            library.import(it, name = "alice.awen", onProgress = {
+                if (!cut.exists()) File(temp, "library").copyRecursively(cut)
+            })
+        }
+        assertEquals(null, Library(File(temp, "library")).interrupted())
+
+        // And when it dies with the Book in, before it could forget the import.
+        val mark = File(cut, "importing.json")
+        mark.copyTo(File(temp, "library/importing.json"))
+        assertEquals(null, Library(File(temp, "library")).interrupted())
+
+        val next = Library(cut)
+        next.cleanUp()
+        assertEquals("alice.awen", next.interrupted())
+        assertEquals("alice.awen", Library(cut).interrupted()) // Until it is seen.
+        next.forgetInterrupted()
+        assertEquals(null, Library(cut).interrupted())
+    }
+
+    @Test
+    fun `an import forgets the one that was interrupted, however it ends`() {
+        val library = Library(temp)
+        File(temp, "importing.json").writeText("""{"name":"old.awen","generation":"x"}""")
+        assertEquals("old.awen", library.interrupted())
+
+        library.import(ByteArrayInputStream(ByteArray(0)), name = "new.awen", isCancelled = { true })
+
+        assertEquals(null, library.interrupted())
+    }
+
+    @Test
+    fun `how much a cover is dimmed is worked out once and kept`() {
+        var times = 0
+        val library = Library(temp, dimOf = { cover ->
+            assertEquals(1110L, cover.length())
+            times++
+            0.25f
+        })
+
+        sample.inputStream().use { library.import(it) }
+
+        assertEquals(0.25f, library.books().single().coverDim)
+        assertEquals(0.25f, Library(temp).books().single().coverDim)
+        assertEquals(1, times)
     }
 
     /** The tests run with a heap much smaller than this package. */

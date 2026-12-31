@@ -21,14 +21,18 @@
     "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 unheard", "20 unheard", "30 missing"] }]
   },
   {
-    "name": "another fingerprint is another Book, even with the same title",
+    "name": "another fingerprint is another Book, even with the same title and authors, and an edition tells them apart",
     "steps": [
-      { "do": "import", "book": "a", "title": "Same", "chapters": [10] },
-      { "do": "import", "book": "b", "title": "Same", "chapters": [20] }
+      { "do": "import", "book": "b", "title": "Same", "chapters": [10], "expect": { "result": "imported", "added": 1, "newBook": true } },
+      { "do": "import", "book": "a", "title": "Same", "chapters": [20], "expect": { "result": "imported", "added": 1, "newBook": true, "twin": true } },
+      { "do": "import", "book": "a", "title": "Same", "chapters": [30], "expect": { "result": "imported", "added": 1 } },
+      { "do": "import", "book": "c", "chapters": [10] },
+      { "do": "reach", "book": "a", "chapter": 20, "ms": 0 }
     ],
     "books": [
-      { "book": "a", "title": "Same", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] },
-      { "book": "b", "title": "Same", "heard": 0, "chapters": ["10 missing", "20 unheard", "30 missing"] }
+      { "book": "a", "title": "Same", "heard": 33, "chapters": ["10 missing", "20 current", "30 unheard"], "edition": 2 },
+      { "book": "b", "title": "Same", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"], "edition": 1 },
+      { "book": "c", "title": "Title c", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }
     ]
   },
   {
@@ -86,7 +90,52 @@
       { "do": "import", "book": "a", "chapters": [10, 30] },
       { "do": "finish", "book": "a", "chapter": 10 }
     ],
-    "books": [{ "book": "a", "title": "Title a", "heard": 33, "chapters": ["10 heard", "20 missing", "30 unheard"], "continue": { "chapter": 10, "ms": 0 } }]
+    "books": [{ "book": "a", "title": "Title a", "heard": 33, "chapters": ["10 heard", "20 missing", "30 unheard"], "continue": { "chapter": 20, "missing": true } }]
+  },
+  {
+    "name": "a missing chapter that arrives is where the Book goes on",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 30] },
+      { "do": "finish", "book": "a", "chapter": 10 },
+      { "do": "import", "book": "a", "chapters": [20] }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 33, "chapters": ["10 heard", "20 unheard", "30 unheard"], "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "a Book not started starts at its first chapter on the phone",
+    "steps": [{ "do": "import", "book": "a", "chapters": [20] }],
+    "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 missing", "20 unheard", "30 missing"], "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "a Book whose last chapter ended is finished, and starts again at its first chapter on the phone",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [20, 30] },
+      { "do": "finish", "book": "a", "chapter": 30 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 100, "chapters": ["10 missing", "20 heard", "30 heard"], "finished": true, "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "a finished Book is not finished any more once it sounds again",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20, 30] },
+      { "do": "finish", "book": "a", "chapter": 30 },
+      { "do": "reach", "book": "a", "chapter": 10, "ms": 2000 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 6, "chapters": ["10 current", "20 unheard", "30 unheard"], "continue": { "chapter": 10, "ms": 2000 } }]
+  },
+  {
+    "name": "Books that were never read are in the order they were imported",
+    "steps": [
+      { "do": "import", "book": "c", "chapters": [10] },
+      { "do": "import", "book": "a", "chapters": [10] },
+      { "do": "import", "book": "b", "chapters": [10] },
+      { "do": "import", "book": "c", "chapters": [10] }
+    ],
+    "books": [
+      { "book": "c", "title": "Title c", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] },
+      { "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] },
+      { "book": "b", "title": "Title b", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }
+    ]
   },
   {
     "name": "a file that the index does not name is ignored",
@@ -115,6 +164,13 @@
   { "name": "a truncated package is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10, 20], "damage": "truncated", "expect": { "result": "damaged" } }], "books": [] },
   { "name": "a package that lacks a file of its index is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "missing audio", "expect": { "result": "damaged" } }], "books": [] },
   { "name": "a chapter that cannot be read is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "bad chapter", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a sentence at the place of the one before is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "repeated sentence", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a sentence outside its chapter is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "sentence outside", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a word before the start of its sentence is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "word before the start", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a word past the end of its sentence, in code points, is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "word past the end", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "words that overlap are refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "words that overlap", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "an index of more than 16 MB is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "huge index", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a chapter whose text is more than 16 MB is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "huge chapter", "expect": { "result": "damaged" } }], "books": [] },
   { "name": "a path that leaves the package is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "path outside", "expect": { "result": "damaged" } }], "books": [] },
   { "name": "a fingerprint of another shape is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "bad fingerprint", "expect": { "result": "damaged" } }], "books": [] }
 ]

@@ -11,8 +11,9 @@ interface PlaybackStorage {
     fun write(value: String)
 }
 
+/** [file] is the one that [positionMs] was reached in, for an audio whose file can be replaced. */
 @Serializable
-data class ResumePoint(val audio: String, val title: String, val positionMs: Long)
+data class ResumePoint(val audio: String, val title: String, val positionMs: Long, val file: String? = null)
 
 /** Remembers what was playing and where, so that playback continues from there. */
 class PlaybackMemory(private val storage: PlaybackStorage) {
@@ -21,9 +22,9 @@ class PlaybackMemory(private val storage: PlaybackStorage) {
 
     fun choose(audio: String, title: String) = save(ResumePoint(audio, title, positionMs = 0))
 
-    fun reach(audio: String, positionMs: Long) {
+    fun reach(audio: String, positionMs: Long, file: String? = null) {
         val current = resumePoint?.takeIf { it.audio == audio } ?: return
-        save(current.copy(positionMs = positionMs))
+        save(current.copy(positionMs = positionMs, file = file))
     }
 
     fun finish(audio: String) = reach(audio, positionMs = 0)

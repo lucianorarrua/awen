@@ -42,8 +42,8 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaLibrarySession
 
-    /** Whether the item in the player was played or skipped through. */
-    private var listened = false
+    /** Whether the audio sounded at the position it is in. Only that moves the reading position. */
+    private var sounded = false
 
     override fun onCreate() {
         super.onCreate()
@@ -92,12 +92,20 @@ class PlaybackService : MediaLibraryService() {
         if (ended) {
             memory.finish(item.mediaId)
         } else {
-            memory.reach(item.mediaId, player.currentPosition)
+            memory.reach(item.mediaId, player.currentPosition, item.path)
         }
-        // A chapter that was only looked at does not move the reading position of its Book.
-        val file = item.localConfiguration?.uri?.path
-        if (listened && file != null) library.reach(item.mediaId, File(file), player.currentPosition, ended)
+        moveReadingPosition(item, player.currentPosition, ended)
     }
+
+    private fun moveReadingPosition(item: MediaItem, positionMs: Long, ended: Boolean) {
+        val file = item.path ?: return
+        if (!sounded) return
+        library.reach(item.mediaId, File(file), positionMs, ended)
+        // A chapter heard to its end stays so until it sounds again.
+        if (ended) sounded = false
+    }
+
+    private val MediaItem.path: String? get() = localConfiguration?.uri?.path
 
     /** An import can replace the audio of the chapter in the player, whose old file is then gone. */
     private val reloadReplaced: () -> Unit = reload@{
@@ -105,12 +113,20 @@ class PlaybackService : MediaLibraryService() {
         val audio = library.find(item.mediaId)?.second?.audio ?: return@reload
         if (item.localConfiguration?.uri == audio.toUri()) return@reload
         val point = memory.resumePoint?.takeIf { it.audio == item.mediaId } ?: return@reload
+        // The player still means to play after the end and after an error, and the new audio would
+        // start with nobody asking.
+        if (player.playbackState == Player.STATE_ENDED || player.playerError != null) player.pause()
         player.setMediaItem(point.toMediaItem(), library.resumeAt(point.audio) ?: 0)
         player.prepare()
     }
 
-    /** The reading position when the Book is in this chapter, which outlives a new narration. */
-    private fun ResumePoint.startMs(): Long = library.resumeAt(audio) ?: positionMs
+    /** Where it was left. In an audio replaced since then, that is the reading position, if it is in this chapter. */
+    private fun ResumePoint.startMs(): Long {
+        val now = library.find(audio)?.second?.audio?.path ?: return positionMs
+        if (file == now) return positionMs
+        // One saved before the file was kept with it still has its position.
+        return library.resumeAt(audio) ?: if (file == null) positionMs else 0L
+    }
 
     private fun openApp(): PendingIntent = PendingIntent.getActivity(
         this,
@@ -147,16 +163,19 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            listened = false
+            sounded = false
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) listened = true
+            if (reason != Player.DISCONTINUITY_REASON_SEEK && reason != Player.DISCONTINUITY_REASON_REMOVE) return
+            // What was heard since the last save is kept. Where it goes now counts once it sounds.
+            oldPosition.mediaItem?.let { moveReadingPosition(it, oldPosition.positionMs, ended = false) }
+            sounded = false
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
-            // Set here, after a new item has cleared it.
-            if (player.isPlaying) listened = true
+            // Set here, after a new item or a jump has cleared it.
+            if (player.isPlaying) sounded = true
             if (
                 events.containsAny(
                     Player.EVENT_IS_PLAYING_CHANGED,

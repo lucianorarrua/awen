@@ -15,18 +15,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 sealed interface ImportState {
-    val file: Uri
     val name: String
 
-    data class Running(override val file: Uri, override val name: String, val read: Long, val size: Long?) : ImportState
+    /** The name is empty until the provider of the file gives it. */
+    data class Running(override val name: String, val read: Long, val size: Long?) : ImportState
 
-    data class Finished(override val file: Uri, override val name: String, val result: ImportResult) : ImportState
+    data class Finished(val file: Uri, override val name: String, val result: ImportResult) : ImportState
+
+    /** The app was closed in the middle of it, and this is another start. */
+    data class Interrupted(override val name: String) : ImportState
 }
 
 /** Runs one import at a time. It belongs to the app, so that it goes on when the screen is left. */
 class Importer(private val context: Context, private val library: Library) {
     /** Null when there is nothing to tell. */
-    var state by mutableStateOf<ImportState?>(null)
+    var state by mutableStateOf<ImportState?>(library.interrupted()?.let(ImportState::Interrupted))
         private set
 
     /** Called on the main thread after an import changed the Library. */
@@ -37,21 +40,25 @@ class Importer(private val context: Context, private val library: Library) {
 
     fun start(file: Uri) {
         if (state is ImportState.Running) return
-        // A provider can fail here too, and the import then tells why.
-        val (name, size) = runCatching { describe(file) }.getOrDefault(file.lastPathSegment.orEmpty() to null)
-        val running = ImportState.Running(file, name, read = 0, size = size)
-        state = running
+        state = ImportState.Running(name = "", read = 0, size = null)
         val cancel = AtomicBoolean()
         cancelled = cancel
         thread(name = "import") {
+            library.forgetInterrupted()
+            // A provider can fail here too, and the import then tells why.
+            val (name, size) = runCatching { describe(file) }.getOrDefault(file.lastPathSegment.orEmpty() to null)
+            fun report(read: Long) = main.post {
+                if (cancelled === cancel && state is ImportState.Running) state = ImportState.Running(name, read, size)
+            }
+            report(0)
             var reported = 0L
             val result = try {
                 (context.contentResolver.openInputStream(file) ?: throw IOException()).use { input ->
-                    library.import(input, size, isCancelled = cancel::get, onProgress = { read ->
+                    library.import(input, size, name = name, isCancelled = cancel::get, onProgress = { read ->
                         // Often enough for the bar to move, and no more.
                         if (read - reported >= PROGRESS_STEP) {
                             reported = read
-                            main.post { if (cancelled === cancel && state is ImportState.Running) state = running.copy(read = read) }
+                            report(read)
                         }
                     })
                 }
@@ -71,7 +78,9 @@ class Importer(private val context: Context, private val library: Library) {
     fun cancel() = cancelled.set(true)
 
     fun dismiss() {
-        if (state is ImportState.Finished) state = null
+        if (state is ImportState.Running) return
+        library.forgetInterrupted()
+        state = null
     }
 
     private fun describe(file: Uri): Pair<String, Long?> {

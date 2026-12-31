@@ -12,7 +12,7 @@ class AwenApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        library = Library(File(filesDir, "library"))
+        library = Library(File(filesDir, "library"), dimOf = ::coverDim)
         // Before any import can start, what a previous one left halfway is removed.
         library.cleanUp()
         importer = Importer(this, library)

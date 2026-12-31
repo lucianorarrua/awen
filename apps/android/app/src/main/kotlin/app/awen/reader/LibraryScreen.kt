@@ -1,6 +1,5 @@
 package app.awen.reader
 
-import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -9,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -47,11 +48,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -63,17 +71,25 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -89,7 +105,6 @@ import app.awen.core.Chapter
 import app.awen.core.ChapterState
 import app.awen.core.ImportResult
 import app.awen.core.Next
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -98,7 +113,7 @@ class LibraryActions(
     val openBook: (Book) -> Unit,
     val openLibrary: () -> Unit,
     val openChapter: (Book, Chapter) -> Unit,
-    val carryOn: (Book, Next) -> Unit,
+    val carryOn: (Book, Next.Here) -> Unit,
     val pickPackage: () -> Unit,
     val cancelImport: () -> Unit,
     val closeImport: () -> Unit,
@@ -106,28 +121,126 @@ class LibraryActions(
     val openImported: (Book) -> Unit,
 )
 
+/** Where the keyboard focus goes as an import starts, ends and is closed. */
+private class ImportFocus {
+    /** The first action of the panel: "Cancel" while an import runs. */
+    val action = FocusRequester()
+
+    /** What the panel says. */
+    val words = FocusRequester()
+
+    private enum class Phase { CLOSED, RUNNING, TOLD }
+
+    private var phase: Phase? = null
+    private var inside = false
+
+    /** Whether the reader has left the focus in the panel since the import started. */
+    private var held = false
+
+    /** What started the import. */
+    private var source: String? = null
+    private val controls = mutableMapOf<String, FocusRequester>()
+
+    fun of(control: String): FocusRequester = controls.getOrPut(control) { FocusRequester() }
+
+    fun startFrom(control: String, actions: LibraryActions) {
+        source = control
+        actions.pickPackage()
+    }
+
+    /** The page with what started the import is left. */
+    fun leave() {
+        source = null
+    }
+
+    fun panelChanged(hasFocus: Boolean) {
+        if (hasFocus) held = true else if (inside) held = false
+        inside = hasFocus
+    }
+
+    suspend fun follow(importing: ImportState?) {
+        val before = phase
+        val now = when (importing) {
+            null -> Phase.CLOSED
+            is ImportState.Running -> Phase.RUNNING
+            else -> Phase.TOLD
+        }
+        phase = now
+        // Nothing has changed when the Library is only shown again.
+        if (before == null || before == now) return
+        if (now == Phase.RUNNING) held = true
+        // What is to be focused has to be on screen first.
+        withFrameNanos {}
+        when (now) {
+            Phase.RUNNING -> action.focus()
+            Phase.TOLD -> if (held) words.focus()
+            Phase.CLOSED -> {
+                source?.let { of(it).focus() }
+                source = null
+            }
+        }
+    }
+
+    private fun FocusRequester.focus() {
+        try {
+            requestFocus()
+        } catch (_: IllegalStateException) {
+            // It is scrolled out of the screen, or on another page.
+        }
+    }
+}
+
+private const val FROM_BAR = "bar"
+private const val FROM_DOCK = "dock"
+
 /** The list of Books, or with [book] its chapters. */
 @Composable
 fun LibraryScreen(books: List<Book>, book: Book?, importing: ImportState?, actions: LibraryActions) {
     // The Palette of the last Book read, so that coming back from it does not change the color.
     val palette = paletteFor(books.firstOrNull()?.takeIf { it.read }?.binding)
+    val focus = remember { ImportFocus() }
+    LaunchedEffect(importing == null, importing is ImportState.Running) { focus.follow(importing) }
     CompositionLocalProvider(LocalPalette provides palette) {
         BoxWithConstraints(Modifier.fillMaxSize().background(palette.ground)) {
             val sideways = maxWidth > maxHeight && maxHeight <= 520.dp
             val busy = importing is ImportState.Running
+            var panelHeight by remember { mutableStateOf(0.dp) }
+            // The last row can be scrolled clear of what is open. In portrait nothing is over the page.
+            val covered = if (sideways) {
+                val bar = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+                maxOf(bar, if (importing != null) panelHeight else 0.dp)
+            } else {
+                0.dp
+            }
+            val room = covered + 16.dp
             val page: @Composable ColumnScope.() -> Unit = {
-                TopBar(book, canImport = !busy && books.isNotEmpty(), actions)
+                TopBar(book, canImport = !busy && books.isNotEmpty(), focus, actions)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     val width = Modifier.widthIn(max = if (sideways) 576.dp else 480.dp).fillMaxSize()
                     when {
-                        book != null -> Chapters(book, canImport = !busy, actions, width)
-                        books.isEmpty() -> Empty(width)
-                        else -> Books(books, actions, width)
+                        book != null -> Chapters(book, canImport = !busy, focus, actions, room, width)
+                        books.isEmpty() -> Empty(room, width)
+                        else -> Books(books, actions, room, width)
                     }
                 }
             }
+            val panel: @Composable (Modifier) -> Unit = { modifier ->
+                if (importing != null) {
+                    val density = LocalDensity.current
+                    ImportPanel(
+                        importing,
+                        sideways,
+                        // Beyond this, its words scroll.
+                        maxWords = maxHeight * if (sideways) 0.6f else 0.34f,
+                        focus,
+                        actions,
+                        leaves = { it.fingerprint != book?.fingerprint },
+                        modifier.onSizeChanged { panelHeight = with(density) { it.height.toDp() } },
+                    )
+                }
+            }
             val dock: @Composable (Modifier) -> Unit = { modifier ->
-                Dock(book ?: books.firstOrNull(), onBook = book != null, sideways, canImport = !busy, actions, modifier)
+                Dock(book ?: books.firstOrNull(), onBook = book != null, sideways, canImport = !busy, focus, actions, modifier)
             }
             val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
             if (sideways) {
@@ -135,16 +248,14 @@ fun LibraryScreen(books: List<Book>, book: Book?, importing: ImportState?, actio
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         Column(Modifier.fillMaxSize().windowInsetsPadding(sides.only(WindowInsetsSides.Left)), content = page)
                         // It opens to the left of the dock.
-                        if (importing != null) {
-                            ImportPanel(importing, actions, Modifier.align(Alignment.BottomEnd).widthIn(max = 360.dp))
-                        }
+                        panel(Modifier.align(Alignment.BottomEnd).widthIn(max = 360.dp))
                     }
                     dock(Modifier.fillMaxHeight())
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1f).windowInsetsPadding(sides), content = page)
-                    if (importing != null) ImportPanel(importing, actions, Modifier.fillMaxWidth())
+                    panel(Modifier.fillMaxWidth())
                     dock(Modifier.fillMaxWidth())
                 }
             }
@@ -154,20 +265,22 @@ fun LibraryScreen(books: List<Book>, book: Book?, importing: ImportState?, actio
 
 /** A press without Material's ripple: only keyboard focus draws an outline. */
 @Composable
-private fun Modifier.press(color: Color, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+private fun Modifier.press(color: Color, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    return clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-        .drawBehind {
-            if (focused) {
-                val inset = 4.dp.toPx()
-                drawRect(color, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(2.dp.toPx()))
-            }
-        }
+    return clickable(source, indication = null, role = Role.Button, onClick = onClick)
+        .focusOutline(color, focused)
+}
+
+private fun Modifier.focusOutline(color: Color, focused: Boolean): Modifier = drawBehind {
+    if (focused) {
+        val inset = 4.dp.toPx()
+        drawRect(color, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(2.dp.toPx()))
+    }
 }
 
 @Composable
-private fun TopBar(book: Book?, canImport: Boolean, actions: LibraryActions) {
+private fun TopBar(book: Book?, canImport: Boolean, focus: ImportFocus, actions: LibraryActions) {
     val palette = LocalPalette.current
     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
         Row(
@@ -195,7 +308,8 @@ private fun TopBar(book: Book?, canImport: Boolean, actions: LibraryActions) {
             }
             if (canImport) {
                 Box(
-                    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).press(palette.ink, onClick = actions.pickPackage).padding(horizontal = 12.dp),
+                    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).focusRequester(focus.of(FROM_BAR))
+                        .press(palette.ink) { focus.startFrom(FROM_BAR, actions) }.padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(stringResource(R.string.import_action), color = palette.ink, style = strong)
@@ -207,19 +321,14 @@ private fun TopBar(book: Book?, canImport: Boolean, actions: LibraryActions) {
 }
 
 @Composable
-private fun Books(books: List<Book>, actions: LibraryActions, modifier: Modifier) {
+private fun Books(books: List<Book>, actions: LibraryActions, room: Dp, modifier: Modifier) {
     val palette = LocalPalette.current
-    LazyColumn(modifier) {
+    LazyColumn(modifier, contentPadding = PaddingValues(bottom = room)) {
         itemsIndexed(books, key = { _, it -> it.fingerprint }) { index, book ->
             Column(Modifier.press(palette.ink) { actions.openBook(book) }.padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Cover(book, width = 64.dp)
-                    Column(Modifier.weight(1f)) {
-                        Ink(book.title, words(17f, 22f, 600, book.language), maxLines = 3)
-                        if (book.authors.isNotEmpty()) Ink(book.authors.joinToString(), words(14f, 20f), maxLines = 2)
-                        Progress(book.percentHeard)
-                        Ink(status(book), words(14f, 20f), Modifier.padding(top = 6.dp))
-                    }
+                    About(book, whole = false, Modifier.weight(1f))
                 }
                 if (index < books.lastIndex) Rule()
             }
@@ -227,9 +336,36 @@ private fun Books(books: List<Book>, actions: LibraryActions, modifier: Modifier
     }
 }
 
+/** What a Book is and how far the reader got, beside its cover. On its own page it is [whole]. */
 @Composable
-private fun Chapters(book: Book, canImport: Boolean, actions: LibraryActions, modifier: Modifier) {
-    LazyColumn(modifier) {
+private fun About(book: Book, whole: Boolean, modifier: Modifier = Modifier) {
+    val note = words(14f, 20f)
+    Column(modifier) {
+        if (whole) {
+            Ink(book.title, words(22f, 28f, 600, book.language), Modifier.semantics { heading() })
+        } else {
+            Ink(book.title, words(17f, 22f, 600, book.language), maxLines = 3)
+        }
+        if (book.authors.isNotEmpty()) {
+            val authors = book.authors.joinToString()
+            Ink(authors, note, Modifier.padding(top = if (whole) 6.dp else 0.dp), maxLines = if (whole) Int.MAX_VALUE else 2)
+        }
+        book.edition?.let { Ink(stringResource(R.string.edition, it), note) }
+        Progress(book.percentHeard)
+        Ink(status(book), note, Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun Chapters(
+    book: Book,
+    canImport: Boolean,
+    focus: ImportFocus,
+    actions: LibraryActions,
+    room: Dp,
+    modifier: Modifier,
+) {
+    LazyColumn(modifier, contentPadding = PaddingValues(bottom = room)) {
         item {
             AboutBook(book)
             Rule()
@@ -238,42 +374,33 @@ private fun Chapters(book: Book, canImport: Boolean, actions: LibraryActions, mo
             val current = chapter.state == ChapterState.CURRENT
             val previousIsCurrent = book.chapters.getOrNull(index - 1)?.state == ChapterState.CURRENT
             if (index > 0 && !current && !previousIsCurrent) Rule()
-            ChapterRow(book, chapter, canImport, actions)
+            ChapterRow(book, chapter, canImport, focus, actions)
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 @Composable
 private fun AboutBook(book: Book) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp)) {
-        // With no room for some 20 characters of 16sp beside the cover, the title goes under it.
-        // Scaled from 16sp: Android barely scales a size as large as the whole line.
-        val under = maxWidth - 112.dp < with(LocalDensity.current) { 16.sp.toDp() * 11.25f }
-        val about: @Composable () -> Unit = {
-            Column {
-                Ink(book.title, words(22f, 28f, 600, book.language), Modifier.semantics { heading() })
-                if (book.authors.isNotEmpty()) Ink(book.authors.joinToString(), words(14f, 20f), Modifier.padding(top = 6.dp))
-                Progress(book.percentHeard)
-                Ink(status(book), words(14f, 20f), Modifier.padding(top = 6.dp))
-            }
-        }
+        // On a page 320sp wide or narrower the title goes under the cover. Scaled from 16sp: Android
+        // barely scales a size as large as the whole page.
+        val under = maxWidth + 32.dp <= with(LocalDensity.current) { 16.sp.toDp() * 20 }
         if (under) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Cover(book, width = 96.dp)
-                about()
+                About(book, whole = true)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Cover(book, width = 96.dp)
-                about()
+                About(book, whole = true)
             }
         }
     }
 }
 
 @Composable
-private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, actions: LibraryActions) {
+private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, focus: ImportFocus, actions: LibraryActions) {
     val palette = LocalPalette.current
     val current = chapter.state == ChapterState.CURRENT
     val missing = chapter.state == ChapterState.MISSING
@@ -291,12 +418,18 @@ private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, actions
             drawRect(palette.voiceInk, Offset(right - 1.5.dp.toPx(), 0f), Size(1.5.dp.toPx(), size.height))
         }
     }
+    val control = "chapter/${book.fingerprint}/${chapter.start}"
+    // A second import cannot start, so meanwhile the row offers nothing and does not answer.
+    val pressed = if (missing && !canImport) {
+        Modifier.semantics(mergeDescendants = true) {}
+    } else {
+        Modifier.press(ink) { if (missing) focus.startFrom(control, actions) else actions.openChapter(book, chapter) }
+    }
     Column(
         turned
             .fillMaxWidth()
-            .press(ink, enabled = !missing || canImport) {
-                if (missing) actions.pickPackage() else actions.openChapter(book, chapter)
-            }
+            .focusRequester(focus.of(control))
+            .then(pressed)
             .heightIn(min = 64.dp)
             .padding(horizontal = 28.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.Center,
@@ -319,9 +452,14 @@ private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, actions
             Text(
                 buildAnnotatedString {
                     append(absent)
-                    withStyle(SpanStyle(fontWeight = FontWeight(600), textDecoration = TextDecoration.Underline)) { append(action) }
+                    // While it cannot be used it keeps its room, so that no row moves.
+                    withStyle(if (canImport) SpanStyle() else SpanStyle(color = Color.Transparent)) {
+                        append(" · ")
+                        withStyle(SpanStyle(fontWeight = FontWeight(600), textDecoration = TextDecoration.Underline)) { append(action) }
+                    }
                 },
-                Modifier.padding(top = 2.dp),
+                Modifier.padding(top = 2.dp)
+                    .then(if (canImport) Modifier else Modifier.clearAndSetSemantics { text = AnnotatedString(absent) }),
                 color = palette.ink,
                 style = words(14f, 20f),
             )
@@ -330,20 +468,21 @@ private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, actions
 }
 
 @Composable
-private fun Empty(modifier: Modifier) {
-    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 48.dp)) {
+private fun Empty(room: Dp, modifier: Modifier) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = 48.dp, bottom = 32.dp + room)) {
         Ink(stringResource(R.string.no_books), words(22f, 28f, 600), Modifier.semantics { heading() })
         Ink(stringResource(R.string.no_books_hint), words(16f, 24f), Modifier.padding(top = 12.dp))
     }
 }
 
-/** The dock: go on with [book], under the right thumb. With no Book, import one. */
+/** The dock: go on with [book], or import its next chapter, under the right thumb. With no Book, import one. */
 @Composable
 private fun Dock(
     book: Book?,
     onBook: Boolean,
     sideways: Boolean,
     canImport: Boolean,
+    focus: ImportFocus,
     actions: LibraryActions,
     modifier: Modifier,
 ) {
@@ -363,7 +502,8 @@ private fun Dock(
                             .fillMaxWidth()
                             .heightIn(min = 64.dp)
                             .background(palette.press, RoundedCornerShape(4.dp))
-                            .press(palette.pressInk, onClick = actions.pickPackage)
+                            .focusRequester(focus.of(FROM_DOCK))
+                            .press(palette.pressInk) { focus.startFrom(FROM_DOCK, actions) }
                             .padding(8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -373,31 +513,62 @@ private fun Dock(
             }
             return@Box
         }
-        val started = book.read
-        val verb = stringResource(if (started) R.string.carry_on else R.string.start)
-        val left = stringResource(R.string.minutes_left, minutes((next.chapter.durationMs ?: 0) - next.positionMs))
-        // The minutes go first, so that a long chapter title never cuts them off.
-        val where = if (started) "$left · ${next.chapter.title}" else next.chapter.title
-        val main = if (onBook) next.chapter.title else book.title
-        val under = if (onBook) left.takeIf { started }.orEmpty() else where
+        val chapter = next.chapter
+        val missing = next is Next.Missing
+        val left = stringResource(R.string.minutes_left, minutes((chapter.durationMs ?: 0) - ((next as? Next.Here)?.positionMs ?: 0)))
+        // In the list the author is not in sight, so the edition goes with the title.
+        val edition = book.edition?.let { " · " + stringResource(R.string.edition, it) }.orEmpty()
+        val (over, main, under) = when {
+            missing && onBook ->
+                Triple(stringResource(R.string.next_chapter), chapter.title, stringResource(R.string.not_on_phone))
+            missing -> Triple(stringResource(R.string.next_chapter_missing) + edition, book.title, chapter.title)
+            book.finished && onBook -> Triple(stringResource(R.string.start_again), chapter.title, "")
+            book.finished -> Triple(stringResource(R.string.finished) + edition, book.title, stringResource(R.string.start_again))
+            !book.read && onBook -> Triple(stringResource(R.string.start), chapter.title, "")
+            !book.read -> Triple(stringResource(R.string.start) + edition, book.title, chapter.title)
+            onBook -> Triple(stringResource(R.string.carry_on), chapter.title, left)
+            // The minutes go first, so that a long chapter title never cuts them off.
+            else -> Triple(stringResource(R.string.carry_on) + edition, book.title, "$left · ${chapter.title}")
+        }
         val label: @Composable (Modifier) -> Unit = { labelModifier ->
             val lines = if (sideways) 3 else 2
             Column(labelModifier) {
-                DockText(verb, chrome(13f, 16f), 2)
+                DockText(over, chrome(13f, 16f), lines)
                 DockText(main, chrome(18f, 21f, 600), lines)
                 if (under.isNotEmpty()) DockText(under, chrome(13f, 16f), 2)
             }
         }
-        val play: @Composable (Modifier) -> Unit = { playModifier ->
-            Box(playModifier.height(64.dp).background(palette.press, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
-                PlayIcon()
+        // While another import runs its button goes, and the words stay where they are.
+        val answers = !missing || canImport
+        val button: @Composable (Modifier) -> Unit = { buttonModifier ->
+            val shape = buttonModifier.height(64.dp)
+            if (answers) {
+                Box(shape.background(palette.press, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+                    if (missing) {
+                        Text(stringResource(R.string.import_action), color = palette.pressInk, style = chrome(15f, 18f, 600))
+                    } else {
+                        PlayIcon()
+                    }
+                }
+            } else {
+                Spacer(shape)
             }
         }
-        val whole = width.press(palette.dockInk) { actions.carryOn(book, next) }
+        val pressed = if (answers) {
+            Modifier.press(palette.dockInk) {
+                when (next) {
+                    is Next.Here -> actions.carryOn(book, next)
+                    is Next.Missing -> focus.startFrom(FROM_DOCK, actions)
+                }
+            }
+        } else {
+            Modifier.semantics(mergeDescendants = true) {}
+        }
+        val whole = width.focusRequester(focus.of(FROM_DOCK)).then(pressed)
         if (sideways) {
             Column(whole.padding(start = 8.dp, end = 8.dp, bottom = below), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 label(Modifier)
-                play(Modifier.fillMaxWidth())
+                button(Modifier.fillMaxWidth())
             }
         } else {
             Row(
@@ -406,7 +577,7 @@ private fun Dock(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 label(Modifier.weight(1f))
-                play(Modifier.width(88.dp))
+                button(Modifier.width(88.dp))
             }
         }
     }
@@ -415,72 +586,110 @@ private fun Dock(
 /** What an import is doing or why it did not happen, on top of the dock. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ImportPanel(state: ImportState, actions: LibraryActions, modifier: Modifier) {
+private fun ImportPanel(
+    state: ImportState,
+    sideways: Boolean,
+    maxWords: Dp,
+    focus: ImportFocus,
+    actions: LibraryActions,
+    /** Whether "Open" goes to another page than this one. */
+    leaves: (Book) -> Boolean,
+    modifier: Modifier,
+) {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val size = { bytes: Long -> Formatter.formatShortFileSize(context, bytes) }
-    val result = (state as? ImportState.Finished)?.result
     val title: String
     var text = ""
     val keys = mutableListOf<Pair<Int, () -> Unit>>()
-    if (result == null) {
-        title = stringResource(R.string.importing, state.name)
-        keys += R.string.cancel to actions.cancelImport
-    } else {
-        keys += R.string.close to actions.closeImport
-        when (result) {
-            is ImportResult.Imported -> {
-                val book = result.book
-                val added = if (result.added > 0) pluralStringResource(R.plurals.chapters_added, result.added, result.added) else ""
-                if (result.newBook) {
-                    title = stringResource(R.string.book_added, book.title)
-                    text = added
-                } else {
-                    title = stringResource(if (result.added > 0) R.string.book_grew else R.string.book_updated, book.title)
-                    val replaced = if (result.replaced > 0) pluralStringResource(R.plurals.replaced, result.replaced, result.replaced) else ""
-                    val counts = listOf(
-                        if (result.added > 0) pluralStringResource(R.plurals.added, result.added, result.added) else "",
-                        replaced,
-                    ).filter { it.isNotEmpty() }.joinToString(stringResource(R.string.and))
-                    text = stringResource(R.string.still_at_your_place, counts)
+    when (state) {
+        is ImportState.Running -> {
+            title = stringResource(R.string.importing, state.name).trim()
+            keys += R.string.cancel to actions.cancelImport
+        }
+        is ImportState.Interrupted -> {
+            title = stringResource(R.string.interrupted, state.name)
+            text = stringResource(R.string.interrupted_why)
+            keys += R.string.close to actions.closeImport
+            keys += R.string.choose_again to actions.pickPackage
+        }
+        is ImportState.Finished -> {
+            keys += R.string.close to actions.closeImport
+            when (val result = state.result) {
+                is ImportResult.Imported -> {
+                    val book = result.book
+                    title = stringResource(
+                        if (result.twin) R.string.twin_added else if (result.newBook) R.string.book_added else R.string.book_updated,
+                        book.title,
+                    )
+                    text = counts(result)
+                    if (result.twin) text += " " + stringResource(R.string.twin_why)
+                    if (!result.newBook && book.read) text += " " + stringResource(R.string.still_at_your_place)
+                    keys += R.string.open to {
+                        if (leaves(book)) focus.leave()
+                        actions.openImported(book)
+                    }
                 }
-                keys += R.string.open to { actions.openImported(book) }
-            }
-            ImportResult.Damaged -> {
-                title = stringResource(R.string.not_imported, state.name)
-                text = stringResource(R.string.damaged)
-                keys += R.string.choose_another to actions.pickPackage
-            }
-            ImportResult.Newer -> {
-                title = stringResource(R.string.needs_newer, state.name)
-                text = stringResource(R.string.newer)
-            }
-            is ImportResult.NoSpace -> {
-                title = stringResource(R.string.no_space)
-                val needed = result.needed
-                text = if (needed != null) {
-                    stringResource(R.string.no_space_sizes, size(needed), size(result.free))
-                } else {
-                    stringResource(R.string.no_space_free, size(result.free))
+                ImportResult.Damaged -> {
+                    title = stringResource(R.string.not_imported, state.name)
+                    text = stringResource(R.string.damaged)
+                    keys += R.string.choose_another to actions.pickPackage
                 }
-                keys += R.string.try_again to actions.retryImport
+                ImportResult.Newer -> {
+                    title = stringResource(R.string.needs_newer, state.name)
+                    text = stringResource(R.string.newer)
+                }
+                ImportResult.UnreadableBook -> {
+                    title = stringResource(R.string.not_imported, state.name)
+                    text = stringResource(R.string.unreadable_book)
+                }
+                is ImportResult.NoSpace -> {
+                    title = stringResource(R.string.no_space)
+                    val needed = result.needed
+                    text = if (needed != null) {
+                        stringResource(R.string.no_space_sizes, size(needed), size(result.free))
+                    } else {
+                        stringResource(R.string.no_space_free, size(result.free))
+                    }
+                    keys += R.string.try_again to actions.retryImport
+                }
+                // A cancelled import has nothing to tell.
+                ImportResult.Cancelled -> return
             }
-            // A cancelled import has nothing to tell.
-            ImportResult.Cancelled -> return
         }
     }
     // It appears as the notices do, unless the phone has animations removed.
     val appeared = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appeared.animateTo(1f, tween(APPEAR_MS)) }
-    Column(modifier.graphicsLayer { alpha = appeared.value }.background(palette.voice)) {
-        Spacer(Modifier.fillMaxWidth().height(1.dp).background(palette.voiceQuiet))
+    // A line closes it on every side it shares, since it can be of the same color as the dock.
+    val line = @Composable { Spacer(Modifier.fillMaxWidth().height(1.dp).background(palette.voiceQuiet)) }
+    val shared = if (sideways) {
+        Modifier.drawBehind {
+            val width = 1.dp.toPx()
+            drawRect(palette.voiceQuiet, Offset(this.size.width - width, 0f), Size(width, this.size.height))
+        }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+    } else {
+        Modifier
+    }
+    Column(
+        modifier.graphicsLayer { alpha = appeared.value }.background(palette.voice).then(shared)
+            .onFocusChanged { focus.panelChanged(it.hasFocus) },
+    ) {
+        line()
         Column(
             Modifier.align(Alignment.CenterHorizontally).widthIn(max = 480.dp).fillMaxWidth()
                 .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
         ) {
             val body = chrome(15f, 18f)
+            val source = remember { MutableInteractionSource() }
+            val focused by source.collectIsFocusedAsState()
+            // Like everything that is pressed, it takes the focus only from a keyboard.
+            val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
             Column(
-                Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)
+                Modifier.heightIn(max = maxWords)
+                    .focusRequester(focus.words).focusProperties { canFocus = keyboard }.focusable(interactionSource = source)
+                    .focusOutline(palette.voiceInk, focused)
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)
                     .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
             ) {
                 Text(title, color = palette.voiceInk, style = chrome(15f, 18f, 700))
@@ -488,9 +697,11 @@ private fun ImportPanel(state: ImportState, actions: LibraryActions, modifier: M
             }
             if (state is ImportState.Running) ImportProgress(state, size)
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-                for ((label, onClick) in keys) {
+                keys.forEachIndexed { i, (label, onClick) ->
                     Box(
-                        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).press(palette.voiceInk, onClick = onClick).padding(horizontal = 12.dp),
+                        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                            .then(if (i == 0) Modifier.focusRequester(focus.action) else Modifier)
+                            .press(palette.voiceInk, onClick = onClick).padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(stringResource(label), color = palette.voiceInk, style = chrome(15f, 18f, 600))
@@ -498,6 +709,18 @@ private fun ImportPanel(state: ImportState, actions: LibraryActions, modifier: M
                 }
             }
         }
+        if (!sideways) line()
+    }
+}
+
+/** How many chapters an import added and replaced. */
+@Composable
+private fun counts(result: ImportResult.Imported): String {
+    val replaced = pluralStringResource(R.plurals.replaced, result.replaced, result.replaced)
+    return when {
+        result.replaced == 0 -> pluralStringResource(R.plurals.chapters_added, result.added, result.added)
+        result.added == 0 -> "$replaced."
+        else -> stringResource(R.string.both, pluralStringResource(R.plurals.added, result.added, result.added), replaced)
     }
 }
 
@@ -506,8 +729,13 @@ private fun ImportProgress(state: ImportState.Running, size: (Long) -> String) {
     val palette = LocalPalette.current
     val total = state.size?.takeIf { it > 0 }
     val share = total?.let { (state.read.toFloat() / it).coerceIn(0f, 1f) }
+    val name = stringResource(R.string.imported_share)
     Box(
         Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp).height(6.dp)
+            .semantics {
+                contentDescription = name
+                progressBarRangeInfo = if (share != null) ProgressBarRangeInfo(share, 0f..1f) else ProgressBarRangeInfo.Indeterminate
+            }
             .border(1.dp, palette.voiceQuiet)
             .drawBehind {
                 if (share != null) drawRect(palette.voiceInk, size = Size(this.size.width * share, this.size.height))
@@ -554,7 +782,11 @@ private fun Progress(percent: Int) {
 
 @Composable
 private fun status(book: Book): String {
-    val heard = if (book.read) stringResource(R.string.percent_heard, book.percentHeard) else stringResource(R.string.not_started)
+    val heard = when {
+        book.finished -> stringResource(R.string.finished)
+        book.read -> stringResource(R.string.percent_heard, book.percentHeard)
+        else -> stringResource(R.string.not_started)
+    }
     val total = book.chapters.size
     val here = if (book.chaptersHere == total) {
         pluralStringResource(R.plurals.all_chapters_here, total, total)
@@ -566,23 +798,29 @@ private fun status(book: Book): String {
 
 private fun minutes(ms: Long): Int = ((ms + 59_999) / 60_000).toInt().coerceAtLeast(1)
 
+/** The image of a cover once it was looked for. It is null when there is none, or it cannot be decoded. */
+private class Decoded(val image: ImageBitmap?)
+
 @Composable
 private fun Cover(book: Book, width: Dp) {
     val palette = LocalPalette.current
-    val image by produceState<ImageBitmap?>(null, book.cover) {
-        value = book.cover?.let { withContext(Dispatchers.IO) { decode(it) } }
+    val decoded by produceState(if (book.cover == null) Decoded(null) else null, book.cover) {
+        value = Decoded(book.cover?.let { withContext(Dispatchers.IO) { decodeCover(it) } }?.asImageBitmap())
     }
     val shape = Modifier.size(width, width * 1.5f).clearAndSetSemantics {}
-    val bitmap = image
-    if (bitmap != null) {
+    val cover = decoded
+    if (cover == null) {
+        // Its room stays empty for the moment it takes, instead of showing a letter first.
+        Spacer(shape)
+    } else if (cover.image != null) {
         // At night it is drawn darker, so that it never glares.
-        val dim = Color(0xFFA6A6A6)
+        val dim = book.coverDim ?: MAX_DIM
         Image(
-            bitmap,
+            cover.image,
             contentDescription = null,
             modifier = shape,
             contentScale = ContentScale.Crop,
-            colorFilter = if (isSystemInDarkTheme()) ColorFilter.tint(dim, BlendMode.Modulate) else null,
+            colorFilter = if (isSystemInDarkTheme()) ColorFilter.tint(Color(dim, dim, dim), BlendMode.Modulate) else null,
         )
     } else {
         // A plain title page: a double frame and the first letter.
@@ -596,16 +834,6 @@ private fun Cover(book: Book, width: Dp) {
     }
 }
 
-/** Decoded no larger than the screen needs, whatever the size of the image in the package. */
-private fun decode(file: File): ImageBitmap? {
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, options)
-    options.inSampleSize = Integer.highestOneBit((options.outWidth / COVER_PIXELS).coerceAtLeast(1))
-    options.inJustDecodeBounds = false
-    return BitmapFactory.decodeFile(file.path, options)?.asImageBitmap()
-}
-
-private const val COVER_PIXELS = 300
 private const val APPEAR_MS = 150
 
 @Composable

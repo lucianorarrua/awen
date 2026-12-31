@@ -47,7 +47,17 @@ internal data class ChapterText(val blocks: List<Block>) {
     data class Block(val type: String, val sentences: List<Sentence> = emptyList(), val image: String? = null)
 
     @Serializable
-    data class Sentence(val at: Int, val startMs: Long, val images: List<Image> = emptyList())
+    data class Sentence(
+        val at: Int,
+        val text: String = "",
+        val startMs: Long,
+        val words: List<Word> = emptyList(),
+        val images: List<Image> = emptyList(),
+    )
+
+    /** [from] and [to] count the code points of the sentence. */
+    @Serializable
+    data class Word(val from: Int, val to: Int)
 
     @Serializable
     data class Image(val image: String)
@@ -57,6 +67,22 @@ internal data class ChapterText(val blocks: List<Block>) {
     val images: List<String>
         get() = blocks.filter { it.type == "image" }.mapNotNull { it.image } +
             sentences.flatMap { sentence -> sentence.images.map { it.image } }
+
+    /**
+     * Whether each sentence starts after the one before and inside the chapter, from [start] to [end],
+     * and its words are in order inside its text. A reader finds sentences and words by those numbers.
+     */
+    fun isInOrder(start: Int, end: Int): Boolean {
+        var from = start
+        return sentences.all { sentence ->
+            val follows = sentence.at in from until end
+            from = sentence.at + 1
+            var said = 0
+            follows && sentence.words.all { word ->
+                (word.from >= said && word.to >= word.from).also { said = word.to }
+            } && said <= sentence.text.codePointCount(0, sentence.text.length)
+        }
+    }
 }
 
 /** The package is of a version that this reader does not know. */

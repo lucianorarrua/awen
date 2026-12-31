@@ -12,10 +12,15 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import app.awen.core.ChapterState
 import app.awen.core.PlaybackMemory
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.time.Duration
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -221,6 +226,136 @@ class PlaybackServiceTest {
         assertNull(shadowOf(app).nextStartedService)
     }
 
+    private val library get() = (app as AwenApp).library
+
+    /** Imports a Book with chapters 10 and 20, or replaces them, and returns their ids. */
+    private fun importBook(): List<String> {
+        library.import(ByteArrayInputStream(bookPackage(chapters = listOf(10, 20), contents = listOf(10, 20, 30))))
+        // As the importer does once a package is in.
+        (app as AwenApp).importer.listeners.toList().forEach { it() }
+        return library.books().single().chapters.map { it.id }
+    }
+
+    private fun MediaController.open(id: String, position: Long = 0) {
+        setMediaItem(MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder().setTitle(id).build()).build(), position)
+        prepare()
+    }
+
+    private fun stateOf(id: String): ChapterState = library.find(id)!!.second.state
+
+    @Test
+    fun `replacing a chapter that ended does not start it, and it stays heard`() {
+        val (first) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 9_000)
+        controller.play()
+        waitUntil { controller.playbackState == Player.STATE_ENDED && stateOf(first) == ChapterState.HEARD }
+
+        importBook()
+        waitUntil { controller.playbackState == Player.STATE_READY }
+        settle()
+
+        assertFalse(controller.isPlaying)
+        assertFalse(controller.playWhenReady)
+        assertEquals(ChapterState.HEARD, stateOf(first))
+    }
+
+    @Test
+    fun `replacing a chapter that could not be played does not start it`() {
+        val (first) = importBook()
+        val audio = library.find(first)!!.second.audio!!
+        assertTrue(audio.delete())
+        val controller = startAndConnect()
+        controller.open(first)
+        controller.play()
+        waitUntil { controller.playerError != null }
+
+        importBook()
+        waitUntil { controller.playbackState == Player.STATE_READY }
+        settle()
+
+        assertNull(controller.playerError)
+        assertFalse(controller.playWhenReady)
+    }
+
+    @Test
+    fun `replacing the chapter that is playing goes on in the new audio`() {
+        val (first) = importBook()
+        val controller = startAndConnect()
+        controller.open(first)
+        controller.play()
+        waitUntil { controller.currentPosition > 1_000 }
+
+        importBook()
+        settle()
+        waitUntil { controller.isPlaying }
+
+        assertEquals(ChapterState.CURRENT, stateOf(first))
+    }
+
+    @Test
+    fun `only audio that sounds moves the reading position`() {
+        val (first) = importBook()
+        val controller = startAndConnect()
+        controller.open(first)
+        settle()
+        controller.seekTo(5_000)
+        settle()
+        assertNull("opened and skipped through", library.resumeAt(first))
+
+        controller.play()
+        waitUntil { controller.currentPosition > 6_000 }
+        controller.pause()
+        settle()
+        val place = library.resumeAt(first)!!
+        // The position can still settle a little after a pause.
+        assertEquals("where it stopped", controller.currentPosition.toDouble(), place.toDouble(), 500.0)
+
+        controller.seekTo(1_000)
+        settle()
+        assertEquals("skipped while paused", place, library.resumeAt(first))
+
+        controller.play()
+        waitUntil { controller.isPlaying }
+        settle()
+        assertTrue("sounding again", library.resumeAt(first)!! < 3_000)
+    }
+
+    @Test
+    fun `a new service goes on from a jump in a chapter of a Book, whose reading position stays`() {
+        val (first) = importBook()
+        val controller = startAndConnect()
+        controller.open(first)
+        controller.play()
+        waitUntil { controller.isPlaying }
+        controller.pause()
+        settle()
+        val place = library.resumeAt(first)
+        controller.seekTo(8_000)
+        settle()
+        stopService()
+
+        assertEquals(8_000L, startAndConnect().currentPosition)
+        assertEquals(place, library.resumeAt(first))
+    }
+
+    @Test
+    fun `changing chapter keeps what was heard since the last save`() {
+        val (first, second) = importBook()
+        val controller = startAndConnect()
+        controller.open(first)
+        controller.play()
+        waitUntil { controller.currentPosition > 3_000 }
+        assertTrue("not saved yet", library.resumeAt(first)!! < 1_000)
+
+        controller.open(second)
+        controller.pause()
+        settle()
+
+        assertTrue("at ${library.resumeAt(first)}", library.resumeAt(first)!! >= 2_500)
+        assertEquals("only opened", ChapterState.UNHEARD, stateOf(second))
+    }
+
     private fun startAndConnect(): MediaController {
         startService()
         return connect()
@@ -271,6 +406,35 @@ class PlaybackServiceTest {
     private fun MediaController.positionAfterLeaving(position: Long): Long {
         waitUntil { currentPosition != position }
         return currentPosition
+    }
+
+    /** A Book Package with 10 s of audio for each of [chapters]. */
+    private fun bookPackage(chapters: List<Int>, contents: List<Int>): ByteArray {
+        val sections = contents.joinToString(",") { start ->
+            val chapter = if (start in chapters) {
+                ""","chapter":{"text":"chapters/$start.json","audio":"chapters/$start.opus","durationMs":10000}"""
+            } else {
+                ""
+            }
+            """{"title":"Chapter $start","start":$start,"end":${start + 10},"words":100,"narrated":true$chapter}"""
+        }
+        val index = """{"version":1,"book":{"fingerprint":"1-${"a".repeat(64)}","title":"A Book","authors":[],""" +
+            """"language":"en","cover":"cover.png"},"translationLanguage":"es","contents":[$sections]}"""
+        val audio = aacFile(seconds = 10).readBytes()
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { zip ->
+            fun add(name: String, content: ByteArray) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content)
+            }
+            add("awen.json", index.toByteArray())
+            add("cover.png", ByteArray(1))
+            for (start in chapters) {
+                add("chapters/$start.json", """{"blocks":[{"type":"text","sentences":[{"at":$start,"startMs":0}]}]}""".toByteArray())
+                add("chapters/$start.opus", audio)
+            }
+        }
+        return bytes.toByteArray()
     }
 
     private fun MediaController.chooseAt(position: Long, audio: File = aacFile(seconds = 60)) {

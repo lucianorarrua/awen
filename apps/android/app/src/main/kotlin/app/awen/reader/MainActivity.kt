@@ -63,10 +63,12 @@ class MainActivity : ComponentActivity() {
         // A .awen file has no registered type, so every file has to be offered.
         val pick = { picker.launch(arrayOf("*/*")) }
 
-        BackHandler(enabled = playing || book != null || importing is ImportState.Finished) {
+        // What an import ended in is told until it is closed.
+        val told = importing != null && importing !is ImportState.Running
+        BackHandler(enabled = playing || book != null || told) {
             when {
                 playing -> playing = false
-                importing is ImportState.Finished -> app.importer.dismiss()
+                told -> app.importer.dismiss()
                 else -> openBook = null
             }
         }
@@ -92,7 +94,7 @@ class MainActivity : ComponentActivity() {
                 pickPackage = { pick() },
                 cancelImport = app.importer::cancel,
                 closeImport = app.importer::dismiss,
-                retryImport = { importing?.file?.let(app.importer::start) },
+                retryImport = { (importing as? ImportState.Finished)?.file?.let(app.importer::start) },
                 openImported = {
                     openBook = it.fingerprint
                     app.importer.dismiss()
@@ -126,7 +128,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** A chapter that is already in the player stays where it is, so that nothing is interrupted. */
+    /**
+     * A chapter that is already in the player stays where it is, so that nothing is interrupted.
+     * Going on with one that is paused is from the reading position, and not from where it was
+     * skipped to since.
+     */
     private fun openChapter(book: Book, chapter: Chapter, positionMs: Long, play: Boolean) = whenConnected {
         val loaded = it.currentMediaItem?.mediaId == chapter.id &&
             it.playerError == null && it.playbackState != Player.STATE_ENDED
@@ -135,6 +141,9 @@ class MainActivity : ComponentActivity() {
             it.setMediaItem(MediaItem.Builder().setMediaId(chapter.id).setMediaMetadata(metadata).build(), positionMs)
             it.prepare()
             if (!play) it.pause()
+        } else if (play && !it.playWhenReady) {
+            // Asked for again, since the Library on screen can be a few seconds old.
+            it.seekTo((application as AwenApp).library.resumeAt(chapter.id) ?: positionMs)
         }
         if (play) it.play()
     }
