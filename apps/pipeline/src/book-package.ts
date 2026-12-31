@@ -5,7 +5,7 @@ import { ZipFile } from "yazl";
 import type { Book, Section } from "./book.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { toNarrate } from "./narration.ts";
-import { Refusal, type Encode, type Image, type Narration, type Range } from "./ports.ts";
+import { Refusal, type Encode, type Image, type Meaning, type Narration, type Range } from "./ports.ts";
 
 /** Goes up only when a reader made for the one before would get something wrong. See `docs/spec/book-package.md`. */
 const FORMAT_VERSION = 1;
@@ -26,6 +26,8 @@ type Job = {
   chapters: Section[];
   details: PackageDetails;
   narration: Narration;
+  /** Of the sentence at a position. Undefined when it was not translated. */
+  meaning?: (at: number) => Meaning | undefined;
   encode: Encode;
   onChapter(chapter: Section, durationMs: number): void;
 };
@@ -47,7 +49,7 @@ export async function writePackage(path: string, job: Job): Promise<void> {
   );
 }
 
-async function writeDraft(handle: FileHandle, { book, allChapters, chapters, details, narration, encode, onChapter }: Job): Promise<void> {
+async function writeDraft(handle: FileHandle, { book, allChapters, chapters, details, narration, meaning, encode, onChapter }: Job): Promise<void> {
   const file = handle.createWriteStream({ flush: true });
   const zip = new ZipFile();
   const written = pipeline(zip.outputStream, file);
@@ -62,7 +64,7 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
     const packed = new Map<Section, { text: string; audio: string; durationMs: number }>();
     for (const chapter of chapters) {
       if (failure) throw failure.error;
-      const { text, audio, durationMs } = await narrateChapter(chapter, narration, encode);
+      const { text, audio, durationMs } = await narrateChapter(chapter, narration, meaning, encode);
       const paths = { text: `chapters/${chapter.start}.json`, audio: `chapters/${chapter.start}.opus` };
       zip.addBuffer(json(text), paths.text);
       // Not compressed again, so that a reader can play it from any place inside the package.
@@ -97,7 +99,7 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
 
 const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n`);
 
-async function narrateChapter({ blocks }: Section, narration: Narration, encode: Encode) {
+async function narrateChapter({ blocks }: Section, narration: Narration, meaning: Job["meaning"], encode: Encode) {
   const sentences = toNarrate(blocks);
   const inMs = (samples: number): number => Math.round((samples / narration.sampleRate) * 1000);
   const timed: object[] = [];
@@ -106,7 +108,7 @@ async function narrateChapter({ blocks }: Section, narration: Narration, encode:
     for await (const passage of narration.narrate(sentences)) {
       const { at, text, words } = sentences[timed.length]!;
       const timesOf = ({ from, to }: Range) => ({ startMs: inMs(said + from), endMs: inMs(said + to) });
-      timed.push({ at, text, ...timesOf(passage.spoken), words: words.map((word, i) => ({ ...word, ...(passage.words[i] && timesOf(passage.words[i])) })) });
+      timed.push({ at, text, ...timesOf(passage.spoken), words: words.map((word, i) => ({ ...word, ...(passage.words[i] && timesOf(passage.words[i])) })), ...meaning?.(at) });
       said += passage.samples.length;
       yield passage.samples;
     }

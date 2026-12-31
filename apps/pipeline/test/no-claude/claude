@@ -1,0 +1,4 @@
+#!/bin/sh
+# What a test reaches when it does not set up the fake of fake-claude.ts, instead of the real Claude Code.
+echo "no test may reach the real claude: set up the fake one" >&2
+exit 97

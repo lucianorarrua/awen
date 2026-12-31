@@ -12,7 +12,7 @@ import type { Encode, Narration } from "../src/ports.ts";
 import { listen, openPackage, wordsOf } from "./packages.ts";
 import { installVoice } from "./fake-voice.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
-import { run, save, tempFolder, type Options, type Result } from "./run.ts";
+import { run, save, tempFolder, withClaude, type Options, type Result } from "./run.ts";
 
 const [SPACE, ENTER, DOWN, ESCAPE] = [" ", "\r", "\x1b[B", "\x1b"];
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -246,16 +246,17 @@ test("replaces a package only once the new one is complete", async () => {
   const again = (env: Record<string, string>) => run(["generate", file, "--translate-to", "es", "--chapters", "2,3", "--output", first.path], { data: first.data, env });
   const before = await readFile(first.path);
 
-  const failed = await again({ PATH: await tempFolder() });
+  const withOnly = (folder: string) => ({ PATH: withClaude(folder) });
+  const failed = await again(withOnly(await tempFolder()));
   assert.equal(failed.code, 1);
   assert.equal(failed.err, "awen needs ffmpeg to write the audio, and it is not installed.\n");
   assert.deepEqual(await readFile(first.path), before);
 
   const broken = await tempFolder();
   await writeFile(join(broken, "ffmpeg"), "#!/bin/sh\necho 'no such encoder' >&2\nexit 1\n", { mode: 0o755 });
-  assert.equal((await again({ PATH: broken })).err, "ffmpeg could not write the audio: no such encoder\n");
+  assert.equal((await again(withOnly(broken))).err, "ffmpeg could not write the audio: no such encoder\n");
   await writeFile(join(broken, "ffmpeg"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  assert.equal((await again({ PATH: broken })).err, "ffmpeg stopped before writing all the audio.\n");
+  assert.equal((await again(withOnly(broken))).err, "ffmpeg stopped before writing all the audio.\n");
   assert.deepEqual(await readFile(first.path), before);
 
   assert.equal((await again({})).code, 0);
@@ -269,11 +270,23 @@ const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 async function generatedIn(file: string, data: string, chapters: string[]): Promise<string[]> {
   const folder = await tempFolder();
   for (const list of chapters) {
-    const { status, stderr } = spawnSync(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", list], { cwd: folder, env: { PATH: process.env.PATH, AWEN_DATA_DIR: data }, encoding: "utf8" });
+    const { status, stderr } = spawnSync(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", list], { cwd: folder, env: { PATH: withClaude(), AWEN_DATA_DIR: data }, encoding: "utf8" });
     assert.equal(status, 0, stderr);
   }
   return (await readdir(folder)).sort();
 }
+
+test("a run of the program that leaves out the fake claude fails, and reaches no real one", async () => {
+  const file = await save(epub(alice));
+  const { status, stderr } = spawnSync(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", "1"], {
+    cwd: await tempFolder(),
+    env: { PATH: process.env.PATH, AWEN_DATA_DIR: await prepared(file) },
+    encoding: "utf8",
+  });
+  assert.equal(status, 1);
+  // What `test/no-claude` exits with.
+  assert.match(stderr, /exit code 97/);
+});
 
 test("names the package after the book and its chapters", async () => {
   const { data } = await generate(alice, []);
@@ -327,7 +340,7 @@ test("stops at the next chapter when the disk is full, and keeps the package tha
 test("goes on when nobody reads what it says any more", async () => {
   const { data } = await generate(alice, []);
   const folder = await tempFolder();
-  const child = spawn(process.execPath, [CLI, "generate", await save(epub(alice)), "--translate-to", "es", "--chapters", "1-3"], { cwd: folder, env: { PATH: process.env.PATH, AWEN_DATA_DIR: data } });
+  const child = spawn(process.execPath, [CLI, "generate", await save(epub(alice)), "--translate-to", "es", "--chapters", "1-3"], { cwd: folder, env: { PATH: withClaude(), AWEN_DATA_DIR: data } });
   let err = "";
   child.stderr.on("data", (chunk) => (err += chunk));
   child.stdout.destroy();
@@ -342,7 +355,7 @@ test("leaves nothing behind when it is stopped", async () => {
   const [folder, tools] = [await tempFolder(), await tempFolder()];
   // Never ends by itself, so the command is always stopped in the middle.
   await writeFile(join(tools, "ffmpeg"), "#!/bin/sh\nexec sleep 5\n", { mode: 0o755 });
-  const child = spawn(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", "1"], { cwd: folder, env: { PATH: `${tools}:${process.env.PATH}`, AWEN_DATA_DIR: data } });
+  const child = spawn(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", "1"], { cwd: folder, env: { PATH: `${tools}:${withClaude()}`, AWEN_DATA_DIR: data } });
   while (!(await readdir(folder)).length) await new Promise((resolve) => setTimeout(resolve, 20));
   child.kill("SIGTERM");
   assert.deepEqual(await once(child, "exit"), [143, null]);

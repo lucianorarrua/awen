@@ -1,0 +1,76 @@
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/** What the fake does differently, one for each request in turn. An empty one answers well. */
+export type Reply = {
+  /** Fields that replace those of the result, such as an error. */
+  result?: object;
+  /** Replaces the answer to some sentences, by their number. Null leaves one out. */
+  sentences?: Record<number, object | null>;
+};
+
+/**
+ * Answers as Claude Code 2.1.358 does, with results written by hand in the shape of its own. It translates a text as the
+ * same text between guillemets, and every word as itself in capitals.
+ */
+const CLAUDE = `#!${process.execPath}
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const file = (name) => join(__dirname, name);
+const args = process.argv.slice(2);
+const plan = existsSync(file("plan.json")) ? JSON.parse(readFileSync(file("plan.json"), "utf8")) : {};
+if (args[0] === "auth") {
+  console.log(JSON.stringify(plan.auth ?? { loggedIn: true, authMethod: "claude.ai", email: "reader@example.com" }));
+  process.exit(0);
+}
+const input = readFileSync(0, "utf8");
+appendFileSync(file("calls.jsonl"), JSON.stringify({ args, input, env: process.env }) + "\\n");
+const call = readFileSync(file("calls.jsonl"), "utf8").trim().split("\\n").length;
+const reply = plan.replies?.[call - 1] ?? {};
+const answered = JSON.parse(input).sentences.flatMap(({ n, text, words }) => {
+  if (reply.sentences?.[n] === null) return [];
+  const entries = (words ? words.split(" ") : []).map((pair) => {
+    const [number, word] = pair.split(/:(.*)/);
+    return [number, word, word.toUpperCase(), "/" + "ə" + "/"];
+  });
+  return [{ n, translation: "«" + text + "»", words: entries, ...reply.sentences?.[n] }];
+});
+const model = args[args.indexOf("--model") + 1];
+const result = {
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  stop_reason: "end_turn",
+  result: "",
+  structured_output: { sentences: answered },
+  modelUsage: { [model]: { inputTokens: 10, outputTokens: 500, cacheReadInputTokens: 1000, cacheCreationInputTokens: 90 } },
+  ...reply.result,
+};
+console.log(JSON.stringify(result));
+process.exit(result.is_error ? 1 : 0);
+`;
+
+export type FakeClaude = {
+  /** The folder to put first in the PATH. */
+  folder: string;
+  plan(plan: { auth?: object; replies?: Reply[] }): Promise<void>;
+  calls(): Promise<{ args: string[]; input: { chapter: string; before: string[]; sentences: { n: number; text: string; words: string }[] }; env: Record<string, string> }[]>;
+};
+
+export async function fakeClaude(): Promise<FakeClaude> {
+  const folder = await mkdtemp(join(tmpdir(), "awen-claude-"));
+  await writeFile(join(folder, "claude"), CLAUDE);
+  await chmod(join(folder, "claude"), 0o755);
+  return {
+    folder,
+    plan: (plan) => writeFile(join(folder, "plan.json"), JSON.stringify(plan)),
+    async calls() {
+      const log = await readFile(join(folder, "calls.jsonl"), "utf8").catch(() => "");
+      return log.split("\n").filter(Boolean).map((line) => {
+        const call = JSON.parse(line);
+        return { ...call, input: JSON.parse(call.input) };
+      });
+    },
+  };
+}

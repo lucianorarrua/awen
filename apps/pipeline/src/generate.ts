@@ -11,7 +11,8 @@ import { narrationWith, type Told } from "./narration.ts";
 import { checkEncoder, type Environment } from "./opus.ts";
 import { estimator } from "./progress-line.ts";
 import { namesIn } from "./spoken-words.ts";
-import { Refusal, Unsayable, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
+import { translate, type Translation } from "./translation.ts";
+import { Refusal, Unsayable, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type LanguageModel, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
 
 /** Chapters are counted from 1, among those that are narrated. Both ends are included. */
 export type ChapterRange = { first: number; last: number };
@@ -26,10 +27,10 @@ export type GenerateOptions = {
   decoder: Decoder | undefined;
 };
 
-type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; encode: Encode };
+type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; languageModel: LanguageModel; encode: Encode };
 
-/** Narrates chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
+/** Translates and narrates chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, languageModel, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
   const { stdin, stdout } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
@@ -69,6 +70,26 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   warnAboutOthers(chosen, narrated, chapters, stdout);
   stdout.write(`Generating ${numbers.length} of ${narrated.length} chapters, read by ${narrator}${decoder === "full" ? " with the full decoder" : ""}.\n`);
 
+  // Before the narration, which takes hours: a limit or a missing login is found out in minutes.
+  const translation = await cleaningUp(
+    () => languageModel.close(),
+    () =>
+      translate({
+        book,
+        chapters,
+        language,
+        translationLanguage: options.translationLanguage,
+        model: languageModel,
+        progress,
+        onStart: (left) => stdout.write(`${languageModel.notice}\nTranslating ${left} ${left === 1 ? "sentence" : "sentences"}.\n`),
+        onProgress: (done, of) => {
+          if (stdout.isTTY) stdout.write(`\r\x1b[K  ${done} of ${of} sentences translated${done === of ? "\n" : ""}`);
+          else if (done === of || done % 25 === 0) stdout.write(`  ${done} of ${of} sentences translated\n`);
+        },
+      }),
+  );
+  reportTranslation(translation, narrated, stdout);
+
   const line = estimator(chapters.flatMap(({ blocks }) => blocks.flat()), stdout);
   const check = checkList();
   const narration = narrationWith(model, progress, { fingerprint: book.fingerprint, voice: narrator, decoder }, {
@@ -93,6 +114,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
         chapters,
         details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
         narration,
+        meaning: translation.meaning,
         encode,
         onChapter: (chapter, durationMs) => {
           line.clear();
@@ -121,6 +143,18 @@ const SHOWN = { text: 200, words: 60, differences: 8 };
 function clipped(text: string, most: number): string {
   const start = visibleCharacters(text, most + 1);
   return start.length > most ? `${start.slice(0, most).join("").trimEnd()}…` : text;
+}
+
+/** What translating used, and what it could not complete, which running it again does not change. */
+function reportTranslation({ requests, tokens, incomplete }: Translation, narrated: Section[], stdout: Terminal["stdout"]): void {
+  const count = (n: number) => n.toLocaleString("en");
+  if (requests) stdout.write(`Translated in ${requests} ${requests === 1 ? "request" : "requests"}, which read ${count(tokens.input)} tokens and wrote ${count(tokens.output)}.\n`);
+  if (!incomplete.length) return;
+  stdout.write(`${incomplete.length === 1 ? "This sentence is" : `These ${incomplete.length} sentences are`} not fully translated:\n`);
+  for (const { chapter, text, missing } of incomplete) {
+    stdout.write(`\n  Chapter ${narrated.indexOf(chapter) + 1}  ${printable(text)}\n    ${missing ? `no meaning for ${printable(missing.map((word) => `"${word}"`).join(", "))}` : "no translation"}\n`);
+  }
+  stdout.write("\n");
 }
 
 /** Gathers what checking found, to say at the end which passages a person should listen to, and where they are. */

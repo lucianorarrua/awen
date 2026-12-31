@@ -146,6 +146,54 @@ export class Unheard extends Refusal {
 /** Enough of a sentence to find it. */
 export const startOf = (sentence: string): string => `it starts with "${[...sentence.slice(0, 120)].slice(0, 60).join("")}"`;
 
+/** The language model will answer nothing else until its limit renews. */
+export class LimitReached extends Refusal {}
+
+/** Answers questions about the text of a Book. It may be a subscription, a paid API or a model on this computer. */
+export interface LanguageModel {
+  /** Changes whenever another model would answer, so that what one said is told apart. */
+  readonly id: string;
+  /** Where the text goes and what it costs, to say before any is sent. */
+  readonly notice: string;
+  /** Rejects with `Refusal` when it cannot be asked, so that a long job fails before it starts. */
+  check(): Promise<void>;
+  /**
+   * An answer shaped as the schema says, which may still be wrong. Rejects with `UnusableAnswer` when this request got none,
+   * and with `Refusal` when no other would get one either.
+   */
+  ask(question: Question): Promise<Answer>;
+  /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
+  close(): void;
+}
+
+export type Question = {
+  /** What it has to do, which is the same from one request to the next. */
+  instructions: string;
+  /** What to do it with. */
+  input: string;
+  /** A JSON Schema of the answer. */
+  schema: object;
+};
+export type Answer = { answer: unknown; tokens: Tokens };
+/** What a request used. `input` counts what was cached too. */
+export type Tokens = { input: number; output: number };
+
+/** This request got no answer because of what it carries. Others may still get one. */
+export class UnusableAnswer extends Error {
+  readonly tokens: Tokens;
+  constructor(message: string, tokens: Tokens) {
+    super(message);
+    this.tokens = tokens;
+  }
+}
+
+/** What a sentence and its words mean where they are. See `docs/spec/book-package.md`. */
+export type Meaning = {
+  translation: string;
+  /** `words` are indexes of the sentence's words. A word that is in none has no meaning of its own. */
+  wordTranslations: { words: number[]; translation: string; pronunciation: string }[];
+};
+
 /** Keeps what has been worked out and decided about each Book between runs. */
 export interface Progress {
   saveBook(book: Book): Promise<void>;
@@ -161,6 +209,9 @@ export interface Progress {
   /** What a transcriber heard in a saved passage, so that it listens only once. */
   loadHeard(fingerprint: string, key: string, transcriber: string): Promise<string | undefined>;
   saveHeard(fingerprint: string, key: string, transcriber: string, text: string): Promise<void>;
+  /** What a sentence means, so that it is only asked once. Undefined when it was not asked yet. */
+  loadMeaning(fingerprint: string, key: string): Promise<Meaning | undefined>;
+  saveMeaning(fingerprint: string, key: string, meaning: Meaning): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */
