@@ -4,9 +4,13 @@ import { writePackage } from "./book-package.ts";
 import { toBook, visibleCharacters, type Book, type Section } from "./book.ts";
 import { savedAnswer } from "./choice.ts";
 import { CANCELLED, choose, type Terminal } from "./choose.ts";
+import { cleaningUp } from "./cleanup.ts";
 import { languageTag } from "./language.ts";
 import { heading, printable, rowsOf } from "./listing.ts";
-import { Refusal, type BookReader, type Encode, type Narration, type Progress } from "./ports.ts";
+import { narrationWith } from "./narration.ts";
+import { checkEncoder, type Environment } from "./opus.ts";
+import { estimator } from "./progress-line.ts";
+import { Refusal, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress } from "./ports.ts";
 
 /** Chapters are counted from 1, among those that are narrated. Both ends are included. */
 export type ChapterRange = { first: number; last: number };
@@ -17,18 +21,19 @@ export type GenerateOptions = {
   chapters: ChapterRange[] | undefined;
   output: string | undefined;
   binding: string | undefined;
+  /** For the chapters of this run. By default, the one chosen for the Book. */
+  decoder: Decoder | undefined;
 };
 
-type Tools = { reader: BookReader; progress: Progress; narration: Narration; encode: Encode };
+type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; encode: Encode };
 
-/** Turns chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, narration, encode }: Tools, terminal: Terminal): Promise<number> {
+/** Narrates chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
   const { stdin, stdout } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
   const narrated = await chosenBefore(book, progress, path);
-  const language = options.language ?? languageTag(content.language);
-  if (!language) throw new Refusal("The book does not say what language it is in, or not in a way that awen understands. Say it with --language, such as --language en.");
+  const language = languageOf(content, options.language);
 
   let numbers: number[];
   if (options.chapters) numbers = numbersIn(options.chapters, narrated.length);
@@ -47,26 +52,75 @@ export async function generate(path: string, options: GenerateOptions, { reader,
     numbers = answer.flatMap((chosen, i) => (chosen ? [i + 1] : []));
   }
 
+  const chosen = await progress.loadNarration(book.fingerprint);
+  if (!chosen) throw new Refusal(`Choose the Narrator first, with: awen narrator ${quoted(path)}`);
+  const { narrator } = chosen;
+  if (!model.voices.some(({ name }) => name === narrator)) throw new Refusal(`The Narrator of this book is ${narrator}, and there is no such voice. Choose another with: awen narrator ${quoted(path)}`);
+  const decoder = options.decoder ?? chosen.decoder;
+  await model.check(language, decoder);
+  await checkEncoder(terminal.env);
+
   const output = resolve(options.output ?? defaultName(path, numbers, narrated.length));
   const cover = await content.cover();
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
-  stdout.write(`Generating ${numbers.length} of ${narrated.length} chapters. A long one can take a minute.\n`);
-  await writePackage(output, {
-    book,
-    allChapters: narrated,
-    chapters: numbers.map((number) => narrated[number - 1]!),
-    details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
-    narration,
-    encode,
-    onChapter: (chapter, durationMs) => stdout.write(`${`${narrated.indexOf(chapter) + 1}`.padStart(4)}  ${printable(chapter.title)}, ${clock(durationMs)}\n`),
-  });
+  const chapters = numbers.map((number) => narrated[number - 1]!);
+  warnAboutOthers(chosen, narrated, chapters, stdout);
+  stdout.write(`Generating ${numbers.length} of ${narrated.length} chapters, read by ${narrator}${decoder === "full" ? " with the full decoder" : ""}.\n`);
+
+  const line = estimator(chapters.flatMap(({ blocks }) => blocks.flat()), stdout);
+  const narration = narrationWith(model, progress, { fingerprint: book.fingerprint, voice: narrator, decoder }, line.passage);
+  await cleaningUp(
+    () => model.close(),
+    () =>
+      writePackage(output, {
+        book,
+        allChapters: narrated,
+        chapters,
+        details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
+        narration,
+        encode,
+        onChapter: (chapter, durationMs) => {
+          line.clear();
+          stdout.write(`${`${narrated.indexOf(chapter) + 1}`.padStart(4)}  ${printable(chapter.title)}, ${clock(durationMs)}\n`);
+        },
+      }),
+  );
+  // Read again: hours may have passed, and another Narrator may have been chosen meanwhile.
+  const latest = (await progress.loadNarration(book.fingerprint)) ?? chosen;
+  const made = new Set(chapters.map(({ start }) => start));
+  const others = latest.chapters.filter(({ start }) => !made.has(start));
+  await progress.saveNarration(book.fingerprint, { ...latest, chapters: [...others, ...[...made].map((start) => ({ start, narrator, decoder }))] });
   const { size } = await stat(output);
-  stdout.write(`Saved ${printable(output)} (${(size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\nThere is no voice yet, so its audio is silence.\n`);
+  stdout.write(`Saved ${printable(output)} (${(size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\n`);
   return 0;
 }
 
+/** A Book should sound the same from one chapter to the next, so a change of Narrator is said. */
+function warnAboutOthers({ narrator, chapters }: BookNarration, narrated: Section[], now: Section[], stdout: Terminal["stdout"]): void {
+  const made = new Set(now.map(({ start }) => start));
+  const numberOf = new Map(narrated.map(({ start }, i) => [start, i + 1]));
+  const others = new Map<string, number[]>();
+  for (const chapter of chapters) {
+    const number = numberOf.get(chapter.start);
+    if (chapter.narrator === narrator || made.has(chapter.start) || !number) continue;
+    const list = others.get(chapter.narrator);
+    if (list) list.push(number);
+    else others.set(chapter.narrator, [number]);
+  }
+  for (const [other, numbers] of others) {
+    const list = numbers.sort((a, b) => a - b);
+    stdout.write(`Warning: ${list.length === 1 ? "chapter" : "chapters"} ${asRanges(list)} of this book ${list.length === 1 ? "was" : "were"} generated with ${other}, not with ${narrator}.\n`);
+  }
+}
+
+export function languageOf(content: BookContent, asked: string | undefined): string {
+  const language = asked ?? languageTag(content.language);
+  if (!language) throw new Refusal("The book does not say what language it is in, or not in a way that awen understands. Say it with --language, such as --language en.");
+  return language;
+}
+
 /** The sections that the person chose to narrate, which are the chapters. */
-async function chosenBefore({ fingerprint, sections }: Book, progress: Progress, path: string): Promise<Section[]> {
+export async function chosenBefore({ fingerprint, sections }: Book, progress: Progress, path: string): Promise<Section[]> {
   const choice = await progress.loadChoice(fingerprint);
   const answers = sections.map((section) => (section.words ? choice && savedAnswer(section, choice) : false));
   const chapters = sections.filter((_, i) => answers[i]);

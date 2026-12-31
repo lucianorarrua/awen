@@ -2,8 +2,9 @@ import { rmSync } from "node:fs";
 import { open, rename, stat, type FileHandle } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { ZipFile } from "yazl";
-import { wordsIn, type Book, type Section } from "./book.ts";
+import type { Book, Section } from "./book.ts";
 import { cleaningUp } from "./cleanup.ts";
+import { toNarrate } from "./narration.ts";
 import { Refusal, type Encode, type Image, type Narration, type Range } from "./ports.ts";
 
 /** Goes up only when a reader made for the one before would get something wrong. See `docs/spec/book-package.md`. */
@@ -97,7 +98,7 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
 const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n`);
 
 async function narrateChapter({ blocks }: Section, narration: Narration, encode: Encode) {
-  const sentences = blocks.flat().map((sentence) => ({ ...sentence, words: wordsIn(sentence.text) }));
+  const sentences = toNarrate(blocks);
   const inMs = (samples: number): number => Math.round((samples / narration.sampleRate) * 1000);
   const timed: object[] = [];
   let said = 0;

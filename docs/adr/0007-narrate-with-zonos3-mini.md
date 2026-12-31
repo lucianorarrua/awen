@@ -12,6 +12,6 @@ Books are narrated with ZONOS3-Mini, using its small audio decoder. In a listeni
 - **The bundled voices are an exception to [ADR 0002](0002-agpl-license.md).** The weights allow commercial use, but one of the authors has said the voices probably will not. That is accepted for personal use. They have to be replaced before awen becomes a product, and they are never copied into the repo.
 - The model sometimes adds or drops words, so nothing it says is trusted: every passage is transcribed, compared with the text, and redone when they differ.
 - Passages come out at different volumes, so each one is levelled.
-- It gives no timings, so a separate aligner has to place each sentence in the audio.
+- It gives no timings. Each sentence is said on its own, so its place in the audio is known exactly; a separate aligner has to place the words inside it.
 
 Evidence: [voice audition](../research/voice-audition.md).

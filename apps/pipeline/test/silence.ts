@@ -1,11 +1,11 @@
-import type { Narration } from "./ports.ts";
+import type { Narration } from "../src/ports.ts";
 
 const SAMPLE_RATE = 24_000;
 const samples = (seconds: number): number => Math.round(seconds * SAMPLE_RATE);
 /** Together they come close to the 150 words a minute of an audiobook. */
 const [PER_WORD, PER_CHARACTER, PAUSE] = [samples(0.05), samples(0.07), samples(0.35)];
 
-/** Stands in for a voice: silence that lasts about as long as saying each sentence would. */
+/** Silence that lasts about as long as saying each sentence would, which is what the shared sample has for audio. */
 export const silence: Narration = {
   sampleRate: SAMPLE_RATE,
   async *narrate(sentences) {

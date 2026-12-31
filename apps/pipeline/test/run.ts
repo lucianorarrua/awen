@@ -31,7 +31,7 @@ export async function run(args: string[], options: Options = {}): Promise<Result
   let asked = false;
   stdout.on("data", (chunk) => {
     out += chunk;
-    if (asked || !out.includes("space to change")) return;
+    if (asked || !/space to change|Arrows to choose/.test(out.replace(/\x1b\[[\d;?]*[a-zA-Z]|\s*\u2502\s*|\s+/g, " "))) return;
     asked = true;
     const next = () => {
       const key = keys.shift();
