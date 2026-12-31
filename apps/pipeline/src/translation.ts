@@ -12,6 +12,8 @@ const CONTEXT = 3;
 const TRIES = 3;
 /** How many requests the sentences of one may end up taking, split and asked again. */
 const REQUESTS = 10;
+/** How many requests in a row may give nothing that can be used, in one batch or in several, before the run stops. */
+const WASTED = 20;
 
 /** Words that may be left without a meaning of their own, in English. Any other one that is left out is asked for again. */
 const EMPTY_WORDS = new Set("a an the to do does did is am are was were be been being has have had will would shall it there s".split(" "));
@@ -105,43 +107,42 @@ export async function translate({ book, chapters, language, translationLanguage,
     onStart(left.length);
   }
   let done = 0;
-  /** How many of the last batches used up their requests for nothing. */
+  /** How many requests in a row, up to the last one, gave nothing that can be used. */
   let wasted = 0;
   for (const batch of batchesOf(left)) {
     let groups = [batch];
     let again: Asked[] = [];
-    let asked = 0;
-    let useful = false;
-    for (; asked < REQUESTS; asked++) {
+    for (let asked = 0; asked < REQUESTS; asked++) {
       // Words that are missing wait until every sentence had its turn.
       if (!groups.length && again.length) [groups, again] = [[again], []];
       const group = groups.shift();
       if (!group) break;
       const answers = await ask(group);
       for (const sentence of group) sentence.refused = !answers;
+      let useful = false;
       if (!answers) {
         // The same request would fail the same way. The first half goes first, so what is wrong in it is known by the second.
         const half = Math.ceil(group.length / 2);
         if (group.length > 1) groups.unshift(group.slice(0, half), group.slice(half));
         else onProgress(++done, left.length);
-        continue;
+      } else {
+        for (const [i, sentence] of group.entries()) {
+          const answer = answers[i];
+          const found = answer && checkedAgainst(answer, sentence.words, language);
+          if (found) useful = true;
+          if (found && (!sentence.best || found.missing.length < sentence.best.missing.length)) sentence.best = found;
+          const { best } = sentence;
+          const finished = ++sentence.tries >= TRIES || best?.missing.length === 0;
+          // Saved at once, complete or not: the next request may be the one that reaches the limit.
+          if (best) await progress.saveTranslation(book.fingerprint, sentence.key, finished ? best.translation : { ...best.translation, tries: sentence.tries });
+          if (finished) onProgress(++done, left.length);
+          else again.push(sentence);
+        }
       }
-      for (const [i, sentence] of group.entries()) {
-        const answer = answers[i];
-        const found = answer && checkedAgainst(answer, sentence.words, language);
-        if (found) useful = true;
-        if (found && (!sentence.best || found.missing.length < sentence.best.missing.length)) sentence.best = found;
-        const { best } = sentence;
-        const finished = ++sentence.tries >= TRIES || best?.missing.length === 0;
-        // Saved at once, complete or not: the next request may be the one that reaches the limit.
-        if (best) await progress.saveTranslation(book.fingerprint, sentence.key, finished ? best.translation : { ...best.translation, tries: sentence.tries });
-        if (finished) onProgress(++done, left.length);
-        else again.push(sentence);
-      }
+      if (useful) [wasted, failure] = [0, ""];
+      else if (++wasted === WASTED) throw stop();
     }
     for (const _ of [...groups.flat(), ...again]) onProgress(++done, left.length);
-    wasted = asked === REQUESTS && !useful ? wasted + 1 : 0;
-    if (wasted === 2) throw stop();
   }
   if (left.length && !all.some(({ best }) => best)) throw stop();
 

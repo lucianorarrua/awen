@@ -217,13 +217,49 @@ test("asking again for words counts among the ten requests of a batch, and keeps
   assert.ok(all.every((one) => one.wordTranslations === undefined));
 });
 
-test("two batches in a row that use up their requests for nothing stop the run", async () => {
-  const { claude, generate } = await prepared(bookOf({ Zero: "She slept.", One: long("Alice"), Two: long("Alice"), Three: "She woke." }), "1-4");
-  await claude.plan({ flagged: "Alice|One|Two" });
+/** Chapters of a title and a sentence, so that each one is a small batch. */
+const many = (count: number) => bookOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [`Part ${i + 1}`, `Alice said ${i + 1} words.`])));
+/** An answer without any of the sentences. */
+const nothing: Reply = { sentences: { 1: null, 2: null } };
+
+test("answers that never fit stop the run after twenty requests, and what came before is kept", async () => {
+  const { claude, data, generate } = await prepared(many(9), "1-9");
+  await claude.plan({ replies: [{}, ...Array(40).fill(nothing)] });
+  const result = await generate();
+  assert.equal(result.code, 1);
+  assert.match(result.err, /gave no translation that could be used\.\n$/);
+  assert.equal((await claude.calls()).length, 21);
+  assert.equal((await translations(data)).length, 2);
+});
+
+test("small batches that are refused stop the run after twenty requests", async () => {
+  const { claude, generate } = await prepared(many(9), "1-9");
+  // All but the first chapter. Each takes three requests: both sentences, and then one by one.
+  await claude.plan({ flagged: "Part [2-9]|said [2-9] " });
   const result = await generate();
   assert.equal(result.code, 1);
   assert.match(result.err, /gave no translation that could be used: API Error: the safeguards flagged this message/);
   assert.equal((await claude.calls()).length, 21);
+});
+
+test("an answer that can be used, even with words missing, starts the count of twenty again", async () => {
+  const { claude, generate } = await prepared(many(13), "1-13");
+  // Six chapters get nothing in 18 requests. The seventh gets half a sentence at its second try, and nothing more.
+  const half: Reply = { sentences: { 1: null, 2: { words: [] } } };
+  await claude.plan({ replies: [...Array(19).fill(nothing), half, ...Array(19).fill(nothing)] });
+  const result = await generate();
+  assert.equal(result.code, 0, result.err);
+  assert.equal((await claude.calls()).length, 39);
+});
+
+test("refused sentences of several chapters, all that is left, do not stop the next run", async () => {
+  const { claude, generate } = await prepared(bookOf({ One: "She slept. Something forbidden.", Two: "Another forbidden thing. She woke." }));
+  await claude.plan({ flagged: "forbidden" });
+  assert.equal((await generate()).code, 0);
+  const before = (await claude.calls()).length;
+  const again = await generate();
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual(asked(await claude.calls()).slice(before), [["Something forbidden."], ["Another forbidden thing."]]);
 });
 
 test("a run that gets nothing it can use stops, without asking for the same again", async () => {
