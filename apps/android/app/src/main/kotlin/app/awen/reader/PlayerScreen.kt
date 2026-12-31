@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 
 private data class PlayerSnapshot(
     val title: String,
+    val book: String?,
     val positionMs: Long,
     val durationMs: Long?,
     val showsPlay: Boolean,
@@ -38,7 +39,7 @@ private data class PlayerSnapshot(
 )
 
 @Composable
-fun PlayerScreen(player: Player?, onChooseAudio: () -> Unit) {
+fun PlayerScreen(player: Player?, onLibrary: () -> Unit) {
     if (player == null) return // Still connecting, so whether an audio was chosen is not known yet.
     var snapshot by remember(player) { mutableStateOf(player.snapshot()) }
     LaunchedEffect(player) {
@@ -56,16 +57,14 @@ fun PlayerScreen(player: Player?, onChooseAudio: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        when (val now = snapshot) {
-            null -> Text(stringResource(R.string.nothing_chosen))
-            else -> Playback(player, now)
-        }
-        OutlinedButton(onClick = onChooseAudio) { Text(stringResource(R.string.choose_audio)) }
+        snapshot?.let { Playback(player, it) }
+        OutlinedButton(onClick = onLibrary) { Text(stringResource(R.string.library)) }
     }
 }
 
 @Composable
 private fun Playback(player: Player, now: PlayerSnapshot) {
+    now.book?.let { Text(it, textAlign = TextAlign.Center) }
     Text(now.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
     Text(listOfNotNull(now.positionMs, now.durationMs).joinToString(" / ", transform = ::clock))
     if (now.failed) {
@@ -87,6 +86,7 @@ private fun Playback(player: Player, now: PlayerSnapshot) {
 private fun Player.snapshot(): PlayerSnapshot? = currentMediaItem?.let {
     PlayerSnapshot(
         title = it.mediaMetadata.title.toString(),
+        book = it.mediaMetadata.artist?.toString(),
         positionMs = currentPosition,
         durationMs = duration.takeIf { length -> length != C.TIME_UNSET },
         showsPlay = Util.shouldShowPlayButton(this),

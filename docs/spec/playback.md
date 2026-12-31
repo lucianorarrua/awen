@@ -1,13 +1,13 @@
 # Playback
 
-The reader plays one audio file chosen from the phone's storage. There is no Library, text or styling yet.
+The reader plays one chapter of the [Library](library.md) at a time. There is no reading screen yet: a plain player stands in for it.
 
 ## Screen
 
-- With nothing chosen, it says so and offers to choose an audio file.
-- With an audio chosen, it shows the file's name, the position, and the length once it is known. It has buttons to play or pause, go back 10 seconds, go forward 10 seconds and choose another file.
-- Choosing a file starts playing it from the beginning, even when it is the file already chosen.
-- When the file cannot be played, for example because it was deleted, it says so and asks to choose it again.
+- It shows the Book's title, the chapter's title, the position, and the length once it is known. It has buttons to play or pause, go back 10 seconds, go forward 10 seconds and go back to the Library.
+- Opening the chapter that is already in the player leaves it where it is, so that nothing is interrupted. One that had ended starts over.
+- When an import replaces the audio of the chapter in the player, it goes on in the new one, at the same sentence.
+- When the audio cannot be played, it says so and asks to import the chapter again.
 
 ## Away from the screen
 
@@ -19,7 +19,7 @@ The reader plays one audio file chosen from the phone's storage. There is no Lib
 
 ## Continuing from the same place
 
-The reader remembers one audio and the position reached in it. Play continues from there after a pause of any length, after the system has stopped the app, after the app is closed and after the phone restarts, both in the app and from the system's own playback controls.
+Besides the [reading position of each Book](library.md#reading-position), the reader remembers the one audio that was in the player and the position reached in it. Play continues from there after a pause of any length, after the system has stopped the app, after the app is closed and after the phone restarts, both in the app and from the system's own playback controls.
 
 - The position is saved at every pause and every jump, and every 5 seconds while playing. If the app is killed while it plays, at most those 5 seconds are heard again.
 - Audio that played to its end starts over.

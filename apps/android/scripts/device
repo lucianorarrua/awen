@@ -21,6 +21,7 @@ import sys
 import time
 import wave
 import xml.etree.ElementTree as ET
+import zipfile
 import zlib
 from array import array
 from pathlib import Path
@@ -43,7 +44,9 @@ SCREEN = (1080, 2400)  # pixel_7, which the fixed positions below belong to
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "awen-device"
 PID_FILE = CACHE / f"{AVD}.pid"
 BUILD_FILE = CACHE / f"{AVD}.build.json"
-TONE = "awen test tone.wav"
+TONE = "awen test tone"  # The title of the only chapter of the test package.
+BOOK = "awen test book"
+PACKAGE = f"{BOOK}.awen"
 PIN = "1234"
 CALLER = "5551234"
 
@@ -531,26 +534,38 @@ def crashes():
 # --- The walkthrough ---------------------------------------------------------
 
 
-def push_tone():
-    """Generated here, so that no audio enters the repo."""
-    path, rate, minutes = CACHE / TONE, 8000, 10
+def push_package():
+    """A Book Package with 10 minutes of tone, generated here so that no audio enters the repo."""
+    path, rate, minutes = CACHE / PACKAGE, 8000, 10
     if not path.exists():
+        tone, opus = CACHE / "tone.wav", CACHE / "tone.opus"
         # One second of a 440 Hz square wave, repeated.
         second = array("h", (3000 if (n * 880 // rate) % 2 else -3000 for n in range(rate)))
-        with wave.open(str(path), "wb") as file:
+        with wave.open(str(tone), "wb") as file:
             file.setnchannels(1)
             file.setsampwidth(2)
             file.setframerate(rate)
             file.writeframes(second.tobytes() * 60 * minutes)
+        run("ffmpeg", "-y", "-i", tone, "-c:a", "libopus", "-b:a", "24k", opus, timeout=300)
+        length = minutes * 60_000
+        chapter = {"title": TONE, "start": 0, "end": 3, "words": 1, "narrated": True}
+        chapter["chapter"] = {"text": "chapters/0.json", "audio": "chapters/0.opus", "durationMs": length}
+        book = {"fingerprint": "1-" + "0" * 64, "title": BOOK, "authors": [], "language": "en"}
+        index = {"version": 1, "book": book, "translationLanguage": "es", "contents": [chapter]}
+        sentence = {"at": 0, "text": "Hum.", "startMs": 0, "endMs": length, "words": []}
+        with zipfile.ZipFile(path, "w") as package:
+            package.writestr("awen.json", json.dumps(index))
+            package.writestr("chapters/0.json", json.dumps({"blocks": [{"type": "text", "sentences": [sentence]}]}))
+            package.write(opus, "chapters/0.opus")
     device.adb("push", path, "/sdcard/Download/", timeout=60)
 
 
-def choose_tone():
-    """Choose the test audio in Android's file picker, wherever it opens."""
-    tap("Choose an audio file")
+def pick_package():
+    """Choose the test package in Android's file picker, wherever it opens."""
+    tap("Import a book")
     wait_for("the file picker", lambda: "documentsui" in focused_window())
     nodes = dump_screen()
-    if find(nodes, TONE) is None:
+    if find(nodes, PACKAGE) is None:
         roots = find(nodes, "Show roots", "content-desc")
         if roots is None:
             raise Failure("The file picker has no menu to reach Downloads")
@@ -558,6 +573,10 @@ def choose_tone():
         time.sleep(1)
         tap("Downloads")
         time.sleep(1)
+
+
+def shows(text):
+    return lambda: find(dump_screen(), text) is not None
 
 
 class Evidence:
@@ -635,7 +654,7 @@ def expect_no_crash(evidence):
 def walkthrough():
     start()
     install()
-    push_tone()
+    push_package()
     device.shell("logcat -b all -c", check=False)
     device.shell(f"pm clear {APP}; am force-stop com.google.android.documentsui")
     evidence = Evidence()
@@ -658,11 +677,19 @@ def steps(evidence):
     shot = evidence.shot
 
     open_app()
-    wait_for("the empty screen", lambda: find(dump_screen(), "No audio chosen yet") is not None)
-    shot("nothing-chosen", "fresh start")
-    choose_tone()
+    wait_for("the empty Library", shows("No books yet"))
+    shot("empty-library", "fresh start")
+    pick_package()
     shot("picker", "Android's file picker")
+    tap(PACKAGE)
+    wait_for("the package imported", shows(f"{BOOK} is in your Library"))
+    shot("imported", "the Book is in the Library")
+    tap("Open")
+    wait_for("the chapters", shows(TONE))
+    shot("book", "the Book's chapters")
     tap(TONE)
+    wait_for("the player", shows("Play"))
+    tap("Play")
     expect_progress()
     shot("playing", "the file plays")
 
@@ -740,7 +767,15 @@ def steps(evidence):
     unlock()
     place = pause()
     open_app()
-    wait_for("the file name", lambda: find(dump_screen(), TONE) is not None)
+    wait_for("the app", lambda: find(nodes := dump_screen(), BOOK) is not None or find(nodes, "Library") is not None)
+    if find(dump_screen(), "Forward 10 s") is None:
+        # The Library opens, and its dock goes on with the Book.
+        shot("library", f"the Library, saved at {place} ms")
+        tap("Continue")
+        expect_resumed(place)
+        tap("Pause")
+        place = expect_paused()
+    wait_for("the chapter title", shows(TONE))
     shot("reopened", f"the app opened, saved at {place} ms")
     # Looked up while paused: the button stays in place, and the screen is still.
     button = find(dump_screen(), "Play")
@@ -791,7 +826,7 @@ def steps(evidence):
         raise Failure("It played with no readable saved place")
     evidence.log(f"play on a headset with an unreadable saved place does nothing | {describe_state()}")
     open_app()
-    wait_for("the empty screen", lambda: find(dump_screen(), "No audio chosen yet") is not None)
+    wait_for("the app", lambda: find(nodes := dump_screen(), BOOK) is not None or find(nodes, "Library") is not None)
     shot("damaged", "an unreadable saved place counts as none")
     expect_no_crash(evidence)
 
@@ -821,7 +856,7 @@ COMMANDS = {
     "lock": (lock, "lock the phone with a PIN and show the lock screen"),
     "unlock": (unlock, "remove the PIN and unlock"),
     "panel": (open_panel, "open the quick settings panel, where the resume card is"),
-    "tone": (push_tone, "put a generated 10-minute audio in Downloads"),
+    "package": (push_package, "put a generated Book Package with 10 minutes of audio in Downloads"),
     "unplug": (unplug_headphones, "unplug the headphones"),
     "call": (call, "receive a call"),
     "hang-up": (hang_up, "end the call"),

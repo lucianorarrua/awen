@@ -6,7 +6,7 @@ An audiobook reader for language learners: read and listen at the same time.
 
 ## The reader
 
-The Android app lives in [`apps/android/`](apps/android). For now it plays one audio file and keeps going with the screen locked. [`docs/spec/`](docs/spec) describes what it does.
+The Android app lives in [`apps/android/`](apps/android). For now it imports Book Packages into a Library and plays their chapters, also with the screen locked. [`docs/spec/`](docs/spec) describes what it does.
 
 ### Build it on Linux
 
@@ -35,7 +35,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Without a cable, copy the APK to the phone and open it there. Android asks for permission to install apps from that source.
 
-Each computer signs the APK with its own key, so an APK built elsewhere installs only after uninstalling the previous one, which forgets the position.
+Each computer signs the APK with its own key, so an APK built elsewhere installs only after uninstalling the previous one, which deletes the Library and the positions.
 
 ### Check it
 
