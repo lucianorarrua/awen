@@ -204,7 +204,30 @@ test("does not keep what the model was cut in the middle of", async () => {
   assert.match(stopped.err, /could not say a sentence: it went on until it was cut \(it starts with "Two"\)/);
   await rm(endless);
   assert.equal((await generate(["--chapters", "2"])).code, 0);
-  assert.deepEqual((await requests(data)).asked.map(({ text }) => text), ["Two", "Two", "She slept until the evening came."]);
+  assert.deepEqual((await requests(data)).asked.map(({ text, seed }) => `${seed} ${text}`), ["1 Two", "2 Two", "3 Two", "1 Two", "1 She slept until the evening came."]);
+});
+
+test("tries another seed when the voice cannot say a sentence, and counts it as said again", async () => {
+  const { data, output, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await writeFile(join(layout(data).folder, "endless"), "10 1");
+  const result = await generate(["--chapters", "2"]);
+  assert.equal(result.err, "");
+  assert.match(result.out, /1 of 2 passages were said again \(50%\)\..*\nEvery passage was heard as it is written\.\n/);
+  assert.deepEqual((await requests(data)).asked.map(({ text, seed }) => `${seed} ${text}`).slice(0, 2), ["1 Two", "1 She slept until the evening came."]);
+  assert.deepEqual((await listened(data)).map(({ text, seed }) => `${seed} ${text}`), ["1 Two", "2 She slept until the evening came."]);
+  assert.equal((await openPackage(output)).chapters.length, 1);
+});
+
+test("does not try again when the voice stops", async () => {
+  const { data, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await writeFile(join(layout(data).folder, "crash"), "");
+  const result = await generate(["--chapters", "2"]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /^The voice model stopped\./);
+  const { starts, asked } = await requests(data);
+  assert.deepEqual([starts.length, asked.length], [1, 1]);
 });
 
 test("says again in halves what takes longer than its length says, and gives up when that does not help", async () => {

@@ -76,7 +76,10 @@ export interface NarrationModel {
   readonly voices: readonly Voice[];
   /** Rejects with `Refusal` when it cannot narrate like this, so that a long job fails before it starts. */
   check(language: string, decoder: Decoder): Promise<void>;
-  /** One channel. The same request with the same seed is meant to sound the same. */
+  /**
+   * One channel. The same request with the same seed is meant to sound the same. Rejects with `Unsayable` when the
+   * model works but cannot say this text with this seed.
+   */
   say(text: string, how: Saying): Promise<Int16Array>;
   /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
   close(): void;
@@ -115,6 +118,9 @@ export type Encode = (samples: AsyncIterable<Int16Array>, sampleRate: number) =>
 
 /** Something that a person can solve. The message tells them how. */
 export class Refusal extends Error {}
+
+/** The model did not manage to say a text, and may with another seed. */
+export class Unsayable extends Refusal {}
 
 /** Keeps what has been worked out and decided about each Book between runs. */
 export interface Progress {

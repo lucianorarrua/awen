@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { allThere } from "../files.ts";
-import { Refusal, type Decoder, type NarrationModel, type Saying } from "../ports.ts";
+import { Refusal, Unsayable, type Decoder, type NarrationModel, type Saying } from "../ports.ts";
 import { trimmed } from "../narration.ts";
 import type { Environment } from "../opus.ts";
 import { readWav } from "../wav.ts";
@@ -61,7 +61,7 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
       const { file } = VOICES.find(({ name }) => name === voice)!;
       const codes = readCodes(await readFile(join(paths.models, voiceCodes(file))));
       decoders.add(decoder);
-      const failed = (why: string) => new Refusal(`The voice model could not say a sentence: ${why} (it starts with "${[...text].slice(0, 60).join("")}")`);
+      const failed = (why: string) => `The voice model could not say a sentence: ${why} (it starts with "${[...text].slice(0, 60).join("")}")`;
       /** Undefined when it was cut before the end. */
       const ask = async (piece: string): Promise<Int16Array | undefined> => {
         const body = { text: piece, seed, decoder: DECODER_IDS[decoder], language: "en_us", laci: true, speaker_mode: "reference", speaker_reference_codes: codes, stream: false, format: "wav" };
@@ -69,7 +69,7 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
         const sound = response.ok ? readWav(response.content) : undefined;
         if (!sound || sound.sampleRate !== SAMPLE_RATE || !sound.samples.length) {
           const why = response.ok ? "it did not answer with audio" : response.content.toString("utf8").slice(0, 500);
-          throw failed(why);
+          throw new Refusal(failed(why));
         }
         return sound.samples.length < LONGEST_SECONDS * SAMPLE_RATE ? sound.samples : undefined;
       };
@@ -78,7 +78,7 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
         for (const piece of pieces) {
           const samples = await ask(piece);
           if (samples) said.push(samples);
-          else if (piece.length <= SHORTEST_CUT) throw failed("it went on until it was cut");
+          else if (piece.length <= SHORTEST_CUT) throw new Unsayable(failed("it went on until it was cut"));
           // Some texts take longer than prose of the same length, such as a list of numbers.
           else await sayAll(piecesOf(piece, Math.ceil(piece.length / 2)));
         }

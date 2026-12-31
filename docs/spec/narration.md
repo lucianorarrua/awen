@@ -40,7 +40,7 @@ The Narrator is kept in `narration.json`, in the Book's folder, with who read ea
 Each sentence is a passage: the model says it on its own. So where every sentence starts and ends is known, and where each word is said is not.
 
 - The silence that the model leaves around a passage is cut, and a pause follows: 0.3 seconds, or 0.6 after the last sentence of a paragraph, heading and so on.
-- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, `narrator` or `generate` stops and says so, and nothing of the sentence is kept.
+- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, the voice could not say the sentence: nothing of it is kept, and it is said again with another seed, up to 3 tries in all. When none works, `narrator` or `generate` stops and says so. Any other failure of the model stops it at once.
 - The characters U+E000 to U+E00A are orders for the model's server, so those that a Book has are said as a space. The text of the Book does not change.
 - Every passage is levelled to -20 LUFS.
 - What the model said is kept in the data folder, named after the text, the voice, the decoder, the seed and the version of the model. So nothing is said twice: stopping and running the same command again continues where it left off, and a sample is reused by the chapter it comes from. They are WAV files, which take about 320 MB for each hour of audio.
@@ -50,9 +50,10 @@ Each sentence is a passage: the model says it on its own. So where every sentenc
 The voice sometimes adds, drops or changes words. So when a chapter is generated, every passage is transcribed and compared with its text. Samples for choosing the Narrator are not checked.
 
 - When the two differ, the sentence is said again with another seed, up to 3 times in all. The take with the fewest wrong words is kept, the first of them when they are even.
+- A try in which the voice [could not say the sentence](#passages) counts as one of the 3, and the sentence as said again.
 - A passage that still differs after 3 tries does not stop the run. It goes on the list of passages to listen to.
 - A transcriber that stops, or takes more than 5 minutes over a sentence, ends the run. What was done is kept.
-- What was heard is kept beside the passage, so running again neither says nor transcribes anything twice.
+- What was heard is kept beside the passage, so running again neither says nor transcribes anything twice, except the tries that could not be said, which left nothing to keep.
 
 ### What does not count as a difference
 

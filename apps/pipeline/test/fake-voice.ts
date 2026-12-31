@@ -37,8 +37,10 @@ require("node:http").createServer((request, response) => {
       return response.end("too long");
     }
     const quiet = rate / 2;
-    const endless = existsSync(join(folder, "endless")) ? Number(readFileSync(join(folder, "endless"), "utf8")) : Infinity;
-    // The file says above how many characters it never ends: the real one gives what it has when it gets to 2000 frames of 2940 samples, without the last nine.
+    if (existsSync(join(folder, "crash"))) process.exit(1);
+    const [most, seeds = Infinity] = existsSync(join(folder, "endless")) ? readFileSync(join(folder, "endless"), "utf8").split(" ").map(Number) : [Infinity];
+    const endless = asked.seed <= seeds ? most : Infinity;
+    // The file says above how many characters it never ends, and up to which seed when it is not with all: the real one gives what it has when it gets to 2000 frames of 2940 samples, without the last nine.
     const loud = asked.text.length > endless ? 1991 * 2940 - 2 * quiet : Math.round(rate * 0.07 * asked.text.length);
     const volume = 1000 + 5000 * (asked.text.length % 3);
     const samples = new Int16Array(loud + 2 * quiet);

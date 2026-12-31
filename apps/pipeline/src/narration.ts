@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { wordsIn, type Sentence } from "./book.ts";
 import { differences, type Difference } from "./comparison.ts";
 import { loudness } from "./loudness.ts";
-import type { Decoder, Narration, NarrationModel, Progress, Saying, ToNarrate, Transcriber } from "./ports.ts";
+import { Unsayable, type Decoder, type Narration, type NarrationModel, type Progress, type Saying, type ToNarrate, type Transcriber } from "./ports.ts";
 
 /** Every passage ends up this loud, in LUFS. */
 const LOUDNESS = -20;
@@ -46,6 +46,7 @@ export type OnPassage = (passage: Told) => void;
 /**
  * Reads with one voice, one passage for each sentence, and keeps what the model says so that it is only said once.
  * With a transcriber, a sentence that is not heard as written is said again with another seed, and the best is kept.
+ * One that the model could not say is said again too, and rejects when no seed works.
  */
 export function narrationWith(
   model: NarrationModel,
@@ -79,16 +80,25 @@ export function narrationWith(
     return { fresh, heard };
   }
 
-  /** The take with the fewest wrong words, and the first of those. */
+  /** The take with the fewest wrong words, and the first of those. Those that could not be said count as tries. */
   async function sayUntilRight(text: string) {
     const start = performance.now();
     let checkMs = 0;
     let fresh = false;
     let kept: { speech: Int16Array; differences: Difference[]; wrong: number } | undefined;
     let takes = 0;
+    let unsaid: Unsayable | undefined;
     while (takes < TAKES && kept?.wrong !== 0) {
       const before = performance.now();
-      const one = await take(text, FIRST_SEED + takes++);
+      const one = await take(text, FIRST_SEED + takes++).catch((error: unknown) => {
+        if (!(error instanceof Unsayable)) throw error;
+        unsaid = error;
+      });
+      if (!one) {
+        fresh = true;
+        if (takes > 1) checkMs += performance.now() - before;
+        continue;
+      }
       fresh ||= one.fresh;
       const saidAt = performance.now();
       let found: Difference[] = [];
@@ -102,7 +112,8 @@ export function narrationWith(
       const wrong = found.reduce((sum, { words }) => sum + words, 0);
       if (!kept || wrong < kept.wrong) kept = { speech: one.speech, differences: found, wrong };
     }
-    return { ...kept!, takes, ms: fresh ? performance.now() - start : undefined, checkMs: fresh ? checkMs : 0 };
+    if (!kept) throw unsaid;
+    return { ...kept, takes, ms: fresh ? performance.now() - start : undefined, checkMs: fresh ? checkMs : 0 };
   }
 
   return {
