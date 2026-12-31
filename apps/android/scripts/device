@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import struct
 import subprocess
@@ -136,6 +137,15 @@ def require_sdk():
         cli = SDK / "cmdline-tools/latest/bin/android"
         commands = "\n".join(f"  {cli} --sdk={SDK} sdk install {name}" for name in missing)
         raise Failure(f"The Android SDK in {SDK} lacks some packages. Install them with:\n{commands}")
+
+
+def require_ffmpeg():
+    """The test package is made once, with ffmpeg. Better to know before starting an emulator."""
+    if (CACHE / PACKAGE).exists():
+        return
+    encoders = run("ffmpeg", "-hide_banner", "-encoders", check=False) if shutil.which("ffmpeg") else b""
+    if b"libopus" not in encoders:
+        raise Failure("Making the test package needs ffmpeg with Opus (libopus)")
 
 
 def started_pid():
@@ -536,6 +546,7 @@ def crashes():
 
 def push_package():
     """A Book Package with 10 minutes of tone, generated here so that no audio enters the repo."""
+    require_ffmpeg()
     path, rate, minutes = CACHE / PACKAGE, 8000, 10
     if not path.exists():
         tone, opus = CACHE / "tone.wav", CACHE / "tone.opus"
@@ -652,6 +663,7 @@ def expect_no_crash(evidence):
 
 
 def walkthrough():
+    require_ffmpeg()
     start()
     install()
     push_package()
