@@ -258,11 +258,11 @@ The voice. It appears only where the voice is, or where the reader stops to deci
 - **voice-quiet**: icons on the block, and the thread along a woven edge.
 - **voice-aside**: the translation on the block.
 - **edge**: the teeth of a woven edge. The same as `voice`, or a little lighter where `voice` and `ground` are too close to tell apart.
-- **press** / **press-ink**: the play and pause button.
+- **press** / **press-ink**: the one filled button of a dock: play and pause, or "Import a book" in an empty Library.
 
 ### Neutral
 - **ground** / **ink**: the page and its words.
-- **quiet**: play and translate of the other sentences.
+- **quiet**: play and translate of the other sentences, and the share of a Book that was heard in the Library.
 - **rule**: the lines between the words and their controls.
 - **dock** / **dock-ink**: the bottom zone, its values and labels.
 - **unheard**, **heard**, **lit**: the chapter line. `lit` is only its last mark, the active values and the double barlines of the dock.
@@ -341,8 +341,9 @@ Every target is at least 48 by 48dp, and those of the sentences fill their margi
 The Library belongs to no Book, so its form is that of a Book that suggests nothing, `ruled`. Its Palette is the one of the last Book read, so that coming back does not change the color, and `oxblood` while none was read. The theme is the reader's, as everywhere.
 
 - **Row:** a cover 64dp wide at 2:3, 16dp, and the words; 16dp of margin and padding, with a 1dp `rule` between rows.
-- **A Book's page:** a cover 96dp wide beside the title, then its chapters, rows of at least 64dp with 28dp at the sides. When there is no room for 20 characters of 16sp beside the cover, the title goes under it.
+- **A Book's page:** a cover 96dp wide beside the title, then its chapters, rows of at least 64dp with 28dp at the sides. When the page is 320sp wide or narrower, without the dock when it is on its side, the title goes under the cover.
 - **Dock:** 16dp on the left and 12dp on the right, the words and a play button 88 by 64dp. On its side they stack, in 168dp.
+- **Room at the end:** the last row can always be scrolled clear of what is open, with 16dp to spare: the dock and the import panel in portrait, the panel alone on its side.
 
 ## Elevation & Depth
 
@@ -395,7 +396,7 @@ While the voice leads, only the spoken sentence shows its icons. The others fade
 For TalkBack each sentence is one element that reads its text, with "Play from here" and "Translate" as custom actions, so that a long chapter does not have a thousand stops.
 
 ### Dock controls
-A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`. For 2 seconds after a tap, Repeat says "Previous".
+A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`; in an empty Library it is "Import a book". For 2 seconds after a tap, Repeat says "Previous".
 
 ### Choices
 They open on top of the dock and close when one is taken. The chosen one differs by fill, weight and lines, not only by color. Sleep starts with a line that says what it does.
@@ -420,16 +421,16 @@ Cover, title (up to 3 lines, whole on the Book's page), author (up to 2; several
 4dp, `rule` for the whole Book and `quiet` for what was heard, closed by 3dp of `ink`: the Dim Progress Rule. The note says it in words.
 
 ### Cover
-The image of the Book Package, never cropped to another shape than 2:3 without keeping its center. In the dark it is drawn at 65% of its brightness. A Book without one gets a double frame of `ink`, 4dp in all, around the first letter of its title.
+The image of the Book Package, never cropped to another shape than 2:3 without keeping its center. In the dark it is drawn at 25% of its brightness (each sRGB channel times 0.25): white becomes `#404040`, which gives off no more light for its size than the play button with its icon, in either Palette, so that no cover is a bright area. A new Palette with a darker play button needs this value measured again. A Book without one gets a double frame of `ink`, 4dp in all, around the first letter of its title.
 
 ### Chapter row
-Title and a note: its minutes, "Heard" before them once it was, or "You are here" and the minutes left. The chapter the voice is in is turned over like the spoken sentence, with the edges of the Binding. A chapter that is not on the phone has its title in regular weight and says "Not on this phone · Import"; touching it imports.
+Title and a note: its minutes, "Heard" before them once it was, or "You are here" and the minutes left. The chapter the voice is in is turned over like the spoken sentence, with the edges of the Binding. A chapter that is not on the phone has its title in regular weight and says "Not on this phone · Import"; touching it imports. During an import it says only "Not on this phone" and does not answer; the words keep their room, so that no row moves.
 
 ### Continue
-The dock of the Library: "Continue" (or "Start"), the Book and its chapter with the minutes left, and play. The minutes go before the chapter title; the Book and the chapter take up to 2 lines each, 3 for the Book on its side. The whole dock answers. On a Book's page it is about that Book, and names the chapter. With an empty Library it is one button, "Import a book", in `press`.
+The dock of the Library: "Continue" (or "Start"), the Book and its chapter with the minutes left, and play. The minutes go before the chapter title; the Book and the chapter take up to 2 lines each, 3 for the Book on its side. The whole dock answers. On a Book's page it is about that Book, and names the chapter. A Book not started starts at its first chapter on the phone. With an empty Library it is one button, "Import a book", in `press`, which is not there during an import.
 
 ### Import panel
-On top of the dock, in `voice`: what is happening or what happened, in bold, then why, and its actions at the lower right. While importing it has a 6dp bar, outlined in `voice-quiet` and filled with `voice-ink`, the share done and "Cancel". On its side it opens to the left of the dock. It is the Library's notice, with room for a sentence.
+On top of the dock, in `voice`: what is happening or what happened, in bold, then why, and its actions at the lower right. While importing it has a 6dp bar, outlined in `voice-quiet` and filled with `voice-ink`, the share done and "Cancel". A 1dp line of `voice-quiet` closes it above and below, because `voice` and `dock` can be the same color; on its side it opens to the left of the dock, and the line is above and along the dock. Nothing else offers to import while one runs. It is the Library's notice, with room for a sentence.
 
 ### Focus
 A 2dp outline in the color of the content, 4dp inside the edge.
@@ -440,7 +441,7 @@ A 2dp outline in the color of the content, 4dp inside the edge.
 - **Glide:** 700ms, sine in and out (`EaseInOutSine`). It starts 750ms before the next sentence and is over when the block turns.
 - **Fold:** 250ms with the curve of the turn. A translation opens and closes by its height and opacity, and the sentence that was touched stays where it is.
 - **Hear:** the waves of the icon go from 20% to full, 450ms twice, the second one 120ms later. In the app they last as long as the word.
-- **Appear:** 150ms for choices, the word card and notices, 200ms for the top bar.
+- **Appear:** 150ms for choices, the word card, notices and the import panel, 200ms for the top bar.
 - **With animations removed on the phone:** no turn, fold or fades, and the page jumps with a 200ms fade.
 
 **The Still Page Rule.** Text moves only when the spoken words would leave the comfortable zone, or because the reader asked for something. Never two movements of the page at once.

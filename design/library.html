@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>awen: Library</title>
 <link rel="icon" href="data:,">
+<script>
+  // The phone's font scale, 1 to 2. It is set before the page is first laid out: a container query in rem is not evaluated again after it.
+  const scale = new URLSearchParams(location.search).get("scale");
+  if (scale) document.documentElement.style.fontSize = `${scale * 100}%`;
+</script>
 <link rel="stylesheet" href="css/palettes.css">
 <link rel="stylesheet" href="css/bindings.css">
 <link rel="stylesheet" href="css/reader.css">

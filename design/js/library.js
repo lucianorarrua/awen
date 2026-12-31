@@ -2,6 +2,7 @@
 // library.html                the Library, ?last=candle names the Book read last and ?palette=… the one it wears
 // library.html?book=willows   the chapters of a Book
 // library.html?state=…        empty, importing, imported, added, damaged, newer, nospace
+// library.html?new=also       Frankenstein was imported: next to the other Books, or to none with ?new=only
 (() => {
   const query = new URLSearchParams(location.search);
   const root = document.documentElement;
@@ -20,13 +21,18 @@
     },
     gulliver: {
       title: "Travels into Several Remote Nations of the World. In Four Parts. By Lemuel Gulliver, First a Surgeon, and Then a Captain of Several Ships",
-      author: "Jonathan Swift", done: 3, at: 0, left: 21, cover: ["#2b3a55", "#c4c7b0"], printed: "Gulliver’s Travels",
+      author: "Jonathan Swift", done: 10, at: 0, left: 21, cover: ["#2b3a55", "#c4c7b0"], printed: "Gulliver’s Travels",
       chapters: [["A Voyage to Lilliput", 38], ["A Voyage to Brobdingnag", 41], ["A Voyage to Laputa, Balnibarbi, Luggnagg, Glubbdubdrib, and Japan"], ["A Voyage to the Country of the Houyhnhnms"]],
     },
-    // It has no cover.
+    // The Book that an import brings. Its cover is white, the hardest case for the dark.
+    frankenstein: {
+      title: "Frankenstein", author: "Mary Shelley", done: 0, at: null, cover: ["#ffffff", "#8a2b2b"],
+      chapters: Array.from({ length: 28 }, (_, i) => [i < 4 ? `Letter ${i + 1}` : `Chapter ${i - 3}`, ...(i < 24 ? [12 + (i * 5) % 9] : [])]),
+    },
+    // It has no cover, and its first chapter is not on the phone.
     glass: {
       title: "Through the Looking-Glass, and What Alice Found There", author: "Lewis Carroll", done: 0, at: null,
-      chapters: [["Looking-Glass House", 27], ["The Garden of Live Flowers", 22], ["Looking-Glass Insects", 21], ["Tweedledum and Tweedledee"], ["Wool and Water"], ["Humpty Dumpty"], ["The Lion and the Unicorn"], ["“It’s my own Invention”"], ["Queen Alice"], ["Shaking"], ["Waking"], ["Which Dreamed it?"]],
+      chapters: [["Looking-Glass House"], ["The Garden of Live Flowers", 22], ["Looking-Glass Insects", 21], ["Tweedledum and Tweedledee", 27], ["Wool and Water"], ["Humpty Dumpty"], ["The Lion and the Unicorn"], ["“It’s my own Invention”"], ["Queen Alice"], ["Shaking"], ["Waking"], ["Which Dreamed it?"]],
     },
   };
   // The two Books whose text the reading screen has.
@@ -35,7 +41,7 @@
   const BACK = '<svg class="icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>';
 
   // What the address says about the phone goes along to every other page.
-  const phone = [...query].filter(([name]) => ["theme", "scale", "read", "bars", "binding", "palette", "last"].includes(name));
+  const phone = [...query].filter(([name]) => ["theme", "scale", "read", "bars", "binding", "palette", "last", "new"].includes(name));
   const url = (page, more) => `${page}?${new URLSearchParams([...phone.filter(([name]) => !(name in more) && (page !== "reader.html" || !["binding", "palette", "last"].includes(name))), ...Object.entries(more)])}`;
 
   const here = (book) => book.chapters.filter(([, minutes]) => minutes).length;
@@ -55,20 +61,22 @@
     }, []);
     return `<span class="cover" aria-hidden="true"><svg viewBox="0 0 96 144" font-family="Besley, serif" text-anchor="middle">
       <rect width="96" height="144" fill="${cloth}"/><path d="M7 7h82v130H7zM10 10h76v124H10z" fill="none" stroke="${ink}"/>
-      <g fill="${ink}" font-weight="600" font-size="11">${lines.map((line, i) => `<text x="48" y="${34 + i * 15}">${line}</text>`).join("")}</g>
+      <g fill="${ink}" font-weight="600" font-size="${Math.min(11, 120 / Math.max(...lines.map((line) => line.length)))}">${lines.map((line, i) => `<text x="48" y="${34 + i * 15}">${line}</text>`).join("")}</g>
       <path d="M48 106l9 9-9 9-9-9z" fill="${ink}"/></svg></span>`;
   }
 
-  // The last Book read goes first.
-  const lastId = BOOKS[query.get("last")] ? query.get("last") : "willows";
-  const order = [lastId, ...Object.keys(BOOKS).filter((id) => id !== lastId)];
   const id = BOOKS[query.get("book")] ? query.get("book") : null;
   const state = query.get("state");
+  // Whether the imported Book is in the Library: "also", next to the others, "only", or null.
+  let fresh = query.get("new") ?? (state === "imported" || id === "frankenstein" ? "also" : null);
+  // The last Book read goes first, and a new one after those that were read.
+  const last = () => (fresh === "only" ? "frankenstein" : BOOKS[query.get("last")] ? query.get("last") : "willows");
+  const order = () => (fresh === "only" ? ["frankenstein"] : [last(), ...Object.keys(BOOKS).filter((key) => key !== last() && (fresh || key !== "frankenstein"))]);
 
   function continueDock(key) {
     const book = BOOKS[key];
     const started = book.at !== null;
-    const chapter = book.chapters[book.at ?? 0][0];
+    const [chapter] = started ? book.chapters[book.at] : book.chapters.find(([, minutes]) => minutes);
     const verb = started ? "Continue" : "Start";
     // The minutes go first, so that a long chapter title never cuts them off.
     const where = started ? `${book.left} min left · ${chapter}` : chapter;
@@ -80,11 +88,11 @@
 
   function library() {
     $(".bar > div").innerHTML = `<h1>Library</h1><button class="action" data-import>Import</button>`;
-    $(".shelf").innerHTML = `<ul class="books">${order.map((key) => {
+    $(".shelf").innerHTML = `<ul class="books">${order().map((key) => {
       const book = BOOKS[key];
       return `<li><a href="${url("library.html", { book: key })}">${cover(book)}<div><h2 lang="en">${book.title}</h2><p class="by">${book.author}</p>${progress(book)}<p class="note">${status(book)}</p></div></a></li>`;
     }).join("")}</ul>`;
-    continueDock(lastId);
+    continueDock(last());
   }
 
   function chapters() {
@@ -93,7 +101,7 @@
     $(".shelf").innerHTML = `<div class="about-book">${cover(book)}<div><h1 lang="en">${book.title}</h1><p>${book.author}</p>${progress(book)}<p class="note">${status(book)}</p></div></div>
       <ul class="chapters">${book.chapters.map(([title, minutes], i) => {
         const current = i === book.at;
-        if (!minutes) return `<li class="absent"><button data-import><b>${title}</b><span class="note">Not on this phone · <span>Import</span></span></button></li>`;
+        if (!minutes) return `<li class="absent"><button data-import><b>${title}</b><span class="note">Not on this phone<span class="offer"> · <u>Import</u></span></span></button></li>`;
         const note = current ? `You are here · ${book.left} of ${minutes} min left` : book.at !== null && i < book.at ? `Heard · ${minutes} min` : `${minutes} min`;
         const link = READABLE.includes(id) && i === book.at ? `href="${url("reader.html", { book: id, state: "paused" })}"` : 'href="#" data-untold';
         return `<li${current ? ' class="current" aria-current="true"' : ""}><a ${link}><b>${title}</b><span class="note">${note}</span></a></li>`;
@@ -108,15 +116,17 @@
   }
 
   // The panel on top of the dock: one thing at a time.
+  // Its keys are what they say and what they do: "close", "import", or open the Book of that name.
   const FILE = "frankenstein.awen";
+  const CLOSE = ["Close", "close"];
   const PANELS = {
-    importing: { title: `Importing ${FILE}`, text: "", keys: ["Cancel"] },
-    imported: { title: "Frankenstein is in your Library", text: "24 chapters added.", keys: ["Close", "Open"] },
-    damaged: { title: `${FILE} could not be imported`, text: "It is damaged, or it is not a Book Package. Your Library has not changed.", keys: ["Close", "Choose another file"] },
-    newer: { title: `${FILE} needs a newer awen`, text: "Update awen, then import it again. Your Library has not changed.", keys: ["Close"] },
-    nospace: { title: "Not enough space on this phone", text: "This package needs 640 MB and 210 MB are free. Your Library has not changed.", keys: ["Close", "Try again"] },
-    added: { title: "The Wind in the Willows has new chapters", text: "2 added and 1 replaced. You are still at your place.", keys: ["Close", "Open"] },
-    untold: { title: "Not in this prototype", text: "It has the text of one chapter of The Wind in the Willows and one of The Chemical History of a Candle.", keys: ["Close"] },
+    importing: { title: `Importing ${FILE}`, text: "", keys: [["Cancel", "close"]] },
+    imported: { title: "Frankenstein is in your Library", text: "24 chapters added.", keys: [CLOSE, ["Open", "frankenstein"]] },
+    damaged: { title: `${FILE} could not be imported`, text: "It is damaged, or it is not a Book Package. Your Library has not changed.", keys: [CLOSE, ["Choose another file", "import"]] },
+    newer: { title: `${FILE} needs a newer awen`, text: "Update awen, then import it again. Your Library has not changed.", keys: [CLOSE] },
+    nospace: { title: "Not enough space on this phone", text: "This package needs 640 MB and 210 MB are free. Your Library has not changed.", keys: [CLOSE, ["Try again", "import"]] },
+    added: { title: "The Wind in the Willows was updated", text: "2 added and 1 replaced. You are still at your place.", keys: [CLOSE, ["Open", "willows"]] },
+    untold: { title: "Not in this prototype", text: "It has the text of one chapter of The Wind in the Willows and one of The Chemical History of a Candle.", keys: [CLOSE] },
   };
   let timer = 0;
   function show(name) {
@@ -125,9 +135,13 @@
     panel.hidden = !what;
     for (const button of document.querySelectorAll("button[data-import]")) button.disabled = name === "importing";
     if (!what) return;
-    panel.innerHTML = `<div class="why"><p><strong>${what.title}</strong>${what.text}</p></div>${name === "importing" ? '<progress max="100" aria-label="Imported"></progress><p class="share note"></p>' : ""}<div class="keys">${what.keys.map((key) => `<button>${key}</button>`).join("")}</div>`;
+    panel.innerHTML = `<div class="why"><p><strong>${what.title}</strong>${what.text}</p></div>${name === "importing" ? '<progress max="100" aria-label="Imported"></progress><p class="share note"></p>' : ""}<div class="keys">${what.keys.map(([label, does]) => `<button data-does="${does}">${label}</button>`).join("")}</div>`;
     for (const button of panel.querySelectorAll("button")) {
-      button.onclick = () => show(["Try again", "Choose another file"].includes(button.textContent) ? "importing" : button.textContent === "Open" ? "untold" : null);
+      const { does } = button.dataset;
+      button.onclick = () => {
+        if (BOOKS[does]) location.href = url("library.html", { book: does });
+        else show(does === "import" ? "importing" : null);
+      };
     }
     $(".announce").textContent = `${what.title}. ${what.text}`;
     if (name !== "importing") return;
@@ -138,21 +152,32 @@
     };
     step();
     // ?state=importing stays where it is, to be looked at. An import started here runs to its end.
-    if (state !== "importing") timer = setInterval(() => (done >= 100 ? show("imported") : ((done += 4), step())), 200);
+    if (state !== "importing") timer = setInterval(() => (done >= 100 ? arrive() : ((done += 4), step())), 200);
+  }
+
+  // The Book appears in the list once it is all in.
+  function arrive() {
+    fresh = fresh === "only" || (state === "empty" && !id) ? "only" : "also";
+    draw();
+    show("imported");
+  }
+  function draw() {
+    // The links of the page keep the Book that was imported.
+    if (fresh && !phone.some(([name]) => name === "new")) phone.push(["new", fresh]);
+    if (id) chapters();
+    else if (state === "empty" && !fresh) empty();
+    else library();
   }
 
   root.dataset.binding = query.get("binding") || "ruled";
   // The Palette of the last Book read, so that coming back from it does not change the color.
-  root.dataset.palette = query.get("palette") || (state !== "empty" && BOOKS[lastId].palette) || "oxblood";
+  root.dataset.palette = query.get("palette") || (state !== "empty" && BOOKS[last()].palette) || "oxblood";
   if (query.get("theme")) root.dataset.theme = query.get("theme");
-  if (query.get("scale")) root.style.fontSize = `${query.get("scale") * 100}%`;
   if (query.has("bars")) {
     const sideways = innerWidth > innerHeight;
     for (const [side, size] of Object.entries({ top: 28, bottom: 24, left: sideways ? 36 : 0 })) root.style.setProperty(`--inset-${side}`, `${size}px`);
   }
-  if (state === "empty") empty();
-  else if (id) chapters();
-  else library();
+  draw();
   addEventListener("click", (event) => {
     const touched = event.target.closest("[data-import], [data-untold]");
     if (!touched) return;
@@ -165,6 +190,10 @@
     if (!$(".panel").hidden && !$(".panel progress")) show(null);
     else if (id) location.href = url("library.html", {});
   });
-  new ResizeObserver(() => root.style.setProperty("--dock-height", `${$(".dock").offsetHeight}px`)).observe($(".dock"));
+  const measure = new ResizeObserver(() => {
+    for (const part of ["dock", "panel"]) root.style.setProperty(`--${part}-height`, `${$(`.${part}`).offsetHeight}px`);
+  });
+  measure.observe($(".dock"));
+  measure.observe($(".panel"));
   if (PANELS[state]) show(state);
 })();

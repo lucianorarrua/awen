@@ -20,7 +20,7 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const id = query.get("book") === "candle" ? "candle" : "willows";
   // The way to the Library keeps what the address says about the phone.
-  const library = (more) => `library.html?${new URLSearchParams([...[...query].filter(([name]) => ["theme", "scale", "read", "bars"].includes(name)), ["last", id], ["palette", root.dataset.palette], ...Object.entries(more)])}`;
+  const library = (more) => `library.html?${new URLSearchParams([...[...query].filter(([name]) => ["theme", "scale", "read", "bars", "new"].includes(name)), ["last", id], ["palette", root.dataset.palette], ...Object.entries(more)])}`;
 
   const NORMAL = 1, SPEEDS = [0.5, 0.75, 1, 1.25, 1.5], TIMERS = [10, 20, 30, 45], CHAPTER = "chapter", LARGE = 26, NEAR = 20;
   const AGAIN_MS = 2000, OFFER_MS = 10000, FOLLOW_MS = 700, TURN_MS = 600, FOLD_MS = 250;
@@ -610,12 +610,13 @@
     page.addEventListener("touchmove", hand, { passive: true });
     addEventListener("wheel", hand, { passive: true });
     addEventListener("keydown", ({ key }) => {
-      // Escape does what Back does on the phone: it closes the choices, then the card, then the translation.
+      // Escape does what Back does on the phone: it closes the choices, then the card, then the translation, and then leaves the Book.
       if (key === "Escape" && state.choosing) {
         $(state.choosing === "speed" ? ".speed" : ".timer").focus();
         choose(null);
       } else if (key === "Escape" && state.card) close();
-      else if (key === "Escape") shut(true);
+      else if (key === "Escape" && state.open !== null) shut(true);
+      else if (key === "Escape") location.href = library({});
       if (dock.contains(document.activeElement)) return;
       if (["Tab", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(key)) hand();
     });

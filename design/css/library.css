@@ -28,11 +28,11 @@ a { text-decoration: none; }
 .heard-line { display: block; height: 4px; margin-top: 10px; background: var(--rule); }
 .heard-line i { display: block; height: 100%; background: var(--quiet); border-right: 3px solid var(--ink); }
 
-/* The cover is the image of the Book Package. At night it is drawn darker, so that it never glares. */
+/* The cover is the image of the Book Package. In the dark, even a white one gives off no more light for its size than the play button. */
 .cover { align-self: start; width: 64px; aspect-ratio: 2 / 3; }
 .cover svg { display: block; width: 100%; height: 100%; }
-html[data-theme="dark"] .cover svg { filter: brightness(0.65); }
-@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .cover svg { filter: brightness(0.65); } }
+html[data-theme="dark"] .cover svg { filter: brightness(0.25); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .cover svg { filter: brightness(0.25); } }
 /* A Book without one gets a plain title page: a double frame and its first letter. */
 .cover.plain { display: grid; place-items: center; border: 4px double var(--ink); font-size: 28px; font-weight: 600; line-height: 1; }
 
@@ -51,7 +51,10 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.65); }
 .chapters .note { display: block; margin-top: 2px; }
 /* A chapter that is not on the phone is lighter, and says so. */
 .chapters .absent b { font-weight: 400; }
-.chapters .absent .note span { font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.chapters .absent u { font-weight: 600; text-underline-offset: 4px; }
+/* A second import cannot start, so nothing offers one meanwhile. The words keep their room, and the rows do not move. */
+.chapters .absent button:disabled { cursor: default; }
+.absent button:disabled .offer { visibility: hidden; }
 /* The voice is in this one, so it is turned over, as the spoken sentence is. */
 .current { position: relative; --gutter: 17px; margin-block: 10px; color: var(--voice-ink); }
 .current::before { content: ""; position: absolute; background: var(--voice); }
@@ -68,15 +71,17 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.65); }
 .foot b { font-size: var(--value); font-weight: 600; }
 .foot .play { display: grid; place-items: center; height: 64px; border-radius: 4px; background: var(--press); color: var(--press-ink); }
 .foot > .only { grid-template-columns: minmax(0, 1fr); padding-left: 12px; }
+.foot > .only:has(:disabled) { display: none; }
 .foot > .only button { min-height: 64px; border-radius: 4px; background: var(--press); color: var(--press-ink); font-size: var(--value); font-weight: 600; }
 
 /* What an import is doing or why it did not happen, on top of the dock. */
-.panel { background: var(--voice); color: var(--voice-ink); border-top: 1px solid var(--voice-quiet); padding: 12px 8px 4px; font-size: var(--notice); line-height: 1.4; }
+.panel { background: var(--voice); color: var(--voice-ink); border: solid var(--voice-quiet); border-width: 1px 0; padding: 12px 8px 4px; font-size: var(--notice); line-height: 1.4; }
 .panel[hidden] { display: none; }
+.panel:not([hidden]) { animation: appear 150ms; }
 .dock > .panel { max-width: none; }
 .panel > * { max-width: 30rem; margin-inline: auto; }
 .panel p { margin-block: 0; padding-inline: 8px; overflow-wrap: break-word; }
-.panel .why { max-height: 34dvh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--voice-quiet) transparent; }
+.panel .why { max-height: 34dvh; padding-block: 0.25em; margin-block: -0.25em; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--voice-quiet) transparent; }
 .panel strong { display: block; font-weight: 700; }
 .panel .share { font-size: var(--label); }
 .panel .keys { justify-content: end; flex-wrap: wrap; margin-top: 4px; }
@@ -87,10 +92,11 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.65); }
 .panel progress::-moz-progress-bar { background: var(--voice-ink); }
 
 @media (orientation: landscape) and (max-height: 520px) {
-  .shelf { max-width: 36rem; padding-bottom: 16px; }
+  html { scroll-padding-bottom: calc(var(--panel-height, 0px) + 16px); }
+  .shelf { max-width: 36rem; padding-bottom: calc(var(--panel-height, 0px) + 16px); }
   .foot > a, .foot > .only { grid-template-columns: minmax(0, 1fr); padding: 0 8px; gap: 8px; }
   .foot b { -webkit-line-clamp: 3; }
   /* Like the card of a word, it opens to the left of the dock. */
-  .dock > .panel { position: absolute; right: 100%; bottom: 0; width: min(360px, 100vw - 168px); max-height: 100dvh; }
+  .dock > .panel { position: absolute; right: 100%; bottom: 0; width: min(360px, 100vw - 168px); max-height: 100dvh; border-width: 1px 1px 0 0; }
   .panel .why { max-height: 50dvh; }
 }
