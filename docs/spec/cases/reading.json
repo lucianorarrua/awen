@@ -8,6 +8,8 @@
     { "name": "the word being said gives the place", "text": "Alice gave it up.", "startMs": 100, "endMs": 1340, "words": [{ "from": 0, "to": 5, "startMs": 100 }, { "from": 6, "to": 10, "startMs": 510 }, { "from": 11, "to": 13 }, { "from": 14, "to": 16, "startMs": 960 }], "ms": 900, "expect": 6 },
     { "name": "without word times the text is said at an even pace", "text": "0123456789", "startMs": 1000, "endMs": 3000, "words": [{ "from": 0, "to": 10 }], "ms": 2000, "expect": 5 },
     { "name": "at its end the place is still inside the sentence", "text": "0123456789", "startMs": 1000, "endMs": 3000, "words": [], "ms": 9000, "expect": 9 },
+    { "name": "a word placed after the end of the text counts as its last character", "text": "0123456789", "startMs": 0, "endMs": 2000, "words": [{ "from": 40, "to": 45, "startMs": 0 }], "ms": 1000, "expect": 9 },
+    { "name": "a word placed before the start of the text counts as its first character", "text": "0123456789", "startMs": 0, "endMs": 2000, "words": [{ "from": -3, "to": 2, "startMs": 0 }], "ms": 1000, "expect": 0 },
     { "name": "characters are code points", "text": "🐇🐇🐇🐇", "startMs": 0, "endMs": 4000, "words": [], "ms": 2000, "expect": 2 }
   ],
   "repeat": [

@@ -14,9 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +59,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -94,24 +96,29 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.Util
 import app.awen.core.After
@@ -124,10 +131,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
 /** What the player is doing, read many times a second while it speaks. */
@@ -149,33 +156,34 @@ private fun Player?.listening() = Listening(
     this?.playbackParameters?.speed ?: 1f,
 )
 
-private sealed interface Row {
+private sealed interface PageRow {
     val key: String
 
-    data class Title(val reading: Reading) : Row {
+    data class Title(val reading: Reading) : PageRow {
         override val key get() = "${reading.id}/title"
     }
 
-    /** [index] counts the sentences of every chapter on the page. */
+    /** [index] counts the sentences of every chapter on the page, and [number] those of its own. */
     data class Line(
         val reading: Reading,
         val sentence: Sentence,
         val index: Int,
+        val number: Int,
         val opensParagraph: Boolean,
         val closesParagraph: Boolean,
         val first: Boolean,
-    ) : Row {
-        override val key get() = "${reading.id}/${sentence.at}"
+    ) : PageRow {
+        override val key get() = "${reading.id}/$number"
     }
 
-    data class End(val reading: Reading) : Row {
+    data class End(val reading: Reading) : PageRow {
         override val key get() = "${reading.id}/end"
     }
 }
 
 /** The chapters on the page, one after the other, as rows of a list. */
 private class Page(val chapters: List<Reading>) {
-    val rows = mutableListOf<Row>()
+    val rows = mutableListOf<PageRow>()
 
     /** The row of each sentence. */
     val lines = mutableListOf<Int>()
@@ -187,15 +195,16 @@ private class Page(val chapters: List<Reading>) {
 
     init {
         for (reading in chapters) {
-            rows += Row.Title(reading)
+            rows += PageRow.Title(reading)
             starts[reading.id] = lines.size
             reading.paragraphs.forEachIndexed { p, paragraph ->
                 paragraph.forEachIndexed { i, sentence ->
                     lines += rows.size
-                    rows += Row.Line(
+                    rows += PageRow.Line(
                         reading,
                         sentence,
                         lines.size - 1,
+                        lines.size - 1 - starts.getValue(reading.id),
                         opensParagraph = i == 0 && p > 0,
                         closesParagraph = i == paragraph.lastIndex && p < reading.paragraphs.lastIndex,
                         first = p == 0 && i == 0,
@@ -203,13 +212,43 @@ private class Page(val chapters: List<Reading>) {
                 }
             }
         }
-        chapters.lastOrNull()?.let { rows += Row.End(it) }
+        chapters.lastOrNull()?.let { rows += PageRow.End(it) }
     }
 
-    fun line(index: Int): Row.Line = rows[lines[index]] as Row.Line
+    /** The same while chapters are only added to the page. */
+    val opening get() = chapters.first().paragraphs
+
+    /** The index of the first sentence of the chapter after this one, when it is on the page. */
+    fun next(id: String): Int? = chapters.getOrNull(chapters.indexOfFirst { it.id == id } + 1)?.let { starts[it.id] }
+
+    fun line(index: Int): PageRow.Line = rows[lines[index]] as PageRow.Line
 
     fun sentencesOf(id: String): List<Sentence> = sentences[id].orEmpty()
 }
+
+/** The page once [reading], the chapter in the player, is loaded. */
+private fun List<Reading>.showing(reading: Reading): List<Reading> {
+    val at = indexOfFirst { it.id == reading.id }
+    return when {
+        // Its text was not there ahead of the voice.
+        at < 0 && (lastOrNull()?.after as? After.Here)?.chapter?.id == reading.id -> this + reading
+        // One that an import replaced starts the page over.
+        at < 0 || this[at].paragraphs != reading.paragraphs -> listOf(reading)
+        else -> updating(at, reading)
+    }
+}
+
+/** The page with [next] after the chapter with this [id], or with nothing after it. */
+private fun List<Reading>.followedBy(next: Reading?, id: String): List<Reading> {
+    val at = indexOfFirst { it.id == id } + 1
+    val known = getOrNull(at)
+    val same = next != null && known?.id == next.id && known.paragraphs == next.paragraphs
+    return if (same) updating(at, next) else take(at) + listOfNotNull(next)
+}
+
+/** Keeps the text it had, which is the same, so that comparing it costs nothing. */
+private fun List<Reading>.updating(at: Int, reading: Reading) =
+    toMutableList().also { it[at] = reading.copy(paragraphs = this[at].paragraphs) }
 
 /**
  * One chapter being read and heard, and those that follow it. What it does is in
@@ -225,31 +264,33 @@ fun ReadingScreen(
     onLibrary: () -> Unit,
     onBook: (String) -> Unit,
 ) {
-    var listening by remember(player) { mutableStateOf(player.listening()) }
-    LaunchedEffect(player) {
-        while (true) {
-            listening = player.listening()
-            delay(if (listening.playing) PLAYING_POLL_MS else PAUSED_POLL_MS)
+    // One place for the whole life of the screen, so that what reads it goes on after the player is replaced.
+    val latest by rememberUpdatedState(remember(player) { mutableStateOf(player.listening()) })
+    val listening = remember { { latest.value } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(player, lifecycle) {
+        // Nobody looks at a stopped screen. Coming back asks the player at once.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                latest.value = player.listening()
+                delay(if (latest.value.playing) PLAYING_POLL_MS else PAUSED_POLL_MS)
+            }
         }
     }
-    val id by remember(player) { derivedStateOf { listening.id } }
+    val id by remember { derivedStateOf { listening().id } }
     var chapters by remember { mutableStateOf(emptyList<Reading>()) }
     val currentLoad by rememberUpdatedState(load)
     LaunchedEffect(id, version) {
         val reading = id?.let { currentLoad(it) } ?: return@LaunchedEffect
-        val at = chapters.indexOfFirst { it.id == reading.id }
-        chapters = when {
-            // The next one is added below, so that the page glides into it.
-            at < 0 && (chapters.lastOrNull()?.after as? After.Here)?.chapter?.id == reading.id -> chapters + reading
-            // One that an import replaced starts the page over.
-            at < 0 || chapters[at].paragraphs != reading.paragraphs -> listOf(reading)
-            else -> chapters.toMutableList().also { it[at] = reading }
-        }
+        chapters = chapters.showing(reading)
+        // The next one is there ahead of the voice, so that the page glides into it in time.
+        val next = (reading.after as? After.Here)?.let { currentLoad(it.chapter.id) }
+        chapters = chapters.followedBy(next, reading.id)
     }
     val page = remember(chapters) { Page(chapters) }
     val reader = Reader(
         rememberSaveable { mutableStateOf(true) },
-        rememberSaveable(stateSaver = WayBackSaver) { mutableStateOf(null) },
+        rememberSaveable(stateSaver = OfferSaver) { mutableStateOf(null) },
         rememberLazyListState(),
     )
     val binding = chapters.lastOrNull()?.binding
@@ -257,7 +298,7 @@ fun ReadingScreen(
     CompositionLocalProvider(LocalPalette provides palette) {
         Box(Modifier.fillMaxSize().background(palette.ground)) {
             if (player != null && page.lines.isNotEmpty()) {
-                Following(player, page, reader, binding == "woven", { listening }, { listening = player.listening() }, onLibrary, onBook)
+                Following(player, page, reader, isWoven(binding), listening, { latest.value = player.listening() }, onLibrary, onBook)
             }
         }
     }
@@ -272,7 +313,7 @@ private class Reader(follow: MutableState<Boolean>, offer: MutableState<Offer?>,
 /** The way back, to a sentence of the page that starts with the chapter [from]. */
 private data class Offer(val back: WayBack, val from: String)
 
-private val WayBackSaver = listSaver<Offer?, Any>(
+private val OfferSaver = listSaver<Offer?, Any>(
     save = { offer -> offer?.let { listOf(it.back.to, it.back.until, it.from) }.orEmpty() },
     restore = { Offer(WayBack(it[0] as Int, it[1] as Long), it[2] as String) },
 )
@@ -291,18 +332,33 @@ private fun Following(
 ) {
     val palette = LocalPalette.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
+    // Zero when the phone has animations removed.
+    val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]
     val currentPage by rememberUpdatedState(page)
 
     /** The sentence at [ahead] of the voice, or -1 while the chapter in the player is not on the page. */
-    fun spokenIn(ahead: Long): Int {
+    fun spokenIn(ahead: Long = 0): Int {
         val now = listening()
         val start = currentPage.starts[now.id] ?: return -1
         val sentences = currentPage.sentencesOf(now.id!!)
         if (now.ended) return start + sentences.lastIndex
-        return start + sentences.spokenAt(now.positionMs + (ahead * now.speed).toLong())
+        return start + sentences.spokenAt(now.positionMs + ahead)
     }
-    val spoken by remember { derivedStateOf { spokenIn(0) } }
+
+    /**
+     * The sentence to have in view, or past the last one for the end of the voice. It comes a little before the voice
+     * gets there, even into the next chapter, unless the page is to jump instead of glide.
+     */
+    fun coming(): Int {
+        val now = listening()
+        val chapter = currentPage.chapters.find { it.id == now.id } ?: return -1
+        val next = currentPage.next(chapter.id)
+        if (now.ended) return next ?: currentPage.lines.size
+        val ahead = if (now.playing && motion?.scaleFactor != 0f) (LEAD_MS * now.speed).toLong() else 0
+        if (ahead > 0 && next != null && now.positionMs + ahead >= chapter.durationMs) return next
+        return spokenIn(ahead)
+    }
+    val spoken by remember { derivedStateOf { spokenIn() } }
     val playing by remember { derivedStateOf { listening().playing } }
     val ended by remember { derivedStateOf { listening().ended } }
     // One made on another page counts for nothing.
@@ -318,9 +374,7 @@ private fun Following(
         if (player.currentMediaItem?.mediaId == line.reading.id) {
             player.seekTo(line.sentence.startMs)
         } else {
-            val metadata = MediaMetadata.Builder().setTitle(line.reading.title).setArtist(line.reading.bookTitle).build()
-            val item = MediaItem.Builder().setMediaId(line.reading.id).setMediaMetadata(metadata).build()
-            player.setMediaItem(item, line.sentence.startMs)
+            player.setMediaItem(chapterItem(line.reading.id, line.reading.title, line.reading.bookTitle), line.sentence.startMs)
         }
         player.prepare()
         player.play()
@@ -337,81 +391,96 @@ private fun Following(
         val sideways = maxWidth > maxHeight && maxHeight <= 520.dp
         val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         val list = reader.list
-        val layouts = remember(page) { HashMap<Int, TextLayoutResult>() }
+        val layouts = remember(page.opening) { HashMap<Int, TextLayoutResult>() }
         val height = constraints.maxHeight.toFloat()
         val pageHeight = maxHeight
         var dockHeight by remember { mutableIntStateOf(0) }
-        var barHeight by remember { mutableIntStateOf(0) }
         val top = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding()
+        // Known before the top bar shows, so that it never comes over the sentence it was waiting for.
+        val barHeight by rememberUpdatedState(with(density) { (top + BAR_HEIGHT + BAR_LINE).toPx() })
         val size = with(density) { min(18.sp.toDp(), 48.dp) }
         val large = size >= 26.dp
         val gutter = if (large) 16.dp else 48.dp
         val textTop = with(density) { 12.dp.roundToPx() }
 
-        // What has to stay in sight is comfortable between these two.
+        // What has to stay in sight is comfortable between highest() and lowest().
         fun floor() = if (sideways) height else height - dockHeight
         val overBar = with(density) { 24.dp.toPx() }
-        fun ceiling() = maxOf(height * 0.12f, barHeight + overBar)
+        fun highest() = maxOf(height * 0.12f, barHeight + overBar)
+        fun lowest() = floor() - height * 0.1f
+        fun room() = lowest() - highest()
         // The page is at most 480dp wide, and its margins reach the edges of the screen.
         val side = if (sideways) 0.dp else ((maxWidth - 480.dp) / 2).coerceAtLeast(0.dp)
-        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { 72.dp.toPx() })
+        // The words keep clear of the camera, and the margin beside them does not: it reaches the edge of the screen.
+        val left = side + with(density) { sides.getLeft(this, LayoutDirection.Ltr).toDp() }
+        val edge = if (side > 0.dp) left else 0.dp
+        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() })
         val currentGeometry by rememberUpdatedState(geometry)
 
         /** The part of the page the voice is at: a sentence, or in one that does not fit, its line. */
         fun spot(index: Int): Spot? {
             val now = listening()
-            val room = floor() - height * 0.1f - ceiling()
             val character = if (index == spoken && index >= 0) {
-                page.line(index).sentence.characterAt(now.positionMs)
+                currentPage.line(index).sentence.characterAt(now.positionMs)
             } else {
                 0
             }
-            return currentGeometry.of(index, character, room)
+            return currentGeometry.of(index, character, room())
         }
-        fun comfortable(spot: Spot) = spot.top >= ceiling() - 1 && spot.bottom <= floor() - height * 0.1f + 1
-        fun rowOf(index: Int) = if (index < page.lines.size) page.lines[index] else page.rows.lastIndex
+        fun comfortable(spot: Spot) = spot.top >= highest() - 1 && spot.bottom <= lowest() + 1
+        fun rowOf(index: Int) = if (index < currentPage.lines.size) currentPage.lines[index] else currentPage.rows.lastIndex
 
         val jumpFade = remember { Animatable(1f) }
         val view = LocalView.current
         var placed by remember { mutableStateOf(false) }
 
         // What the page follows: the sentence to be in view, the end of the voice, and the word in a long one.
-        val target by remember(page) {
+        val target by remember {
             derivedStateOf {
+                val index = coming()
                 val now = listening()
-                val index = if (now.ended) page.lines.size else spokenIn(LEAD_MS)
-                val word = if (index == spoken && index >= 0 && !now.ended) page.line(index).sentence.characterAt(now.positionMs) else 0
+                val word = if (index == spoken && index >= 0 && !now.ended) currentPage.line(index).sentence.characterAt(now.positionMs) else 0
                 index to word
             }
         }
-        LaunchedEffect(page, reader.follow, sideways, height, size) {
+        // How many of the scrolls in progress are for the voice. Any other is the reader's, by whatever means.
+        var gliding by remember { mutableIntStateOf(0) }
+        suspend fun forTheVoice(scroll: suspend () -> Unit) {
+            gliding++
+            try {
+                scroll()
+            } finally {
+                gliding--
+            }
+        }
+        LaunchedEffect(page.opening, reader.follow, sideways, height, size) {
             if (!reader.follow) return@LaunchedEffect
-            val still = coroutineContext[MotionDurationScale]?.scaleFactor == 0f
             snapshotFlow { target.takeIf { dockHeight > 0 } }.filterNotNull().collect { (index, _) ->
                 if (index < 0) return@collect
-                val end = index == page.lines.size
+                val end = index == currentPage.lines.size
                 // The page rests while what is spoken sits comfortably, and glides only when it does not.
-                val spot = if (end) currentGeometry.end(page.rows.lastIndex) else spot(index)
-                val rest = maxOf(ceiling(), height * 0.24f)
+                val spot = if (end) currentGeometry.end(currentPage.rows.lastIndex) else spot(index)
+                val rest = maxOf(highest(), height * 0.24f)
                 if (spot == null) {
                     // Too far to glide: it comes in with a fade.
-                    list.scrollToItem(rowOf(index), -rest.roundToInt() + list.layoutInfo.beforeContentPadding)
+                    forTheVoice { list.scrollToItem(rowOf(index), -rest.roundToInt() + list.layoutInfo.beforeContentPadding) }
                     if (placed) fade(jumpFade)
                     placed = true
                     return@collect
                 }
                 placed = true
                 if (comfortable(spot)) return@collect
-                val room = floor() - height * 0.1f - ceiling()
-                val to = if (spot.tall || spot.bottom - spot.top > room * 0.6f) ceiling() else rest
+                val to = if (spot.tall || spot.bottom - spot.top > room() * 0.6f) highest() else rest
                 val distance = spot.top - to
                 // In a scope of its own, so that a finger on the page stops the glide and nothing else.
                 coroutineScope {
                     launch {
-                        if (still) {
-                            if (list.scrollBy(distance) != 0f) fade(jumpFade)
+                        if (motion?.scaleFactor == 0f) {
+                            var moved = 0f
+                            forTheVoice { moved = list.scrollBy(distance) }
+                            if (moved != 0f) fade(jumpFade)
                         } else {
-                            list.animateScrollBy(distance, tween(FOLLOW_MS, easing = EaseInOutSine))
+                            forTheVoice { list.animateScrollBy(distance, tween(FOLLOW_MS, easing = EaseInOutSine)) }
                         }
                     }
                 }
@@ -420,26 +489,15 @@ private fun Following(
 
         // Scrolling by hand is respected until following would not move the page. Kept out of the
         // effect, since the dock changes its height as the notice comes.
-        var byHand by remember { mutableStateOf(false) }
         val currentSpot by rememberUpdatedState(::spot)
         val currentComfortable by rememberUpdatedState(::comfortable)
         LaunchedEffect(list) {
-            launch {
-                list.interactionSource.interactions.collect {
-                    if (it is DragInteraction.Start) {
-                        byHand = true
-                        reader.follow = false
-                    }
-                }
-            }
-            snapshotFlow { list.isScrollInProgress }.collect { moving ->
-                if (!moving && byHand) {
-                    byHand = false
-                    reader.follow = currentSpot(spoken)?.let { currentComfortable(it) } == true
-                }
+            snapshotFlow { list.isScrollInProgress && gliding == 0 }.drop(1).collect { byHand ->
+                // What the reader asked for while the page was still moving wins over where it stops.
+                if (byHand || !reader.follow) reader.follow = !byHand && currentSpot(spoken)?.let { currentComfortable(it) } == true
             }
         }
-        LaunchedEffect(page) {
+        LaunchedEffect(page.opening) {
             snapshotFlow { spoken }.drop(1).collect {
                 if (!reader.follow && currentSpot(it)?.let { spot -> currentComfortable(spot) } == true) reader.follow = true
             }
@@ -483,6 +541,8 @@ private fun Following(
         var leaving by remember { mutableIntStateOf(-1) }
         LaunchedEffect(page.chapters.first().id) {
             snapshotFlow { spoken }.collectLatest {
+                // A chapter whose text is still loading takes the block from the last sentence, which waits for it.
+                if (it < 0) delay(TURN_MS.toLong())
                 if (it == turned) return@collectLatest
                 leaving = turned
                 turned = it
@@ -498,6 +558,12 @@ private fun Following(
         // The other sentences keep their controls out of sight while the voice leads.
         val others = remember { Animatable(1f) }
         LaunchedEffect(leading) { others.animateTo(if (leading) 0f else 1f, tween(FADE_MS)) }
+
+        // Said when the voice gets to the end of the page, and not when the page opens there.
+        var stopped by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            snapshotFlow { ended && coming() == currentPage.lines.size }.drop(1).collect { stopped = it }
+        }
 
         val edges = if (woven) remember(density) { Edges(density, 1.5.dp) } else null
         val pageWidth = Modifier.fillMaxWidth()
@@ -522,7 +588,7 @@ private fun Following(
         }
         val failed by remember { derivedStateOf { listening().failed } }
         val notice: Notice? = when {
-            failed -> Notice(null, stringResource(R.string.cannot_play)) {}
+            failed -> Notice(null, stringResource(R.string.cannot_play), null)
             else -> offer?.let { way ->
                 val above = page.lines[way.to.coerceIn(0, page.lines.lastIndex)] <= list.firstVisibleItemIndex
                 Notice(if (above) Icon.UP else Icon.DOWN, stringResource(R.string.back_to_place)) {
@@ -539,7 +605,7 @@ private fun Following(
         val text: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier.graphicsLayer { alpha = jumpFade.value }) {
                 LazyColumn(
-                    Modifier.fillMaxSize().windowInsetsPadding(sides.only(WindowInsetsSides.Left)),
+                    Modifier.fillMaxSize(),
                     state = list,
                     horizontalAlignment = Alignment.CenterHorizontally,
                     contentPadding = PaddingValues(
@@ -549,9 +615,11 @@ private fun Following(
                 ) {
                     items(page.rows.size, key = { page.rows[it].key }, contentType = { page.rows[it]::class }) { position ->
                         when (val row = page.rows[position]) {
-                            is Row.Title -> Title(row.reading, gutter + side, follows = position > 0, pageWidth)
-                            is Row.End -> End(row.reading, gutter + side, pageWidth) { onBook(row.reading.bookFingerprint) }
-                            is Row.Line -> {
+                            is PageRow.Title -> Title(row.reading, left + gutter, side + gutter, follows = position > 0, pageWidth)
+                            is PageRow.End -> End(row.reading, left + gutter, side + gutter, stopped, pageWidth) {
+                                onBook(row.reading.bookFingerprint)
+                            }
+                            is PageRow.Line -> {
                                 val index = row.index
                                 val now by remember(index) { derivedStateOf { spoken == index } }
                                 val covered = when (index) {
@@ -561,7 +629,7 @@ private fun Following(
                                 }
                                 SentenceRow(
                                     row,
-                                    SentenceLook(gutter, side, large, size, edges, covered, playing && index == turned, leading),
+                                    SentenceLook(gutter, left, side, edge, large, size, edges, covered, playing && index == turned, leading),
                                     spoken = now,
                                     turn = { turn.value },
                                     others = { others.value },
@@ -574,7 +642,7 @@ private fun Following(
                     }
                 }
                 AnimatedVisibility(!leading, enter = fadeIn(tween(BAR_MS)), exit = fadeOut(tween(BAR_MS))) {
-                    TopBar(page, { listening() }, onLibrary, Modifier.onSizeChanged { barHeight = it.height })
+                    TopBar(page, listening, sideways, onLibrary)
                 }
             }
         }
@@ -585,9 +653,17 @@ private fun Following(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val width = if (sideways) Modifier.width(168.dp) else Modifier.widthIn(max = 480.dp).fillMaxWidth()
-                if (notice != null) NoticeRow(notice, if (sideways) Modifier.width(168.dp) else Modifier.fillMaxWidth())
+                if (notice != null) {
+                    // It fills the dock, and its words are centered on the controls.
+                    val beside = with(density) { sides.getRight(this, LayoutDirection.Ltr).toDp() }
+                    NoticeRow(
+                        notice,
+                        dockInsets.only(WindowInsetsSides.Horizontal),
+                        if (sideways) Modifier.width(168.dp + beside) else Modifier.fillMaxWidth(),
+                    )
+                }
                 Column(Modifier.windowInsetsPadding(dockInsets).then(width).padding(bottom = below)) {
-                    ChapterLine(page, { listening() }, edges, sideways)
+                    ChapterLine(page, listening, edges, sideways)
                     Controls(
                         playing,
                         previous = repeated != null,
@@ -602,7 +678,8 @@ private fun Following(
                         onToggle = {
                             when {
                                 playing -> player.pause()
-                                ended && spoken >= 0 -> lead(spoken)
+                                // On to the next chapter if it was imported since, and to the last sentence if it is missing.
+                                ended && spoken >= 0 -> lead(coming())
                                 else -> {
                                     reader.follow = true
                                     player.prepare()
@@ -636,7 +713,7 @@ private class Geometry(
     private val layouts: Map<Int, TextLayoutResult>,
     private val textTop: Int,
     private val gap: Float,
-    private val titleTop: Float,
+    private val roomAboveTitle: Float,
 ) {
     private fun row(position: Int) = list.layoutInfo.visibleItemsInfo.find { it.index == position }
 
@@ -646,7 +723,12 @@ private class Geometry(
     fun of(index: Int, character: Int, room: Float): Spot? {
         if (index !in page.lines.indices) return null
         val line = page.line(index)
-        val item = row(page.lines[index]) ?: return null
+        // A new chapter comes in with its title.
+        val title = if (line.first && index > 0) row(page.lines[index] - 1) else null
+        val from = title?.let { it.offset - origin + roomAboveTitle }
+        val item = row(page.lines[index])
+            // Its title is in sight and it is not, so it ends at the end of the screen or further.
+            ?: return from?.let { Spot(it, maxOf(it, (list.layoutInfo.viewportEndOffset - origin).toFloat())) }
         val above = if (line.opensParagraph) gap else 0f
         val top = item.offset - origin + above
         val bottom = item.offset - origin + item.size - if (line.closesParagraph) gap else 0f
@@ -655,18 +737,11 @@ private class Geometry(
             val text = line.sentence.text
             val offset = text.offsetByCodePoints(0, character.coerceAtMost(text.codePointCount(0, text.length)))
             val at = layout.getLineForOffset(offset)
-            val from = top + textTop + layout.getLineTop(at)
+            val lineTop = top + textTop + layout.getLineTop(at)
             val high = layout.getLineBottom(at) - layout.getLineTop(at)
-            return Spot(from, from + high * 2.5f, tall = true)
+            return Spot(lineTop, lineTop + high * 2.5f, tall = true)
         }
-        // A new chapter comes in with its title.
-        if (line.first && index > 0) {
-            val title = row(page.lines[index] - 1)
-            if (title != null) {
-                val from = title.offset - origin + titleTop
-                if (bottom - from <= room) return Spot(from, bottom)
-            }
-        }
+        if (from != null && bottom - from <= room) return Spot(from, bottom)
         return Spot(top, bottom)
     }
 
@@ -688,7 +763,10 @@ private enum class Cover { NONE, ARRIVING, LEAVING }
 private data class SentenceLook(
     val gutter: Dp,
     /** What is left of the screen on each side of the page. */
-    val side: Dp,
+    val left: Dp,
+    val right: Dp,
+    /** Where the block of the voice starts. */
+    val edge: Dp,
     val large: Boolean,
     val size: Dp,
     val edges: Edges?,
@@ -699,7 +777,7 @@ private data class SentenceLook(
 
 @Composable
 private fun SentenceRow(
-    row: Row.Line,
+    row: PageRow.Line,
     look: SentenceLook,
     spoken: Boolean,
     turn: () -> Float,
@@ -709,52 +787,77 @@ private fun SentenceRow(
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
-    val density = LocalDensity.current
     val sentence = row.sentence
     val style = readingStyle(look.size, look.large, row.reading.language).copy(color = palette.ink)
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val press = remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
+    val focused by press.collectIsFocusedAsState()
+    // A touch shows the icon at once, and it fades again.
+    val touched = remember { Animatable(0f) }
+    LaunchedEffect(press) {
+        press.interactions.filterIsInstance<PressInteraction>().collectLatest {
+            touched.snapTo(1f)
+            if (it !is PressInteraction.Press) touched.animateTo(0f, tween(FADE_MS))
+        }
+    }
 
     val above = if (row.opensParagraph) 12.dp else 0.dp
     val below = if (row.closesParagraph) 12.dp else 0.dp
-    val start = look.side + look.gutter + if (look.large) 10.dp else 14.dp
-    val end = look.side + look.gutter + if (look.large) 8.dp else 12.dp
-    val controls = if (look.large) 48.dp else 0.dp
+    val start = look.left + look.gutter + if (look.large) 10.dp else 14.dp
+    val end = look.right + look.gutter + if (look.large) 8.dp else 12.dp
+    val controls = 48.dp
     val playFrom = stringResource(R.string.play_from_here)
     val beingSpoken = stringResource(R.string.being_spoken)
+    val spokenText = remember(sentence.text, row.reading.language) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(localeList = LocaleList(row.reading.language))) { append(sentence.text) }
+        }
+    }
 
     val drawing = Modifier.drawWithContent {
         val top = above.toPx()
         val bottom = size.height - below.toPx()
-        val edge = look.side.toPx()
-        val gutter = edge + look.gutter.toPx()
+        val edge = look.edge.toPx()
+        val farEdge = size.width - look.right.toPx()
+        val gutter = look.gutter.toPx()
+        // Where the words' column starts and ends.
+        val words = (look.left + look.gutter).toPx()
+        val wordsEnd = farEdge - gutter
         val line = 1.dp.toPx()
-        drawRect(palette.rule, Offset(gutter - line, top), Size(line, bottom - top))
-        drawRect(palette.rule, Offset(size.width - gutter, top), Size(line, bottom - top))
+        drawRect(palette.rule, Offset(words - line, top), Size(line, bottom - top))
+        drawRect(palette.rule, Offset(wordsEnd, top), Size(line, bottom - top))
         drawContent()
 
         val side = 18.dp.toPx()
         val firstLine = style.lineHeight.toPx()
         val y = if (look.large) bottom - 33.dp.toPx() else top + 12.dp.toPx() + (firstLine - side) / 2
-        val left = if (look.large) gutter + 15.dp.toPx() else edge + (gutter - edge - side) / 2
-        val right = size.width - left - side
+        val left = if (look.large) words + 15.dp.toPx() else words - (gutter + side) / 2
+        val right = if (look.large) wordsEnd - 15.dp.toPx() - side else wordsEnd + (gutter - side) / 2
         // Read while drawing, so that neither the turn nor the fade composes the page again.
-        val shown = if (spoken || pressed || !look.leading && others() == 1f) 1f else others()
+        val shown = if (spoken) 1f else maxOf(others(), touched.value)
         if (shown > 0f) {
             val color = palette.quiet.copy(alpha = shown)
             icon(Icon.PLAY, color, Offset(left, y), side)
             if (sentence.translation != null) icon(Icon.TRANSLATE, color, Offset(right, y), side)
         }
-        if (look.cover == Cover.NONE) return@drawWithContent
+        // Drawn over the block, which would cover it.
+        fun focus(color: Color) {
+            if (!focused) return
+            val high = if (look.large) (controls + below).toPx() else size.height
+            val wide = if (look.large) size.width / 2 else words
+            focusOutline(color, Offset(0f, size.height - high), Size(wide, high))
+        }
+        if (look.cover == Cover.NONE) {
+            focus(palette.ink)
+            return@drawWithContent
+        }
         val share = turn()
-        val swept = edge + share * (size.width - 2 * edge)
+        val swept = edge + share * (farEdge - edge)
         val from = if (look.cover == Cover.ARRIVING) edge else swept
-        val to = if (look.cover == Cover.ARRIVING) swept else size.width - edge
+        val to = if (look.cover == Cover.ARRIVING) swept else farEdge
         clipRect(from, -12.dp.toPx(), to, size.height + 12.dp.toPx()) {
             val ruled = look.edges == null
-            val inset = if (ruled) gutter - line else edge
-            voiceBlock(palette, look.edges, inset, size.width - inset, top, bottom)
+            voiceBlock(palette, look.edges, if (ruled) words - line else edge, if (ruled) wordsEnd + line else farEdge, top, bottom)
             layout?.let { drawText(it, color = palette.voiceInk, topLeft = Offset(start.toPx(), top + 12.dp.toPx())) }
             // In a bar of music the controls stay outside it, unless they are under the words.
             val sign = if (!ruled) palette.voiceQuiet else if (look.large) palette.voiceInk else palette.ink
@@ -770,6 +873,8 @@ private fun SentenceRow(
             sign(if (look.repeats) Icon.REPEAT else Icon.PLAY, left)
             if (sentence.translation != null) sign(Icon.TRANSLATE, right)
         }
+        // With large text the margin is on the block in both Bindings.
+        focus(if (look.cover == Cover.ARRIVING && (look.edges != null || look.large)) palette.voiceInk else palette.ink)
     }
 
     Box(
@@ -777,14 +882,14 @@ private fun SentenceRow(
             .then(drawing)
             // One element for TalkBack, so that a long chapter does not have a thousand stops.
             .clearAndSetSemantics {
-                text = AnnotatedString(sentence.text)
+                text = spokenText
                 if (spoken) stateDescription = beingSpoken
                 customActions = listOf(CustomAccessibilityAction(playFrom) { onPlay(); true })
             },
     ) {
         BasicText(
             sentence.text,
-            Modifier.fillMaxWidth().padding(start = start, end = end, top = above + 12.dp, bottom = below + 12.dp + controls),
+            Modifier.fillMaxWidth().padding(start = start, end = end, top = above + 12.dp, bottom = below + if (look.large) controls else 12.dp),
             style,
             onTextLayout = {
                 layout = it
@@ -797,7 +902,7 @@ private fun SentenceRow(
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.5f).height(controls + below).then(margin))
         } else {
             Box(Modifier.matchParentSize()) {
-                Box(Modifier.width(look.side + look.gutter).fillMaxHeight().heightIn(min = 48.dp).then(margin))
+                Box(Modifier.width(look.left + look.gutter).fillMaxHeight().heightIn(min = 48.dp).then(margin))
             }
         }
     }
@@ -815,10 +920,13 @@ private fun readingStyle(size: Dp, large: Boolean, language: String): TextStyle 
     )
 }
 
+/** The room above the title of a chapter: less when it [follows] another. */
+private fun titleTop(follows: Boolean) = if (follows) 48.dp else 72.dp
+
 @Composable
-private fun Title(reading: Reading, gutter: Dp, follows: Boolean, modifier: Modifier) {
+private fun Title(reading: Reading, start: Dp, end: Dp, follows: Boolean, modifier: Modifier) {
     val palette = LocalPalette.current
-    Column(modifier.padding(start = gutter, end = gutter, top = if (follows) 48.dp else 72.dp, bottom = 36.dp)) {
+    Column(modifier.padding(start = start, end = end, top = titleTop(follows), bottom = 36.dp)) {
         Text(
             reading.title,
             Modifier.fillMaxWidth().semantics { heading() },
@@ -829,20 +937,24 @@ private fun Title(reading: Reading, gutter: Dp, follows: Boolean, modifier: Modi
     }
 }
 
-/** Where the voice stops: nothing to say after the last chapter of a Book. */
+/** Where the voice stops: nothing to say after the last chapter of a Book. [stopped] once it did, on this page. */
 @Composable
-private fun End(reading: Reading, gutter: Dp, modifier: Modifier, onBook: () -> Unit) {
+private fun End(reading: Reading, start: Dp, end: Dp, stopped: Boolean, modifier: Modifier, onBook: () -> Unit) {
     val palette = LocalPalette.current
     val missing = (reading.after as? After.Missing)?.chapter
     if (missing == null) {
         Spacer(modifier.height(1.dp))
         return
     }
-    Column(modifier.padding(start = gutter, end = gutter, top = 36.dp, bottom = 24.dp)) {
-        Text(stringResource(R.string.voice_stops), color = palette.ink, style = words(18f, 24f, 600))
-        Text(stringResource(R.string.chapter_missing, missing.title), Modifier.padding(top = 4.dp), color = palette.ink, style = words(15f, 23f))
+    Column(modifier.padding(start = start, end = end, top = 36.dp, bottom = 24.dp)) {
+        // A screen reader says a live region when it appears, so these are made again as the voice stops.
+        key(stopped) {
+            val said = if (stopped) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+            Text(stringResource(R.string.voice_stops), said, color = palette.ink, style = words(18f, 28f, 600))
+            Text(stringResource(R.string.chapter_missing, missing.title), said.padding(top = 4.dp), color = palette.ink, style = words(15f, 23f))
+        }
         Box(
-            Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onBook),
+            Modifier.padding(top = 4.dp).heightIn(min = 48.dp).press(palette.ink, onClick = onBook),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
@@ -857,7 +969,7 @@ private fun End(reading: Reading, gutter: Dp, modifier: Modifier, onBook: () -> 
 /** Only there while the voice is not leading. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TopBar(page: Page, listening: () -> Listening, onLibrary: () -> Unit, modifier: Modifier) {
+private fun TopBar(page: Page, listening: () -> Listening, sideways: Boolean, onLibrary: () -> Unit) {
     val palette = LocalPalette.current
     val library = stringResource(R.string.library)
     val reading by remember(page) { derivedStateOf { page.chapters.find { it.id == listening().id } ?: page.chapters.last() } }
@@ -870,13 +982,15 @@ private fun TopBar(page: Page, listening: () -> Listening, onLibrary: () -> Unit
     }
     val ended by remember(page) { derivedStateOf { listening().ended } }
     val insets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
-    Column(modifier.fillMaxWidth().background(palette.ground).windowInsetsPadding(insets)) {
+    Column(Modifier.fillMaxWidth().background(palette.ground).windowInsetsPadding(insets)) {
         Row(
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 480.dp).fillMaxWidth().heightIn(min = 56.dp),
+            Modifier.align(Alignment.CenterHorizontally)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Left))
+                .widthIn(max = if (sideways) Dp.Unspecified else 480.dp).fillMaxWidth().height(BAR_HEIGHT),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(48.dp, 56.dp).clickable(role = Role.Button, onClick = onLibrary)
+                Modifier.size(48.dp, BAR_HEIGHT).press(palette.ink, onClick = onLibrary)
                     .semantics { contentDescription = library }
                     .drawBehind {
                         val side = 24.dp.toPx()
@@ -895,31 +1009,33 @@ private fun TopBar(page: Page, listening: () -> Listening, onLibrary: () -> Unit
             }
             Spacer(Modifier.width(48.dp))
         }
-        Spacer(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+        Spacer(Modifier.fillMaxWidth().height(BAR_LINE).background(palette.rule))
     }
 }
 
-private class Notice(val icon: Icon?, val text: String, val action: () -> Unit)
+/** What can be done, or with no [action] what happened. */
+private class Notice(val icon: Icon?, val text: String, val action: (() -> Unit)?)
 
 /** One at a time, on top of the dock. */
 @Composable
-private fun NoticeRow(notice: Notice, modifier: Modifier) {
+private fun NoticeRow(notice: Notice, insets: WindowInsets, modifier: Modifier) {
     val palette = LocalPalette.current
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(APPEAR_MS)) }
     Column(modifier.graphicsLayer { alpha = appear.value }.background(palette.voice)) {
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(palette.voiceQuiet))
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = notice.action)
-                .semantics { liveRegion = LiveRegionMode.Polite }
+            Modifier.fillMaxWidth().windowInsetsPadding(insets).heightIn(min = 48.dp)
+                .then(notice.action?.let { Modifier.press(palette.voiceInk, onClick = it) } ?: Modifier)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, if (notice.action == null) Alignment.Start else Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             notice.icon?.let { icon ->
                 Box(Modifier.size(20.dp).drawBehind { icon(icon, palette.voiceInk, Offset.Zero, size.width) })
             }
-            Text(notice.text, color = palette.voiceInk, style = chrome(15f, 18f, 600))
+            Text(notice.text, color = palette.voiceInk, style = chrome(15f, 18f, if (notice.action == null) 400 else 600))
         }
     }
 }
@@ -964,16 +1080,18 @@ private fun Controls(playing: Boolean, previous: Boolean, sideways: Boolean, onR
             stringResource(if (previous) R.string.previous else R.string.repeat),
             24.dp,
             palette.dockInk,
-            modifier.clickable(role = Role.Button, onClick = onRepeat),
+            modifier.press(palette.dockInk, onClick = onRepeat),
         )
     }
+    val says = stringResource(if (playing) R.string.pause else R.string.play)
     val toggle: @Composable (Modifier) -> Unit = { modifier ->
         Control(
             if (playing) Icon.PAUSE else Icon.PLAY,
-            stringResource(if (playing) R.string.pause else R.string.play),
+            null,
             28.dp,
             palette.pressInk,
-            modifier.clip(RoundedCornerShape(4.dp)).background(palette.press).clickable(role = Role.Button, onClick = onToggle),
+            modifier.clip(RoundedCornerShape(4.dp)).background(palette.press).press(palette.pressInk, onClick = onToggle)
+                .semantics { contentDescription = says },
         )
     }
     if (sideways) {
@@ -993,12 +1111,15 @@ private fun Controls(playing: Boolean, previous: Boolean, sideways: Boolean, onR
 }
 
 @Composable
-private fun Control(icon: Icon, label: String, side: Dp, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+private fun Control(icon: Icon, label: String?, side: Dp, color: Color, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(side).drawBehind { icon(icon, color, Offset.Zero, size.width) })
-        Text(label, Modifier.padding(top = 2.dp), color = color, style = chrome(13f, 16f), maxLines = 1)
+        if (label != null) Text(label, Modifier.padding(top = 2.dp), color = color, style = chrome(13f, 16f), maxLines = 1)
     }
 }
+
+private val BAR_HEIGHT = 56.dp
+private val BAR_LINE = 1.dp
 
 private const val PLAYING_POLL_MS = 50L
 private const val PAUSED_POLL_MS = 200L

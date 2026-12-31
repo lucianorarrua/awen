@@ -66,6 +66,9 @@ private val OXBLOOD_DARK = palette(
     0xd3b7b0, 0x1c0c12, 0xc3a49e, 0x5a3a40, 0x5b867d, 0x9ccabf, 0x2c4a43, 0xb4d6cd,
 )
 
+/** Whether this suggested Binding is woven. Ruled stands for every other. */
+fun isWoven(binding: String?) = binding == "woven"
+
 /**
  * The Palette of a Book with this suggested Binding. Until the reader can choose, woven wears
  * heather, and ruled and everything else wear oxblood.
@@ -74,7 +77,7 @@ private val OXBLOOD_DARK = palette(
 fun paletteFor(binding: String?): Palette {
     val dark = isSystemInDarkTheme()
     return when {
-        binding == "woven" -> if (dark) HEATHER_DARK else HEATHER_LIGHT
+        isWoven(binding) -> if (dark) HEATHER_DARK else HEATHER_LIGHT
         else -> if (dark) OXBLOOD_DARK else OXBLOOD_LIGHT
     }
 }

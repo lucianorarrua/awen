@@ -1,5 +1,7 @@
 package app.awen.reader
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import app.awen.core.After
 import app.awen.core.Library
 import app.awen.core.Sentence
@@ -18,6 +20,12 @@ data class Reading(
     val paragraphs: List<List<Sentence>>,
     val after: After,
 )
+
+/** What the player is asked to play. The service looks up the rest of the chapter by its id. */
+fun chapterItem(id: String, title: String, bookTitle: String): MediaItem = MediaItem.Builder()
+    .setMediaId(id)
+    .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist(bookTitle).build())
+    .build()
 
 /** Null when the chapter is not on the phone, or its text cannot be read. */
 fun Library.reading(id: String): Reading? {

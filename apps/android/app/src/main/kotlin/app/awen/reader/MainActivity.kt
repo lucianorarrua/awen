@@ -17,8 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -146,8 +144,7 @@ class MainActivity : ComponentActivity() {
         val loaded = it.currentMediaItem?.mediaId == chapter.id &&
             it.playerError == null && it.playbackState != Player.STATE_ENDED
         if (!loaded) {
-            val metadata = MediaMetadata.Builder().setTitle(chapter.title).setArtist(book.title).build()
-            it.setMediaItem(MediaItem.Builder().setMediaId(chapter.id).setMediaMetadata(metadata).build(), positionMs)
+            it.setMediaItem(chapterItem(chapter.id, chapter.title, book.title), positionMs)
             it.prepare()
             if (!play) it.pause()
         } else if (play && !it.playWhenReady) {

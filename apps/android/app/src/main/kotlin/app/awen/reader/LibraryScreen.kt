@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -266,7 +267,7 @@ fun LibraryScreen(books: List<Book>, book: Book?, importing: ImportState?, actio
 
 /** A press without Material's ripple: only keyboard focus draws an outline. */
 @Composable
-private fun Modifier.press(color: Color, onClick: () -> Unit): Modifier {
+internal fun Modifier.press(color: Color, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     return clickable(source, indication = null, role = Role.Button, onClick = onClick)
@@ -274,10 +275,12 @@ private fun Modifier.press(color: Color, onClick: () -> Unit): Modifier {
 }
 
 private fun Modifier.focusOutline(color: Color, focused: Boolean, inside: Dp = 4.dp): Modifier = drawBehind {
-    if (focused) {
-        val inset = inside.toPx()
-        drawRect(color, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(2.dp.toPx()))
-    }
+    if (focused) focusOutline(color, Offset.Zero, size, inside)
+}
+
+internal fun DrawScope.focusOutline(color: Color, topLeft: Offset, size: Size, inside: Dp = 4.dp) {
+    val inset = inside.toPx()
+    drawRect(color, topLeft + Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(2.dp.toPx()))
 }
 
 @Composable

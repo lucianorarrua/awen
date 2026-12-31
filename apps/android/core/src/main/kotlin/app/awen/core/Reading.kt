@@ -35,10 +35,12 @@ fun List<Sentence>.spokenAt(ms: Long): Int = binarySearch { if (it.startMs <= ms
  * Without the times of the words, the text is taken to be said at an even pace.
  */
 fun Sentence.characterAt(ms: Long): Int {
-    val timed = words.filter { it.startMs != null }
-    if (timed.isNotEmpty()) return timed.lastOrNull { it.startMs!! <= ms }?.from ?: 0
     val length = text.codePointCount(0, text.length)
-    if (endMs <= startMs || length == 0) return 0
+    if (length == 0) return 0
+    val timed = words.filter { it.startMs != null }
+    // A damaged package can place a word outside the text.
+    if (timed.isNotEmpty()) return (timed.lastOrNull { it.startMs!! <= ms }?.from ?: 0).coerceIn(0, length - 1)
+    if (endMs <= startMs) return 0
     return ((ms - startMs).coerceIn(0, endMs - startMs) * length / (endMs - startMs)).toInt().coerceAtMost(length - 1)
 }
 

@@ -419,8 +419,18 @@ def find(nodes, value, attribute="text"):
     return next((node for node in nodes if node.get(attribute) == value), None)
 
 
+def find_control(nodes, name):
+    """By its words, or by the name an icon has for a screen reader."""
+    node = find(nodes, name)
+    return node if node is not None else find(nodes, name, "content-desc")
+
+
+def bounds(node):
+    return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+
+
 def tap_node(node):
-    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    left, top, right, bottom = bounds(node)
     tap_at(((left + right) // 2, (top + bottom) // 2))
 
 
@@ -430,9 +440,9 @@ def tap_at(point):
 
 def tap(text):
     nodes = dump_screen()
-    node = find(nodes, text)
+    node = find_control(nodes, text)
     if node is None:
-        texts = ", ".join(sorted({repr(n.get("text")) for n in nodes if n.get("text")}))
+        texts = ", ".join(sorted({repr(t) for n in nodes if (t := n.get("text") or n.get("content-desc"))}))
         raise Failure(f"{text!r} is not on screen. What is: {texts or 'no text'}")
     tap_node(node)
 
@@ -695,10 +705,6 @@ def playing_chapter(title):
     return lambda: title in device.shell("dumpsys media_session") and (s := session()) and s[0] == "PLAYING"
 
 
-def bounds(node):
-    return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
-
-
 def expect_played_from(position):
     """For a jump while playing, where the state alone does not tell that it happened."""
 
@@ -885,7 +891,7 @@ def steps(evidence):
     wait_for("the reading screen", shows("Repeat"))
     shot("reopened", f"the app opened, saved at {place} ms")
     # Looked up while paused: the button stays in place, and the screen is still.
-    button = find(dump_screen(), "Play")
+    button = find_control(dump_screen(), "Play")
     if button is None:
         raise Failure("The app shows no Play button while paused")
     tap_node(button)
@@ -968,7 +974,7 @@ COMMANDS = {
     "open": (open_app, "open the app"),
     "close": (close_app, "swipe the app away from the recent apps"),
     "kill": (kill_app, "end the app's process with no warning"),
-    "tap": (tap, "tap the element with exactly this text"),
+    "tap": (tap, "tap the element with exactly this text or name"),
     "shot": (shot_command, "save a reduced screenshot in the main checkout's .ignore/evidence"),
     "state": (lambda: print(f"{describe_build()} | {describe_state()}"), "playback and saved position"),
     "lock": (lock, "lock the phone with a PIN and show the lock screen"),
