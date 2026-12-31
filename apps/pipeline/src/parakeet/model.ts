@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { allThere } from "../files.ts";
@@ -16,6 +16,8 @@ const MODEL = createHash("sha256")
 
 /** Hearing a sentence takes seconds, so by then it is not going to answer. */
 const TIME_LIMIT = 5 * 60_000;
+/** How much of an answer that is no use goes in the log, in bytes. */
+const LONGEST_REPLY = 2000;
 
 /** Parakeet, run by audio.cpp's server, which `setup` builds. The server starts with the first thing to hear. */
 export function parakeet(dataFolder: string, env: Environment, timeLimit = TIME_LIMIT): Transcriber {
@@ -48,7 +50,11 @@ export function parakeet(dataFolder: string, env: Environment, timeLimit = TIME_
       writeFileSync(paths.clip, wav(samples, sampleRate));
       const response = await server.post("/v1/audio/transcriptions", { model: "asr", file: paths.clip });
       const text = response.ok ? textIn(response.content) : undefined;
-      if (text === undefined) throw new Unheard(response.ok ? "its answer was not understood" : "it answered with an error", paths.serverLog);
+      if (text === undefined) {
+        // The server may say nothing about it in its log, where the message sends the person.
+        appendFileSync(paths.serverLog, `\nIt answered: ${response.content.toString("utf8", 0, LONGEST_REPLY)}\n`);
+        throw new Unheard(response.ok ? "its answer was not understood" : "it answered with an error", paths.serverLog);
+      }
       return text;
     },
     close() {

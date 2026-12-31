@@ -87,6 +87,7 @@
     ["O Mouse, I dunno.", "Oh Mouse, I don't know."],
     ["You shouldn't've gone, and I'd've stayed.", "You should not have gone, and I would have stayed."],
     ["He shewed me the waggon.", "He showed me the wagon."],
+    ["The constructor built it.", "The constructor built it."],
     ["Lindqvist Returns Home Again", "Lindquist Returns Home Again", ["She asked Lindqvist about it."]]
   ],
   "differ": [
@@ -159,6 +160,7 @@
     { "text": "I dunno.", "heard": "I do not.", "differs": [["dunno", "do not"]] },
     { "text": "You shouldn't've gone.", "heard": "You should have gone.", "differs": [["shouldn't've", "should have"]] },
     { "text": "He shewed it.", "heard": "He chewed it.", "differs": [["shewed", "chewed"]] },
-    { "text": "He saw the waggon.", "heard": "He saw the wagons.", "differs": [["waggon", "wagons"]] }
+    { "text": "He saw the waggon.", "heard": "He saw the wagons.", "differs": [["waggon", "wagons"]] },
+    { "text": "The builder made it.", "heard": "The constructor made it.", "differs": [["builder", "constructor"]] }
   ]
 }

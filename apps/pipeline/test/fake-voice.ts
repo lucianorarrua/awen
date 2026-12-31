@@ -70,7 +70,11 @@ require("node:http").createServer((request, response) => {
     const fault = existsSync(join(folder, "fault")) ? readFileSync(join(folder, "fault"), "utf8") : "";
     if (fault === "crash") process.exit(1);
     if (fault === "silence") return;
-    if (fault === "nonsense") return response.end('{"words": []}');
+    if (fault === "nonsense") return response.end(JSON.stringify({ words: [], more: "a".repeat(5000) }));
+    if (fault === "error") {
+      response.writeHead(500);
+      return response.end("out of memory");
+    }
     const { model, file } = JSON.parse(body);
     const sound = readFileSync(file);
     const found = lines(join(voice, "requests.jsonl")).filter((one) => one.text !== undefined);
@@ -89,8 +93,8 @@ require("node:http").createServer((request, response) => {
 /** What the fake transcriber should hear for each seed of a sentence. Those not given are heard as written. */
 export const mishear = (data: string, script: Record<string, string[]>): Promise<void> => writeFile(join(transcriber(data).folder, "heard.json"), JSON.stringify(script));
 
-/** It stops, never answers, or answers something else. */
-export type Fault = "crash" | "silence" | "nonsense";
+/** It stops, never answers, answers something else, or says that it failed. */
+export type Fault = "crash" | "silence" | "nonsense" | "error";
 export const breakTranscriber = (data: string, fault: Fault): Promise<void> => writeFile(join(transcriber(data).folder, "fault"), fault);
 
 /** What the transcriber was asked to listen to, in order. */

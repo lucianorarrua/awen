@@ -29,6 +29,11 @@ const MINOR = new Set("a an the and but or nor for from with into onto upon over
 /** They have a capital anywhere, so they do not tell a title from a sentence with names. */
 const HONORIFICS = new Set("mr mrs ms dr prof st jr sr capt col gen rev mister missus miss doctor professor saint captain colonel general reverend sir lady lord".split(" "));
 
+/** What is looked up with words of a text goes in a map: an object also has "constructor" and other names of its own. */
+function tableOf<Value>(entries: Record<string, Value>): ReadonlyMap<string, Value> {
+  return new Map(Object.entries(entries));
+}
+
 /** Letters that are not another one with an accent. The first list keeps the length of a text. */
 const LETTERS: Record<string, string> = { ø: "o", Ø: "O", ł: "l", Ł: "L", đ: "d", Đ: "D" };
 const JOINED_LETTERS: Record<string, string> = { œ: "oe", æ: "ae", ß: "ss" };
@@ -107,7 +112,7 @@ export function wordsOf(text: string, { names, transcribed = false }: { names?: 
 
     let forms: string[];
     if (range) forms = ["to", ""];
-    else if (SYMBOLS[lower]) forms = SYMBOLS[lower];
+    else if (SYMBOLS.has(lower)) forms = SYMBOLS.get(lower)!;
     else if (number) {
       const afterMonth = isMonth(tokens[i - 1], clean.slice(Math.max(tokens[i - 1]?.to ?? 0, from - 3), from));
       forms = numberForms(lower, {
@@ -118,10 +123,10 @@ export function wordsOf(text: string, { names, transcribed = false }: { names?: 
     } else {
       const beforeNumber = /^\.?\s?\d/.test(clean.slice(to, to + 3));
       forms = [...wordForms(lower), ...romanForms(text)];
-      if (beforeNumber) forms.push(...(BEFORE_NUMBER[lower] ?? []));
+      if (beforeNumber) forms.push(...(BEFORE_NUMBER.get(lower) ?? []));
       if (text === "O") forms.push("oh");
-      if (capital && (clean[to] === "." || next?.capital)) forms.push(...(RANKS[lower] ?? []));
-      if (clean[from - 1] === "'") forms.push(...(SHORTENED[lower] ?? []));
+      if (capital && (clean[to] === "." || next?.capital)) forms.push(...(RANKS.get(lower) ?? []));
+      if (clean[from - 1] === "'") forms.push(...(SHORTENED.get(lower) ?? []));
       // "Lookin'", but not the end of a quotation such as "'thin'".
       if (clean[to] === "'" && /[aeiouy].*in$/.test(lower)) forms.push(`${lower}g`);
       if (/^[IVX]$/.test(text) && previous?.capital && !COMMON.has(previous.lower)) {
@@ -130,14 +135,14 @@ export function wordsOf(text: string, { names, transcribed = false }: { names?: 
       }
     }
     const isName = capital && isUncommon(token) && lower.length > 2 && ((!title && !opens) || !!names?.has(withoutPossessive(lower)));
-    return { forms, sounds: new Set(forms.map(soundsOf)), name: isName ? nameOf(lower) : [], long: number || lower in SYMBOLS, optional: range, from, to };
+    return { forms, sounds: new Set(forms.map(soundsOf)), name: isName ? nameOf(lower) : [], long: number || SYMBOLS.has(lower), optional: range, from, to };
   });
   // "One hundred and five" and "one hundred five" are the same number.
   const words = found.filter((word, i) => !(word.forms[0] === "and" && SCALE_NAMES.has(found[i - 1]?.forms[0] ?? "") && isNumberWord(found[i + 1])));
   return { words, shown: (from, to) => (to > from ? plain.slice(words[from]!.from, words[to - 1]!.to) : "") };
 }
 
-const SYMBOLS: Record<string, string[]> = {
+const SYMBOLS = tableOf<string[]>({
   "=": ["equals", "equal", "isequalto"],
   "+": ["plus"],
   "×": ["times", "multipliedby"],
@@ -156,9 +161,9 @@ const SYMBOLS: Record<string, string[]> = {
   "°c": ["degreescelsius", "degreescentigrade", "degreesc"],
   "°f": ["degreesfahrenheit", "degreesf"],
   "√": ["squarerootof", "thesquarerootof", "root"],
-};
+});
 
-const ABBREVIATIONS: Record<string, string[]> = {
+const ABBREVIATIONS = tableOf<string[]>({
   mr: ["mister"],
   mrs: ["missus", "misses"],
   dr: ["doctor", "drive"],
@@ -185,19 +190,22 @@ const ABBREVIATIONS: Record<string, string[]> = {
   ft: ["feet", "foot"],
   mph: ["milesperhour"],
   ok: ["okay"],
-};
+});
 /** Only with a capital and before a dot or a name, since they are also words. */
-const RANKS: Record<string, string[]> = { capt: ["captain"], col: ["colonel"], gen: ["general"], rev: ["reverend"] };
-const BEFORE_NUMBER: Record<string, string[]> = { no: ["number"], p: ["page"], pp: ["pages"] };
+const RANKS = tableOf<string[]>({ capt: ["captain"], col: ["colonel"], gen: ["general"], rev: ["reverend"] });
+const BEFORE_NUMBER = tableOf<string[]>({ no: ["number"], p: ["page"], pp: ["pages"] });
 /** After an apostrophe that stands for what is not said. */
-const SHORTENED: Record<string, string[]> = { em: ["them"], n: ["and"], tis: ["itis"], twas: ["itwas"] };
+const SHORTENED = tableOf<string[]>({ em: ["them"], n: ["and"], tis: ["itis"], twas: ["itwas"] });
+
+/** What comes before "n't", when it is not the whole word. */
+const NEGATED = tableOf<string>({ ca: "can", wo: "will", sha: "shall" });
 
 function wordForms(word: string): string[] {
   const plain = word.replaceAll("'", "");
-  const more = (ABBREVIATIONS[word] ?? []).slice();
+  const more = (ABBREVIATIONS.get(word) ?? []).slice();
   const [, stem, ending] = /^(.*?)(n't|'[a-z]+)$/.exec(word) ?? [];
   if (stem !== undefined) {
-    if (ending === "n't") more.push(`${{ ca: "can", wo: "will", sha: "shall" }[stem] ?? stem}not`);
+    if (ending === "n't") more.push(`${NEGATED.get(stem) ?? stem}not`);
     const endings: Record<string, string[]> = { "'m": ["am"], "'re": ["are"], "'ve": ["have"], "'ll": ["will", "shall"], "'d": ["would", "had", "did"], "'s": ["is", "has"] };
     // "Shouldn't've" has two. No word has more.
     const stems = stem.split("'").length === 2 ? wordForms(stem) : [stem];
@@ -222,11 +230,11 @@ const HOMOPHONES = firstOf(
   "red read|bred bread|led lead|to too two|for four fore|their there theyre|your youre|hear here|know no|knew new|one won|see sea|by buy bye|right write rite|would wood|whose whos|passed past|principal principle|weather whether|which witch|wear where ware|peace piece|plain plane|brake break|die dye|aloud allowed|threw through|some sum|cell sell|sight site cite|flour flower|mail male|pair pear pare|fair fare|role roll|sole soul|steal steel|tail tale|wait weight|weak week|ate eight|be bee|meet meat|son sun|whole hole|blue blew|not knot|our hour|i eye|foul fowl|hello hallo hullo",
 );
 
-const SPELLINGS: Record<string, string> = {
+const SPELLINGS = tableOf<string>({
   ...{ programme: "program", programmes: "programs", towards: "toward", allright: "alright", jewellery: "jewelry", woollen: "woolen", ageing: "aging", axe: "ax" },
   ...{ storey: "story", storeys: "stories", whisky: "whiskey", whiskies: "whiskeys", practise: "practice", practises: "practices", practised: "practiced", practising: "practicing" },
   ...{ learnt: "learned", burnt: "burned", dreamt: "dreamed", leapt: "leaped", leant: "leaned", spelt: "spelled", spilt: "spilled", spoilt: "spoiled", smelt: "smelled" },
-};
+});
 /** The start of a word, whatever follows. */
 const STEMS: [RegExp, string][] = [
   [/^cheque/, "check"],
@@ -263,7 +271,7 @@ const LONGEST_WORD = 60;
 export function soundsOf(word: string): string {
   if (word.length > LONGEST_WORD) return word;
   const one = NAMES.get(word) ?? HOMOPHONES.get(word) ?? word;
-  const same = STEMS.reduce((all, [start, american]) => all.replace(start, american), SPELLINGS[one] ?? one);
+  const same = STEMS.reduce((all, [start, american]) => all.replace(start, american), SPELLINGS.get(one) ?? one);
   if (same.length < 5) return same;
   return same
     // "Honourable", but not "scoured", which without its "u" is another word.

@@ -17,6 +17,16 @@ test("says which words were added, left out or changed", () => {
   }
 });
 
+test("takes words that every object of the language has for what they are", () => {
+  for (const word of ["constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "__proto__"]) {
+    for (const said of [word, `${word}n't`, `'${word}`, `${word}'s`, `${word} 5`, `Then ${word}. Smith`]) {
+      const text = `She saw the ${said} there.`;
+      assert.deepEqual(differences(text, text, namesIn([text])), [], text);
+      assert.equal(count("She saw the river there.", `She saw the river ${word} there.`), 1);
+    }
+  }
+});
+
 /** The words of a very long sentence, which repeat as little as real ones do. */
 const LONG = Array.from({ length: 1000 }, (_, i) => ["the", "river", "Lindqvist", "carried", `${i}`, "boats", "it's", "neighbour"][i % 8]!);
 const count = (text: string, heard: string): number => differences(text, heard).reduce((sum, { words }) => sum + words, 0);

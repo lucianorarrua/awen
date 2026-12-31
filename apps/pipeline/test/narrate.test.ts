@@ -358,14 +358,16 @@ const ownFiles = async (data: string): Promise<string[]> => (await readdir(trans
 test("stops when the transcriber crashes or answers something else", async () => {
   const { data, narrator, generate } = await ready();
   await narrator(["--choose", "rupert"]);
-  for (const [fault, message] of [
+  for (const [fault, message, logged = /^/] of [
     ["crash", /The transcriber stopped\. What it said is in .*server\.log/],
-    ["nonsense", /^The transcriber could not hear a sentence: its answer was not understood \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/],
+    ["error", /^The transcriber could not hear a sentence: it answered with an error \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/, /^\nIt answered: out of memory\n$/],
+    ["nonsense", /^The transcriber could not hear a sentence: its answer was not understood \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/, /^\nIt answered: \{"words":\[\],"more":"a{1900,2000}\n$/],
   ] as const) {
     await breakTranscriber(data, fault);
     const result = await generate(["--chapters", "1"]);
     assert.equal(result.code, 1);
     assert.match(result.err, message);
+    assert.match(await readFile(transcriber(data).serverLog, "utf8"), logged);
     assert.deepEqual(await ownFiles(data), []);
   }
 });
