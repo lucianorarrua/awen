@@ -143,7 +143,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   return 0;
 }
 
-/** How much of a passage to listen to is shown: characters of its text and of each difference, and how many of these. */
+/** How much is shown of a passage to listen to, or of a sentence without a full translation: characters of its text and of each difference, and how many of these. */
 const SHOWN = { text: 200, words: 60, differences: 8 };
 
 function clipped(text: string, most: number): string {
@@ -159,7 +159,7 @@ function reportTranslation({ requests, tokens, incomplete }: TranslationRun, nar
   const numberOf = new Map(narrated.map((chapter, i) => [chapter, i + 1]));
   stdout.write(`${incomplete.length === 1 ? "This sentence is" : `These ${incomplete.length} sentences are`} not fully translated:\n`);
   for (const { chapter, text, missing } of incomplete) {
-    stdout.write(`\n  Chapter ${numberOf.get(chapter)}  ${printable(text)}\n    ${missing ? `no meaning for ${printable(missing.map((word) => `"${word}"`).join(", "))}` : "no translation"}\n`);
+    stdout.write(`\n  Chapter ${numberOf.get(chapter)}  ${printable(clipped(text, SHOWN.text))}\n    ${missing ? `no meaning for ${printable(clipped(missing.map((word) => `"${word}"`).join(", "), SHOWN.text))}` : "no translation"}\n`);
   }
   stdout.write("\n");
 }

@@ -358,3 +358,11 @@ test("in a terminal, an error does not follow the progress on its line", async (
   assert.equal(result.code, 1);
   assert.match(result.out, /3 of 5 sentences translated\r\x1b\[K$/);
 });
+
+test("of a very long sentence without a full translation it shows the start", async () => {
+  const { claude, generate } = await prepared(bookOf({ One: `Alice saw ${"another cat and ".repeat(40)}slept.` }), "1");
+  await claude.plan({ replies: Array(3).fill({ sentences: { 1: { words: [] }, 2: { words: [] } } }) });
+  const { code, out } = await generate();
+  assert.equal(code, 0);
+  assert.match(out, /Chapter 1 {2}Alice saw another.{150,190}…\n {4}no meaning for "Alice", "saw", .{150,190}…\n/);
+});
