@@ -211,7 +211,8 @@
       if (state.at === sentences.length - 1) return finish();
       return stops ? undefined : go(state.at + 1, true);
     }
-    if (left < LEAD_S && !ahead && !stops) {
+    // Without the glide there is nothing to start early: the page jumps when the sentence changes.
+    if (left < LEAD_S && !ahead && !stops && !reduced.matches) {
       ahead = true;
       settle(place(state.at + 1));
     } else if (!ahead && !gliding) {
@@ -638,7 +639,7 @@
       for (const [name, value] of Object.entries(unchosen())) if (query.get(name) === value) query.delete(name);
       showSettings();
     });
-    if (interrupted || (state.playing && state.follow)) reveal();
+    if (interrupted || state.follow) reveal();
     history.replaceState(null, "", `?${query}`);
     $(".bar .library").href = library({});
     $(".missing a").href = library({ book: id });
@@ -727,12 +728,16 @@
     if (!comfortable(spot)) glide(scrollY + spot.top - ceiling());
   }
   function closeSettings() {
+    const sighted = inSight() || gliding !== 0;
     state.tuning = false;
     panel.hidden = true;
     dock.inert = bar.inert = false;
     $(".bar .settings").setAttribute("aria-expanded", "false");
     keepPlace(() => root.classList.remove("tuning"));
-    if (state.playing) settle();
+    // A voice that waits for a translation to be closed had been scrolled away from, or the bar would not have been there.
+    if (!state.playing && state.open !== null) state.follow = false;
+    // In a pause the bar comes back, and what was above the settings has to come down clear of it.
+    if (state.playing) settle(); else if (sighted) reveal();
     paint();
     // While the voice leads, the bar does not come back.
     $(bar.classList.contains("shown") ? ".bar .settings" : ".toggle").focus({ preventScroll: true });

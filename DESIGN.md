@@ -475,7 +475,7 @@ A 2dp outline in the color of the content, 4dp inside the edge.
 - **Hear:** the waves of the icon go from 20% to full, 450ms twice, the second one 120ms later. In the app they last as long as the word.
 - **Settings:** 250ms with the curve of the turn. The panel comes in whole from the bottom, or from the right on its side, and leaves at once.
 - **Appear:** 150ms for choices, the word card, notices and the import panel, 200ms for the top bar.
-- **With animations removed on the phone:** no turn, fold, fades or entrance of the settings, and the page jumps with a 200ms fade.
+- **With animations removed on the phone:** no turn, fold, fades or entrance of the settings, and the page jumps with a 200ms fade, when the next sentence starts and not before.
 
 **The Still Page Rule.** Text moves only when the spoken words would leave the comfortable zone, or because the reader asked for something. Never two movements of the page at once.
 
