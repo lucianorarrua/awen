@@ -1,0 +1,32 @@
+{
+  "spoken": [
+    { "name": "the sentence that started last is the one being spoken", "starts": [0, 2000, 5000], "ms": 4999, "expect": 1 },
+    { "name": "a sentence is spoken from the very time it starts", "starts": [0, 2000, 5000], "ms": 5000, "expect": 2 },
+    { "name": "before the first sentence starts, it is the one", "starts": [800, 2000], "ms": 0, "expect": 0 }
+  ],
+  "characters": [
+    { "name": "the word being said gives the place", "text": "Alice gave it up.", "startMs": 100, "endMs": 1340, "words": [{ "from": 0, "to": 5, "startMs": 100 }, { "from": 6, "to": 10, "startMs": 510 }, { "from": 11, "to": 13 }, { "from": 14, "to": 16, "startMs": 960 }], "ms": 900, "expect": 6 },
+    { "name": "without word times the text is said at an even pace", "text": "0123456789", "startMs": 1000, "endMs": 3000, "words": [{ "from": 0, "to": 10 }], "ms": 2000, "expect": 5 },
+    { "name": "at its end the place is still inside the sentence", "text": "0123456789", "startMs": 1000, "endMs": 3000, "words": [], "ms": 9000, "expect": 9 },
+    { "name": "characters are code points", "text": "🐇🐇🐇🐇", "startMs": 0, "endMs": 4000, "words": [], "ms": 2000, "expect": 2 }
+  ],
+  "repeat": [
+    { "name": "one tap goes to the start of the sentence", "taps": [{ "ms": 0, "spoken": 4, "expect": 4 }] },
+    { "name": "a second tap within 2 seconds goes to the one before, and a third further back", "taps": [{ "ms": 0, "spoken": 4, "expect": 4 }, { "ms": 1999, "spoken": 4, "expect": 3 }, { "ms": 3000, "spoken": 3, "expect": 2 }] },
+    { "name": "it counts from the repeated sentence, even if the voice has left it", "taps": [{ "ms": 0, "spoken": 4, "expect": 4 }, { "ms": 1500, "spoken": 5, "expect": 3 }] },
+    { "name": "after 2 seconds a tap repeats again", "taps": [{ "ms": 0, "spoken": 4, "expect": 4 }, { "ms": 2000, "spoken": 4, "expect": 4 }] },
+    { "name": "there is nothing before the first sentence", "taps": [{ "ms": 0, "spoken": 0, "expect": 0 }, { "ms": 100, "spoken": 0, "expect": 0 }] }
+  ],
+  "wayBack": [
+    { "name": "a jump of more than one sentence offers the way back for 10 seconds", "jumps": [{ "ms": 0, "from": 2, "to": 8 }], "atMs": 9999, "expect": 2 },
+    { "name": "the offer ends after 10 seconds", "jumps": [{ "ms": 0, "from": 2, "to": 8 }], "atMs": 10000, "expect": null },
+    { "name": "a jump to the next or the previous sentence offers nothing", "jumps": [{ "ms": 0, "from": 2, "to": 3 }, { "ms": 100, "from": 3, "to": 2 }], "atMs": 200, "expect": null },
+    { "name": "a second jump in that time keeps the first place and starts the 10 seconds again", "jumps": [{ "ms": 0, "from": 2, "to": 8 }, { "ms": 9000, "from": 8, "to": 20 }], "atMs": 18000, "expect": 2 },
+    { "name": "once it ended, the next jump offers its own place", "jumps": [{ "ms": 0, "from": 2, "to": 8 }, { "ms": 20000, "from": 8, "to": 20 }], "atMs": 20000, "expect": 8 }
+  ],
+  "after": [
+    { "name": "the next chapter follows when it is on the phone", "contents": [10, 20, 30], "chapters": [10, 20], "start": 10, "expect": "here 20" },
+    { "name": "a missing chapter is not skipped over", "contents": [10, 20, 30], "chapters": [10, 30], "start": 10, "expect": "missing 20" },
+    { "name": "nothing follows the last chapter", "contents": [10, 20], "chapters": [10, 20], "start": 20, "expect": "end" }
+  ]
+}

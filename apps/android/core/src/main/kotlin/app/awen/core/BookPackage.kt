@@ -46,23 +46,10 @@ internal data class ChapterText(val blocks: List<Block>) {
     @Serializable
     data class Block(val type: String, val sentences: List<Sentence> = emptyList(), val image: String? = null)
 
-    @Serializable
-    data class Sentence(
-        val at: Int,
-        val text: String = "",
-        val startMs: Long,
-        val words: List<Word> = emptyList(),
-        val images: List<Image> = emptyList(),
-    )
+    /** The sentences of each block of text. */
+    val paragraphs: List<List<Sentence>> get() = blocks.filter { it.type == "text" }.map { it.sentences }.filter { it.isNotEmpty() }
 
-    /** [from] and [to] count the code points of the sentence. */
-    @Serializable
-    data class Word(val from: Int, val to: Int)
-
-    @Serializable
-    data class Image(val image: String)
-
-    val sentences: List<Sentence> get() = blocks.filter { it.type == "text" }.flatMap { it.sentences }
+    val sentences: List<Sentence> get() = paragraphs.flatten()
 
     val images: List<String>
         get() = blocks.filter { it.type == "image" }.mapNotNull { it.image } +
