@@ -1,18 +1,40 @@
 # Playback
 
-The reader plays one chapter of the [Library](library.md) at a time. There is no reading screen yet: a plain player stands in for it.
+The reader plays one chapter of the [Library](library.md) at a time, and the reading screen shows its text. Its look and layout are in [`DESIGN.md`](../../DESIGN.md) and `design/reader.html`; this says what it does.
 
-## Screen
+The rules that decide which sentence is spoken, where the voice is inside it, what Repeat does, when the way back is offered and what follows a chapter are in [`cases/reading.json`](cases/reading.json). Every reader runs them as tests. Sentences are counted from 0, and times are in milliseconds.
 
-- It shows the Book's title, the chapter's title, the position, and the length once it is known. It has buttons to play or pause, go back 10 seconds, go forward 10 seconds and go back to the Library.
+| Cases | Meaning |
+| --- | --- |
+| `spoken` | Which of the sentences that start at `starts` is being spoken at `ms`. |
+| `characters` | How far into a sentence, in code points, the voice is at `ms`: where the word being said starts, or without word times the same share of the text as of its time. |
+| `repeat` | Where each tap on Repeat goes, with `spoken` the sentence being spoken then. |
+| `wayBack` | After the `jumps`, the sentence the way back leads to at `atMs`, or `null`. |
+| `after` | What follows the chapter that starts at `start`, where `contents` lists the chapters and `chapters` those on the phone. |
+
+## The reading screen
+
+- **The page.** The chapter's title and the Book's, then every sentence in a block of its own, with more room between paragraphs. It opens with the reading position in sight, paused or playing as it was asked.
+- **The spoken sentence** is turned over to the other color, whole. With animations removed on the phone, nothing sweeps or glides.
+- **Following.** The text rests while the spoken sentence is comfortably in view and glides only when it is not, starting 750 ms before the next sentence. A sentence that does not fit is followed line by line. Scrolling by hand stops the following until "Back to the voice", until the reader plays or repeats, or until following would not move the page. The screen stays on while the voice speaks.
+- **Play in a sentence** is the whole margin on its left, out to the edge of the screen; with large text it is the left half of a row under the sentence. It plays from the start of that sentence, and the sentence being spoken shows the repeat sign instead. After a jump of more than one sentence, "Back to where you were" stays for 10 seconds, and a second jump in that time keeps the first place.
+- **Controls of the sentences.** While the voice leads, only the spoken sentence shows its icons. The others come back on pause, or when the page is scrolled away. Their margins always answer.
+- **Translate** has an icon beside each sentence that has a translation. It does nothing yet.
+- **The dock** shows how much of the chapter was heard, and has Repeat and play or pause. Repeat goes back to the start of the sentence and says "Previous" for 2 seconds; a tap in that time goes to the sentence before.
+- **One notice** at a time is on top of the dock: that the audio cannot be played, the way back to a place, or the way back to the voice.
+- **Top bar.** The way to the Library, the chapter, the share heard and the minutes left are there only while the voice is not leading: paused, or scrolled away. The status bar hides while the voice leads.
+- **The Book's look.** The Binding is the one the Book suggests, `woven` or `ruled`, and `ruled` when it suggests none or one the reader does not know. `woven` wears `heather`, and `ruled` wears `oxblood`. The theme and the text size follow the phone.
+- **Chapters** follow one another, and a new one comes in with its title. Before a chapter that is not on the phone the voice stops, and the end of the page names it and leads to the Book's chapters. A missing chapter is never skipped over. Play there repeats the last sentence.
+- **For a screen reader** each sentence is one element with its text and the action "Play from here".
+- **Back** leads to the Library.
 - Opening the chapter that is already in the player leaves it where it is, so that nothing is interrupted. One that had ended starts over.
 - When an import replaces the audio of the chapter in the player, it goes on in the new one: at the same sentence if that is the reading position, and otherwise from its start.
-- When the audio cannot be played, it says so and asks to import the chapter again.
 
 ## Away from the screen
 
 - Audio keeps playing with the phone locked, with another app open, and after the app is closed while it plays.
-- The lock screen has play, pause, back 10 seconds and forward 10 seconds. Once the system has stopped the app, play is in the system's media controls panel instead, and works without unlocking the phone.
+- The next chapter follows with no screen open, and a missing one stops the audio.
+- The lock screen shows the chapter, the Book and its cover, with play, pause, back 10 seconds and forward 10 seconds. Once the system has stopped the app, play is in the system's media controls panel instead, and works without unlocking the phone.
 - A headset or car button for the previous track goes back 10 seconds. It never restarts the audio.
 - Unplugging the headphones pauses the audio. It stays paused.
 - An incoming call pauses the audio, which continues when the call ends. Another app that needs the sound for a moment has the same effect.
