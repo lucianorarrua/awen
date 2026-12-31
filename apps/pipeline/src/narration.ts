@@ -51,7 +51,7 @@ export function narrationWith(
   model: NarrationModel,
   progress: Progress,
   { fingerprint, voice, decoder }: Reading,
-  { transcriber, onPassage = () => {} }: { transcriber?: Transcriber; onPassage?: OnPassage } = {},
+  { transcriber, names, onPassage = () => {} }: { transcriber?: Transcriber; /** The words that the Book uses as names. */ names?: ReadonlySet<string>; onPassage?: OnPassage } = {},
 ): Narration {
   const { sampleRate } = model;
 
@@ -95,7 +95,7 @@ export function narrationWith(
       if (transcriber) {
         const { heard, fresh: heardNow } = await listen(transcriber, one.key, one.speech);
         fresh ||= heardNow;
-        found = differences(text, heard);
+        found = differences(text, heard, names);
       }
       // A first take that had to be said is what it would take without checking.
       checkMs += performance.now() - (takes === 1 ? saidAt : before);

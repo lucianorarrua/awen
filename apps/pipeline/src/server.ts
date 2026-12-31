@@ -18,10 +18,12 @@ type Server = {
   log: string;
   /** How a person knows it. */
   name: string;
+  /** How long it may take to answer, in milliseconds. By default, whatever it takes. */
+  timeLimit?: number;
 };
 
 /** A model's own server on this computer, which starts the first time it is needed. */
-export function localServer({ program, args, ready, env, log, name }: Server) {
+export function localServer({ program, args, ready, env, log, name, timeLimit }: Server) {
   let url: Promise<string> | undefined;
   let child: ChildProcess | undefined;
 
@@ -46,7 +48,7 @@ export function localServer({ program, args, ready, env, log, name }: Server) {
   return {
     async post(path: string, body: unknown): Promise<{ ok: boolean; content: Buffer }> {
       const address = await (url ??= start());
-      const response = await post(`${address}${path}`, body).catch(() => undefined);
+      const response = await post(`${address}${path}`, body, timeLimit).catch(() => undefined);
       if (!response) throw new Refusal(`${name} stopped. What it said is in ${log}. Run the same command again to continue.`);
       return response;
     },
@@ -59,10 +61,11 @@ export function localServer({ program, args, ready, env, log, name }: Server) {
   };
 }
 
-/** Waits however long it takes, which `fetch` does not: a long sentence with the full decoder is minutes of work. */
-function post(url: string, body: unknown): Promise<{ ok: boolean; content: Buffer }> {
+/** Without a limit it waits however long it takes, which `fetch` does not: a long sentence with the full decoder is minutes of work. */
+function post(url: string, body: unknown, timeLimit?: number): Promise<{ ok: boolean; content: Buffer }> {
   return new Promise((resolve, reject) => {
-    const sent = request(url, { method: "POST", headers: { "content-type": "application/json" } }, (answer) => {
+    const signal = timeLimit === undefined ? undefined : AbortSignal.timeout(timeLimit);
+    const sent = request(url, { method: "POST", headers: { "content-type": "application/json" }, signal }, (answer) => {
       buffer(answer).then((content) => resolve({ ok: answer.statusCode === 200, content }), reject);
     });
     sent.on("error", reject);

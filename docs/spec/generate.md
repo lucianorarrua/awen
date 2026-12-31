@@ -1,6 +1,6 @@
 # Generating chapters
 
-`generate <book.epub> --translate-to <language>` narrates chapters of a Book into one [Book Package](book-package.md). The Book has to be [inspected](inspect.md) first, because its chapters are the sections that the person chose to narrate. The voice has to be [set up](narration.md#setting-up), and the Narrator [chosen](narration.md#choosing-the-narrator).
+`generate <book.epub> --translate-to <language>` narrates chapters of a Book into one [Book Package](book-package.md). The Book has to be [inspected](inspect.md) first, because its chapters are the sections that the person chose to narrate. The voice and the transcriber have to be [set up](narration.md#setting-up), and the Narrator [chosen](narration.md#choosing-the-narrator).
 
 ## Choosing chapters
 

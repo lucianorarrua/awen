@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type Progress } from "./ports.ts";
@@ -41,6 +41,9 @@ export function progressIn(folder: string): Progress {
     saveHeard: (fingerprint, key, transcriber, text) => saveFile(heardOf(fingerprint, key, transcriber), text),
   };
 }
+
+/** Whether every one of some files is there. */
+export const allThere = (files: string[]): Promise<boolean> => Promise.all(files.map((file) => access(file))).then(() => true, () => false);
 
 async function readIfThere(path: string): Promise<Buffer | undefined> {
   try {

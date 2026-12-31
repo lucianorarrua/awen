@@ -10,6 +10,7 @@ import { heading, printable, rowsOf } from "./listing.ts";
 import { narrationWith, type Told } from "./narration.ts";
 import { checkEncoder, type Environment } from "./opus.ts";
 import { estimator } from "./progress-line.ts";
+import { namesIn } from "./spoken-words.ts";
 import { Refusal, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
 
 /** Chapters are counted from 1, among those that are narrated. Both ends are included. */
@@ -72,15 +73,17 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   const check = checkList();
   const narration = narrationWith(model, progress, { fingerprint: book.fingerprint, voice: narrator, decoder }, {
     transcriber,
+    // From the whole Book, so that which chapters are generated changes nothing.
+    names: namesIn(book.sections.flatMap(({ blocks }) => blocks.flat().map(({ text }) => text))),
     onPassage(passage) {
       line.passage(passage);
       check.passage(passage);
     },
   });
   await cleaningUp(
-    async () => {
+    () => {
       model.close();
-      await transcriber.close();
+      transcriber.close();
     },
     () =>
       writePackage(output, {

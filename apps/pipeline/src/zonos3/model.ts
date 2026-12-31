@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { allThere } from "../files.ts";
 import { Refusal, type Decoder, type NarrationModel, type Saying } from "../ports.ts";
 import { trimmed } from "../narration.ts";
 import type { Environment } from "../opus.ts";
@@ -117,8 +118,6 @@ function piecesOf(text: string, longest: number): string[] {
   pieces.push(text.slice(from));
   return pieces.map((piece) => piece.trim()).filter((piece) => /[\p{L}\p{N}]/u.test(piece));
 }
-
-const allThere = (files: string[]): Promise<boolean> => Promise.all(files.map((file) => access(file))).then(() => true, () => false);
 
 /** A voice's reference codes: a NumPy file with a table of 32-bit integers, as the model publishes them. */
 function readCodes(file: Buffer): number[][] {

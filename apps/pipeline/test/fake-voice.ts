@@ -50,7 +50,8 @@ require("node:http").createServer((request, response) => {
 
 /**
  * Answers as the real transcriber did when it was tried: JSON with what was heard. It hears the last sentence that the
- * voice above was asked for, as written unless `heard.json` says what each seed of it sounds like.
+ * voice above was asked for, as written unless `heard.json` says what each seed of it sounds like. A file called
+ * `fault` makes it fail in one of the ways of `Fault`.
  */
 const TRANSCRIBER = `#!${process.execPath}
 const { appendFileSync, readFileSync, existsSync } = require("node:fs");
@@ -64,6 +65,10 @@ require("node:http").createServer((request, response) => {
   let body = "";
   request.on("data", (chunk) => (body += chunk));
   request.on("end", () => {
+    const fault = existsSync(join(folder, "fault")) ? readFileSync(join(folder, "fault"), "utf8") : "";
+    if (fault === "crash") process.exit(1);
+    if (fault === "silence") return;
+    if (fault === "nonsense") return response.end('{"words": []}');
     const { model, file } = JSON.parse(body);
     const sound = readFileSync(file);
     const found = lines(join(voice, "requests.jsonl")).filter((one) => one.text !== undefined);
@@ -81,6 +86,10 @@ require("node:http").createServer((request, response) => {
 
 /** What the fake transcriber should hear for each seed of a sentence. Those not given are heard as written. */
 export const mishear = (data: string, script: Record<string, string[]>): Promise<void> => writeFile(join(transcriber(data).folder, "heard.json"), JSON.stringify(script));
+
+/** It stops, never answers, or answers something else. */
+export type Fault = "crash" | "silence" | "nonsense";
+export const breakTranscriber = (data: string, fault: Fault): Promise<void> => writeFile(join(transcriber(data).folder, "fault"), fault);
 
 /** What the transcriber was asked to listen to, in order. */
 export async function listened(data: string): Promise<{ text: string; seed: number }[]> {

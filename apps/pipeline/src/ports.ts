@@ -90,8 +90,8 @@ export interface Transcriber {
   check(): Promise<void>;
   /** What one channel of speech says, in its own spelling. */
   transcribe(samples: Int16Array, sampleRate: number): Promise<string>;
-  /** Stops whatever it started. Safe to call more than once. */
-  close(): Promise<void>;
+  /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
+  close(): void;
 }
 
 export type Voice = { name: string; description: string; suggestedFor?: "nonfiction" | "novels" };

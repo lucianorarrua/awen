@@ -51,6 +51,7 @@ The voice sometimes adds, drops or changes words. So when a chapter is generated
 
 - When the two differ, the sentence is said again with another seed, up to 3 times in all. The take with the fewest wrong words is kept, the first of them when they are even.
 - A passage that still differs after 3 tries does not stop the run. It goes on the list of passages to listen to.
+- A transcriber that stops, or takes more than 5 minutes over a sentence, ends the run. What was done is kept.
 - What was heard is kept beside the passage, so running again neither says nor transcribes anything twice.
 
 ### What does not count as a difference
@@ -59,10 +60,25 @@ The transcriber spells what it hears in its own way, so a word only differs when
 
 - Capitals, punctuation, hyphens and accents.
 - Words written together or apart, such as "sixpence" and "six pence".
-- Numbers in digits or in words, including years, decades, ordinals, decimals, fractions, money, percentages, times such as "10:00" and Roman numerals of two letters or more.
-- The symbols `= + × ÷ − % & ° < > ≤ ≥ √ #`, a minus sign before a number, and the words that say them.
-- Contractions and the words they stand for, and abbreviations such as "Mr.", "e.g.", "No. 5" and "km".
-- British and American spellings, and a list of words that sound alike, such as "read" and "red".
-- A name spelled another way: a letter in four apart, going by how it sounds, and none when it has fewer than five. A name is a word with a capital that does not open the sentence or a quotation, is not a common word such as "The", and is not in a title, where every word has one.
+- Numbers in digits or in words: years and other numbers said in two parts, such as "ten sixty-six", "seven forty-seven" and "twenty-five hundred", decades, ordinals, decimals, money, percentages, and digits one by one, with "oh" for a zero.
+- Fractions, such as "½", "1 1/2" and "one and a half", which is also "1.5".
+- Ranges, such as "1914–1918", with "to" or with nothing between the numbers.
+- Times, such as "10:00" and "ten o'clock", or "7:30" and "half past seven". A transcriber may also write "eleven o'clock" as "11", but a written "11" is not said with "o'clock".
+- A day beside its month said as an ordinal: "4 July" and "the fourth of July". Any other number is not.
+- Roman numerals of two letters or more, up to 89. One letter, I, V or X, is a number only after another word with a capital: "Henry V" is "Henry the fifth", and "World War I" is also "World War One", as after "Chapter", "Part" and the like.
+- The symbols `= + × ÷ − % & ° < > ≤ ≥ √ #`, a minus sign before a number, which may be "minus" or "negative", and the words that say them.
+- Contractions and the words they stand for, "lookin'", "'em" and "rock 'n' roll", and abbreviations such as "Mr.", "Capt.", "e.g.", "No. 5", "p. 5", "lb." and "km".
+- British and American spellings, such as "cheque" and "check" or "learnt" and "learned", and a list of words that sound alike, such as "read" and "red".
+- A list of names that sound alike, such as "Sean" and "Shawn".
+- A name spelled another way: a letter in four apart, going by how it sounds, and none when it has fewer than five. An "s" more or less at the end is never forgiven, so "Germans" and "German" are two words.
+
+A name is a word with a capital that is not a common word such as "The", and is not in a title. A title has more than two words, without counting "Mr.", "Doctor" and the like, and all of them have a capital, except articles, prepositions and conjunctions. The word that opens a sentence or a quotation always has a capital, so it is only a name when the whole Book, and not only the chapters being generated, uses it as one: with a capital in the middle of a sentence, and never without it there. Words in titles or all in capitals do not count for this.
+
+These are the same and still count as a difference, so the sentence is said again:
+
+- Roman numerals from 90, or with C, D or M.
+- A date with its parts in another order, such as "the fourth of July" and "July 4".
+- "½ million" and "half a million", and "$1.50" and "a dollar fifty".
+- A small raised number and its name, such as "x²" and "x squared".
 
 Any other word that is added, left out or changed is a difference.

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { access, rm, writeFile } from "node:fs/promises";
+import { rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
+import { allThere } from "../files.ts";
 import type { Environment } from "../opus.ts";
 import { Refusal, type Transcriber } from "../ports.ts";
 import { localServer } from "../server.ts";
@@ -13,43 +14,46 @@ const MODEL = createHash("sha256")
   .update(JSON.stringify([PARAKEET.commit, ...PARAKEET.files.map(({ sha256 }) => sha256)]))
   .digest("hex");
 
+/** Hearing a sentence takes seconds, so by then it is not going to answer. */
+const TIME_LIMIT = 5 * 60_000;
+
 /** Parakeet, run by audio.cpp's server, which `setup` builds. The server starts with the first thing to hear. */
-export function parakeet(dataFolder: string, env: Environment): Transcriber {
+export function parakeet(dataFolder: string, env: Environment, timeLimit = TIME_LIMIT): Transcriber {
   const paths = layout(dataFolder);
   const weights = join(paths.models, WEIGHTS);
-  /** What the server is asked to read. */
-  const clip = join(paths.folder, `passage-${process.pid}.wav`);
   const server = localServer({
     program: paths.server,
-    async args(port) {
+    args(port) {
       const model = { id: "asr", family: "parakeet_tdt", task: "asr", mode: "offline", path: weights };
       // Half the threads of the laptop, which are its cores, as the voice uses.
-      await writeFile(paths.serverConfig, JSON.stringify({ host: "127.0.0.1", port, backend: "cpu", threads: Math.max(Math.floor(availableParallelism() / 2), 1), models: [model] }));
+      // At once, like the clip below, so that being stopped cannot leave it behind.
+      writeFileSync(paths.serverConfig, JSON.stringify({ host: "127.0.0.1", port, backend: "cpu", threads: Math.max(Math.floor(availableParallelism() / 2), 1), models: [model] }));
       return ["--config", paths.serverConfig];
     },
     ready: "/v1/models",
     env,
     log: paths.serverLog,
     name: "The transcriber",
+    timeLimit,
   });
 
   return {
     id: `parakeet-tdt ${MODEL.slice(0, 12)}`,
     async check() {
-      if (!(await Promise.all([paths.server, weights].map((file) => access(file))).then(() => true, () => false))) {
+      if (!(await allThere([paths.server, weights]))) {
         throw new Refusal("The transcriber, which checks what the voice said, is not set up. Run: awen setup");
       }
     },
     async transcribe(samples, sampleRate) {
-      await writeFile(clip, wav(samples, sampleRate));
-      const response = await server.post("/v1/audio/transcriptions", { model: "asr", file: clip });
+      writeFileSync(paths.clip, wav(samples, sampleRate));
+      const response = await server.post("/v1/audio/transcriptions", { model: "asr", file: paths.clip });
       const text = response.ok ? textIn(response.content) : undefined;
       if (text === undefined) throw new Refusal(`The transcriber could not hear a sentence: ${response.content.toString("utf8").slice(0, 500)}`);
       return text;
     },
-    async close() {
+    close() {
       server.stop();
-      await rm(clip, { force: true });
+      for (const file of [paths.clip, paths.serverConfig]) rmSync(file, { force: true });
     },
   };
 }
