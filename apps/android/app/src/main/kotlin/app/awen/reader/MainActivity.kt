@@ -8,8 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +25,9 @@ import androidx.media3.session.SessionToken
 import app.awen.core.Book
 import app.awen.core.Chapter
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var connection: ListenableFuture<MediaController>? = null
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
         val app = application as AwenApp
         val importing = app.importer.state
         var openBook by rememberSaveable { mutableStateOf<String?>(null) }
-        var playing by rememberSaveable { mutableStateOf(false) }
+        var reading by rememberSaveable { mutableStateOf(false) }
         // Read again while on screen, since listening moves the reading position.
         var tick by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) {
@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val result = (importing as? ImportState.Finished)?.result
-        val books = remember(shown, tick, result, playing, openBook) { app.library.books() }
+        val books = remember(shown, tick, result, reading, openBook) { app.library.books() }
         val book = books.find { it.fingerprint == openBook }
         val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let(app.importer::start) }
         // A .awen file has no registered type, so every file has to be offered.
@@ -65,15 +65,24 @@ class MainActivity : ComponentActivity() {
 
         // What an import ended in is told until it is closed.
         val told = importing != null && importing !is ImportState.Running
-        BackHandler(enabled = playing || book != null || told) {
+        BackHandler(enabled = reading || book != null || told) {
             when {
-                playing -> playing = false
+                reading -> reading = false
                 told -> app.importer.dismiss()
                 else -> openBook = null
             }
         }
-        if (playing) {
-            MaterialTheme { Surface { PlayerScreen(controller, onLibrary = { playing = false }) } }
+        if (reading) {
+            ReadingScreen(
+                controller,
+                load = { withContext(Dispatchers.IO) { app.library.reading(it) } },
+                version = result,
+                onLibrary = { reading = false },
+                onBook = {
+                    openBook = it
+                    reading = false
+                },
+            )
             return
         }
         LibraryScreen(
@@ -85,11 +94,11 @@ class MainActivity : ComponentActivity() {
                 openLibrary = { openBook = null },
                 openChapter = { of, chapter ->
                     openChapter(of, chapter, app.library.resumeAt(chapter.id) ?: 0, play = false)
-                    playing = true
+                    reading = true
                 },
                 carryOn = { of, next ->
                     openChapter(of, next.chapter, next.positionMs, play = true)
-                    playing = true
+                    reading = true
                 },
                 pickPackage = { pick() },
                 cancelImport = app.importer::cancel,

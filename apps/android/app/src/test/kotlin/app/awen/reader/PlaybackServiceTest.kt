@@ -245,11 +245,12 @@ class PlaybackServiceTest {
 
     @Test
     fun `replacing a chapter that ended does not start it, and it stays heard`() {
-        val (first) = importBook()
+        // The one after it is missing, so the audio stays at its end.
+        val (_, second) = importBook()
         val controller = startAndConnect()
-        controller.open(first, 9_000)
+        controller.open(second, 9_000)
         controller.play()
-        waitUntil { controller.playbackState == Player.STATE_ENDED && stateOf(first) == ChapterState.HEARD }
+        waitUntil { controller.playbackState == Player.STATE_ENDED && stateOf(second) == ChapterState.HEARD }
 
         importBook()
         waitUntil { controller.playbackState == Player.STATE_READY }
@@ -257,7 +258,7 @@ class PlaybackServiceTest {
 
         assertFalse(controller.isPlaying)
         assertFalse(controller.playWhenReady)
-        assertEquals(ChapterState.HEARD, stateOf(first))
+        assertEquals(ChapterState.HEARD, stateOf(second))
     }
 
     @Test
@@ -406,6 +407,21 @@ class PlaybackServiceTest {
     private fun MediaController.positionAfterLeaving(position: Long): Long {
         waitUntil { currentPosition != position }
         return currentPosition
+    }
+
+    @Test
+    fun `it goes on with the next chapter of the Book, and stops before a missing one`() {
+        val (first, second) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 9_000)
+        controller.play()
+        waitUntil { controller.currentMediaItem?.mediaId == second && controller.isPlaying }
+        assertEquals("Chapter 20", controller.mediaMetadata.title)
+        assertEquals("A Book", controller.mediaMetadata.artist)
+        assertTrue(controller.mediaMetadata.artworkUri.toString().endsWith("cover.png"))
+
+        waitUntil { controller.playbackState == Player.STATE_ENDED }
+        assertEquals(second, controller.currentMediaItem?.mediaId)
     }
 
     /** A Book Package with 10 s of audio for each of [chapters]. */
