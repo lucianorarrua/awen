@@ -1,18 +1,5 @@
 import type { Voice } from "../ports.ts";
-
-/** A file of the model: where it goes and how to know that it is whole. */
-export type ReleaseFile = { path: string; size: number; sha256: string; decoder?: "full" };
-
-/** Exactly what `setup` gets. Pinned, so that the same command always gets the same voice. */
-export type Release = {
-  /** The files are at this address followed by their path. */
-  filesAt: string;
-  files: ReleaseFile[];
-  repository: string;
-  commit: string;
-  /** The parts of the repository that the server is built from. */
-  submodules: string[];
-};
+import type { Part, ReleaseFile } from "../setup.ts";
 
 /** The voices that come with the model for English, and the name of their files. */
 export const VOICES: (Voice & { file: string })[] = (
@@ -37,7 +24,7 @@ export const DECODER_FILES = { small: "zac-keep2.gguf", full: "zac.gguf" } as co
 
 const voice = (name: string, size: number, sha256: string): ReleaseFile => ({ path: voiceCodes(VOICES.find((one) => one.name === name)!.file), size, sha256 });
 
-export const RELEASE: Release = {
+export const ZONOS3: Part = {
   filesAt: "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/8843977b1f3340c2bd8d7082692809ad5189e33c/gguf/",
   files: [
     { path: BACKBONE, size: 663_150_624, sha256: "66fceb6d73a8c30bde80249e4112bb308380ab7f3384fa11c8e4048115e4ceec" },

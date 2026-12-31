@@ -25,6 +25,7 @@ export function progressIn(folder: string): Progress {
     if (decision === undefined) throw new UnreadableChoice(path);
     return decision;
   }
+  const heardOf = (fingerprint: string, key: string, transcriber: string) => pathOf(fingerprint, join("passages", `${key}.${transcriber.replace(/\W+/g, "-")}.txt`));
   return {
     saveBook: (book) => saveJson(pathOf(book.fingerprint, "book.json"), book),
     saveChoice: (fingerprint, sections) => saveJson(pathOf(fingerprint, "choice.json"), { version: CHOICE_VERSION, sections }),
@@ -36,6 +37,8 @@ export function progressIn(folder: string): Progress {
       return content && readWav(content)?.samples;
     },
     savePassage: (fingerprint, key, samples, sampleRate) => saveFile(passageOf(fingerprint, key), wav(samples, sampleRate)),
+    loadHeard: async (fingerprint, key, transcriber) => (await readIfThere(heardOf(fingerprint, key, transcriber)))?.toString("utf8"),
+    saveHeard: (fingerprint, key, transcriber, text) => saveFile(heardOf(fingerprint, key, transcriber), text),
   };
 }
 

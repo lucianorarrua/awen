@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { wordsIn, type Sentence } from "./book.ts";
+import { differences, type Difference } from "./comparison.ts";
 import { loudness } from "./loudness.ts";
-import type { Decoder, Narration, NarrationModel, Progress, Saying, ToNarrate } from "./ports.ts";
+import type { Decoder, Narration, NarrationModel, Progress, Saying, ToNarrate, Transcriber } from "./ports.ts";
 
 /** Every passage ends up this loud, in LUFS. */
 const LOUDNESS = -20;
@@ -19,32 +20,101 @@ export const toNarrate = (blocks: Sentence[][]): (Sentence & ToNarrate)[] =>
 /** Which Book is being read, and how. */
 export type Reading = { fingerprint: string; voice: string; decoder: Decoder };
 
-/** Told after each passage. `ms` is how long saying it took, and is undefined when it had already been said. */
-export type OnPassage = (passage: { characters: number; ms: number | undefined }) => void;
+/** How many times a sentence is said, at most, while what is heard does not match it. */
+const TAKES = 3;
+/** Silence around what the transcriber hears, in seconds, so that it does not miss the first and last sounds. */
+const AROUND = 0.3;
 
-/** Reads with one voice, one passage for each sentence, and keeps what the model says so that it is only said once. */
-export function narrationWith(model: NarrationModel, progress: Progress, { fingerprint, voice, decoder }: Reading, onPassage: OnPassage = () => {}): Narration {
+export type Told = {
+  text: string;
+  characters: number;
+  /** How long saying and checking it took, and is undefined when both had already been done. */
+  ms: number | undefined;
+  /** How many of those went into listening to it and saying it again. */
+  checkMs: number;
+  /** How many times it was said. */
+  takes: number;
+  /** What the take that was kept still gets wrong. */
+  differences: Difference[];
+  /** How long it lasts in the narration, with the pause after it. */
+  seconds: number;
+};
+
+/** Told after each passage. */
+export type OnPassage = (passage: Told) => void;
+
+/**
+ * Reads with one voice, one passage for each sentence, and keeps what the model says so that it is only said once.
+ * With a transcriber, a sentence that is not heard as written is said again with another seed, and the best is kept.
+ */
+export function narrationWith(
+  model: NarrationModel,
+  progress: Progress,
+  { fingerprint, voice, decoder }: Reading,
+  { transcriber, onPassage = () => {} }: { transcriber?: Transcriber; onPassage?: OnPassage } = {},
+): Narration {
   const { sampleRate } = model;
+
+  async function take(text: string, seed: number) {
+    const how = { voice, decoder, seed };
+    const key = passageKey(model.id, text, how);
+    let said = await progress.loadPassage(fingerprint, key);
+    const fresh = !said;
+    if (!said) {
+      said = await model.say(text, how);
+      await progress.savePassage(fingerprint, key, said, sampleRate);
+    }
+    return { key, fresh, speech: levelled(trimmed(said, sampleRate), sampleRate) };
+  }
+
+  async function listen(transcriber: Transcriber, key: string, speech: Int16Array) {
+    let heard = await progress.loadHeard(fingerprint, key, transcriber.id);
+    const fresh = heard === undefined;
+    if (heard === undefined) {
+      const around = new Int16Array(speech.length + 2 * Math.round(AROUND * sampleRate));
+      around.set(speech, Math.round(AROUND * sampleRate));
+      heard = await transcriber.transcribe(around, sampleRate);
+      await progress.saveHeard(fingerprint, key, transcriber.id, heard);
+    }
+    return { fresh, heard };
+  }
+
+  /** The take with the fewest wrong words, and the first of those. */
+  async function sayUntilRight(text: string) {
+    const start = performance.now();
+    let checkMs = 0;
+    let fresh = false;
+    let kept: { speech: Int16Array; differences: Difference[]; wrong: number } | undefined;
+    let takes = 0;
+    while (takes < TAKES && kept?.wrong !== 0) {
+      const before = performance.now();
+      const one = await take(text, FIRST_SEED + takes++);
+      fresh ||= one.fresh;
+      const saidAt = performance.now();
+      let found: Difference[] = [];
+      if (transcriber) {
+        const { heard, fresh: heardNow } = await listen(transcriber, one.key, one.speech);
+        fresh ||= heardNow;
+        found = differences(text, heard);
+      }
+      // A first take that had to be said is what it would take without checking.
+      checkMs += performance.now() - (takes === 1 ? saidAt : before);
+      const wrong = found.reduce((sum, { words }) => sum + words, 0);
+      if (!kept || wrong < kept.wrong) kept = { speech: one.speech, differences: found, wrong };
+    }
+    return { ...kept!, takes, ms: fresh ? performance.now() - start : undefined, checkMs: fresh ? checkMs : 0 };
+  }
+
   return {
     sampleRate,
     async *narrate(sentences) {
       for (const { text, words, endsBlock } of sentences) {
-        const how = { voice, decoder, seed: FIRST_SEED };
-        const key = passageKey(model.id, text, how);
-        let said = await progress.loadPassage(fingerprint, key);
-        let ms: number | undefined;
-        if (!said) {
-          const start = performance.now();
-          said = await model.say(text, how);
-          ms = performance.now() - start;
-          await progress.savePassage(fingerprint, key, said, sampleRate);
-        }
-        const speech = levelled(trimmed(said, sampleRate), sampleRate);
+        const { speech, differences, takes, ms, checkMs } = await sayUntilRight(text);
         const samples = new Int16Array(speech.length + Math.round((endsBlock ? BLOCK_PAUSE : SENTENCE_PAUSE) * sampleRate));
         samples.set(speech);
         // The model says nothing about where each word is.
         yield { samples, spoken: { from: 0, to: speech.length }, words: words.map(() => undefined) };
-        onPassage({ characters: text.length, ms });
+        onPassage({ text, characters: text.length, ms, checkMs, takes, differences, seconds: samples.length / sampleRate });
       }
     },
   };

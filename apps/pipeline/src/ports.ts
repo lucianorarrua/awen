@@ -82,6 +82,18 @@ export interface NarrationModel {
   close(): void;
 }
 
+/** Writes down what is said, to check it against what should have been. */
+export interface Transcriber {
+  /** Changes whenever it could hear the same sound differently. */
+  readonly id: string;
+  /** Rejects with `Refusal` when it is not set up, so that a long job fails before it starts. */
+  check(): Promise<void>;
+  /** What one channel of speech says, in its own spelling. */
+  transcribe(samples: Int16Array, sampleRate: number): Promise<string>;
+  /** Stops whatever it started. Safe to call more than once. */
+  close(): Promise<void>;
+}
+
 export type Voice = { name: string; description: string; suggestedFor?: "nonfiction" | "novels" };
 
 /** What turns the model's output into sound: the full one is slightly clearer and about three times slower. */
@@ -116,6 +128,9 @@ export interface Progress {
   /** A passage as the model said it, so that it is never asked for twice. Undefined when it was not said yet. */
   loadPassage(fingerprint: string, key: string): Promise<Int16Array | undefined>;
   savePassage(fingerprint: string, key: string, samples: Int16Array, sampleRate: number): Promise<void>;
+  /** What a transcriber heard in a saved passage, so that it listens only once. */
+  loadHeard(fingerprint: string, key: string, transcriber: string): Promise<string | undefined>;
+  saveHeard(fingerprint: string, key: string, transcriber: string, text: string): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */

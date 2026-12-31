@@ -1,0 +1,79 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { closeSync, openSync } from "node:fs";
+import { request } from "node:http";
+import { createServer, type AddressInfo } from "node:net";
+import { setPriority } from "node:os";
+import { buffer } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Environment } from "./opus.ts";
+import { Refusal } from "./ports.ts";
+
+type Server = {
+  program: string;
+  args(port: number): string[] | Promise<string[]>;
+  /** What answers once it is ready. */
+  ready: string;
+  env: Environment;
+  log: string;
+  /** How a person knows it. */
+  name: string;
+};
+
+/** A model's own server on this computer, which starts the first time it is needed. */
+export function localServer({ program, args, ready, env, log, name }: Server) {
+  let url: Promise<string> | undefined;
+  let child: ChildProcess | undefined;
+
+  async function start(): Promise<string> {
+    const port = await freePort();
+    const output = openSync(log, "w");
+    // Waiting threads sleep instead of spinning, which leaves the laptop usable.
+    child = spawn(program, await args(port), { env: { OMP_WAIT_POLICY: "passive", ...env }, stdio: ["ignore", output, output] });
+    closeSync(output);
+    let failed: Error | undefined;
+    child.on("error", (error) => (failed = error));
+    await Promise.race([once(child, "spawn"), once(child, "error")]).catch(() => {});
+    if (child.pid) setPriority(child.pid, 10);
+    const address = `http://127.0.0.1:${port}`;
+    for (const started = Date.now(); Date.now() - started < 180_000; await sleep(50)) {
+      if (failed || child.exitCode !== null || child.signalCode !== null) break;
+      if (await fetch(`${address}${ready}`).then((response) => response.ok, () => false)) return address;
+    }
+    throw new Refusal(`${name} did not start. What it said is in ${log}.`);
+  }
+
+  return {
+    async post(path: string, body: unknown): Promise<{ ok: boolean; content: Buffer }> {
+      const address = await (url ??= start());
+      const response = await post(`${address}${path}`, body).catch(() => undefined);
+      if (!response) throw new Refusal(`${name} stopped. What it said is in ${log}. Run the same command again to continue.`);
+      return response;
+    },
+    /** Safe to call more than once. */
+    stop(): void {
+      child?.kill("SIGKILL");
+      child = undefined;
+      url = undefined;
+    },
+  };
+}
+
+/** Waits however long it takes, which `fetch` does not: a long sentence with the full decoder is minutes of work. */
+function post(url: string, body: unknown): Promise<{ ok: boolean; content: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const sent = request(url, { method: "POST", headers: { "content-type": "application/json" } }, (answer) => {
+      buffer(answer).then((content) => resolve({ ok: answer.statusCode === 200, content }), reject);
+    });
+    sent.on("error", reject);
+    sent.end(JSON.stringify(body));
+  });
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  return port;
+}

@@ -1,20 +1,13 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
-import { closeSync, openSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
-import { request } from "node:http";
-import { createServer, type AddressInfo } from "node:net";
-import { setPriority } from "node:os";
 import { join } from "node:path";
-import { buffer } from "node:stream/consumers";
-import { setTimeout as sleep } from "node:timers/promises";
 import { Refusal, type Decoder, type NarrationModel, type Saying } from "../ports.ts";
 import { trimmed } from "../narration.ts";
 import type { Environment } from "../opus.ts";
 import { readWav } from "../wav.ts";
+import { localServer } from "../server.ts";
 import { layout } from "./layout.ts";
-import { BACKBONE, DECODER_FILES, RELEASE, VOICES, voiceCodes } from "./release.ts";
+import { BACKBONE, DECODER_FILES, VOICES, ZONOS3, voiceCodes } from "./release.ts";
 
 const SAMPLE_RATE = 44_100;
 /** The server stops at 2000 frames, a bit under 133 seconds, and gives what it has as if it were whole. */
@@ -30,38 +23,25 @@ const DECODER_IDS = { small: "keep2_plain", full: "full_mr" } as const;
 
 /** The source of the server and the weights that make the sound: a change to any can change how a passage sounds. */
 const MODEL = createHash("sha256")
-  .update(JSON.stringify([RELEASE.commit, ...RELEASE.files.filter(({ path }) => path.endsWith(".gguf")).map(({ sha256 }) => sha256)]))
+  .update(JSON.stringify([ZONOS3.commit, ...ZONOS3.files.filter(({ path }) => path.endsWith(".gguf")).map(({ sha256 }) => sha256)]))
   .digest("hex");
 
 /** ZONOS3-Mini, run by its own server, which `setup` builds. The server starts with the first thing to say. */
 export function zonos3(dataFolder: string, env: Environment): NarrationModel {
   const paths = layout(dataFolder);
   const decoders = new Set<Decoder>();
-  let server: Promise<string> | undefined;
-  let child: ChildProcess | undefined;
-
-  async function start(): Promise<string> {
-    const port = await freePort();
-    const log = openSync(paths.serverLog, "w");
-    const args = [
+  const server = localServer({
+    program: paths.server,
+    args: (port) => [
       join(paths.models, BACKBONE),
       ...[...decoders].flatMap((decoder) => ["--zac", join(paths.models, DECODER_FILES[decoder])]),
       ...["--laci-heads", `en_us=${paths.alignmentHeads}`, "--host", "127.0.0.1", "--port", `${port}`],
-    ];
-    // Waiting threads sleep instead of spinning, which leaves the laptop usable.
-    child = spawn(paths.server, args, { env: { OMP_WAIT_POLICY: "passive", ...env }, stdio: ["ignore", log, log] });
-    closeSync(log);
-    let failed: Error | undefined;
-    child.on("error", (error) => (failed = error));
-    await Promise.race([once(child, "spawn"), once(child, "error")]).catch(() => {});
-    if (child.pid) setPriority(child.pid, 10);
-    const url = `http://127.0.0.1:${port}`;
-    for (const started = Date.now(); Date.now() - started < 180_000; await sleep(50)) {
-      if (failed || child.exitCode !== null || child.signalCode !== null) break;
-      if (await fetch(`${url}/v2/capabilities`).then((response) => response.ok, () => false)) return url;
-    }
-    throw new Refusal(`The voice model did not start. What it said is in ${paths.serverLog}.`);
-  }
+    ],
+    ready: "/v2/capabilities",
+    env,
+    log: paths.serverLog,
+    name: "The voice model",
+  });
 
   return {
     id: `zonos3-mini ${MODEL.slice(0, 12)}`,
@@ -83,10 +63,8 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
       const failed = (why: string) => new Refusal(`The voice model could not say a sentence: ${why} (it starts with "${[...text].slice(0, 60).join("")}")`);
       /** Undefined when it was cut before the end. */
       const ask = async (piece: string): Promise<Int16Array | undefined> => {
-        const url = await (server ??= start());
         const body = { text: piece, seed, decoder: DECODER_IDS[decoder], language: "en_us", laci: true, speaker_mode: "reference", speaker_reference_codes: codes, stream: false, format: "wav" };
-        const response = await post(`${url}/v2/generate`, body).catch(() => undefined);
-        if (!response) throw new Refusal(`The voice model stopped. What it said is in ${paths.serverLog}. Run the same command again to continue.`);
+        const response = await server.post("/v2/generate", body);
         const sound = response.ok ? readWav(response.content) : undefined;
         if (!sound || sound.sampleRate !== SAMPLE_RATE || !sound.samples.length) {
           const why = response.ok ? "it did not answer with audio" : response.content.toString("utf8").slice(0, 500);
@@ -119,11 +97,7 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
       }
       return joined;
     },
-    close() {
-      child?.kill("SIGKILL");
-      child = undefined;
-      server = undefined;
-    },
+    close: () => server.stop(),
   };
 }
 
@@ -144,26 +118,7 @@ function piecesOf(text: string, longest: number): string[] {
   return pieces.map((piece) => piece.trim()).filter((piece) => /[\p{L}\p{N}]/u.test(piece));
 }
 
-/** Waits however long it takes, which `fetch` does not: a long sentence with the full decoder is minutes of work. */
-function post(url: string, body: unknown): Promise<{ ok: boolean; content: Buffer }> {
-  return new Promise((resolve, reject) => {
-    const sent = request(url, { method: "POST", headers: { "content-type": "application/json" } }, (answer) => {
-      buffer(answer).then((content) => resolve({ ok: answer.statusCode === 200, content }), reject);
-    });
-    sent.on("error", reject);
-    sent.end(JSON.stringify(body));
-  });
-}
-
 const allThere = (files: string[]): Promise<boolean> => Promise.all(files.map((file) => access(file))).then(() => true, () => false);
-
-async function freePort(): Promise<number> {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  return port;
-}
 
 /** A voice's reference codes: a NumPy file with a table of 32-bit integers, as the model publishes them. */
 function readCodes(file: Buffer): number[][] {

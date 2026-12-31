@@ -8,7 +8,8 @@ import { loudness } from "../src/loudness.ts";
 import { estimator } from "../src/progress-line.ts";
 import { layout } from "../src/zonos3/layout.ts";
 import { zonos3 } from "../src/zonos3/model.ts";
-import { installVoice, requests } from "./fake-voice.ts";
+import { installVoice, listened, mishear, requests } from "./fake-voice.ts";
+import { layout as transcriber } from "../src/parakeet/layout.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
 import { listen, openPackage } from "./packages.ts";
 import { run, save, tempFolder, type Options, type Result } from "./run.ts";
@@ -264,6 +265,43 @@ test("keeps the chapters that were generated while the samples were made", async
   assert.match(result.out, /Imogen is the Narrator/);
   const saved = JSON.parse(await readFile(path, "utf8"));
   assert.deepEqual([saved.narrator, saved.chapters], ["Imogen", chapters]);
+});
+
+test("says a sentence again when words are added or missing, keeps the best take and lists what to listen to", async () => {
+  const { data, output, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await mishear(data, {
+    "Alice sat down by the river.": ["Alice sat by the river."],
+    "She was very tired of it.": ["She was tired.", "She was very very tired of it.", "She very tired."],
+  });
+  const result = await generate(["--chapters", "1"]);
+  assert.equal(result.err, "");
+  assert.deepEqual((await listened(data)).map(({ text, seed }) => `${seed} ${text}`), ["1 One", "1 Alice sat down by the river.", "2 Alice sat down by the river.", "1 She was very tired of it.", "2 She was very tired of it.", "3 She was very tired of it."]);
+  assert.match(result.out, /2 of 3 passages were said again \(66\.7%\)\. Listening and saying again took 0:00:0\d\./);
+  assert.match(result.out, /Listen to this passage, which was still not heard as written:\n\n {2}Chapter 1 at 0:00:0\d {2}She was very tired of it\.\n {4}"very" added\n$/);
+  assert.equal((await openPackage(output)).chapters.length, 1);
+
+  // Nothing is said or heard twice, and the list is the same.
+  const again = await generate(["--chapters", "1"]);
+  assert.equal((await listened(data)).length, 6);
+  assert.equal((await requests(data)).asked.length, 6);
+  assert.match(again.out, /2 of 3 passages were said again \(66\.7%\)\.\nListen to this passage/);
+});
+
+test("says once what is only heard spelled another way", async () => {
+  const { data, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await mishear(data, { "She slept until the evening came.": ["She slept until the eve ning came"] });
+  const result = await generate(["--chapters", "2"]);
+  assert.match(result.out, /0 of 2 passages were said again \(0%\).*\nEvery passage was heard as it is written\.\n/);
+});
+
+test("needs the transcriber before it generates", async () => {
+  const { data, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  await rm(transcriber(data).server);
+  assert.match((await generate(["--chapters", "1"])).err, /transcriber.*not set up\. Run: awen setup/);
+  assert.equal((await requests(data)).asked.length, 0);
 });
 
 test("warns about chapters that another Narrator read", async () => {

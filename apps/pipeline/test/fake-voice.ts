@@ -2,6 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKBONE, DECODER_FILES, VOICES, voiceCodes } from "../src/zonos3/release.ts";
 import { layout } from "../src/zonos3/layout.ts";
+import { layout as transcriber } from "../src/parakeet/layout.ts";
+import { WEIGHTS } from "../src/parakeet/release.ts";
 
 /**
  * Answers as the real server did when it was tried, with a tone in place of speech: WAV, one channel, 44.1 kHz, with
@@ -46,6 +48,46 @@ require("node:http").createServer((request, response) => {
 }).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
 `;
 
+/**
+ * Answers as the real transcriber did when it was tried: JSON with what was heard. It hears the last sentence that the
+ * voice above was asked for, as written unless `heard.json` says what each seed of it sounds like.
+ */
+const TRANSCRIBER = `#!${process.execPath}
+const { appendFileSync, readFileSync, existsSync } = require("node:fs");
+const { join } = require("node:path");
+const folder = join(__dirname, "..", "..");
+const voice = join(folder, "..", "zonos3");
+const lines = (path) => (existsSync(path) ? readFileSync(path, "utf8").split("\\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
+const { port, models } = JSON.parse(readFileSync(process.argv[process.argv.indexOf("--config") + 1]));
+require("node:http").createServer((request, response) => {
+  if (request.url === "/v1/models") return response.end("{}");
+  let body = "";
+  request.on("data", (chunk) => (body += chunk));
+  request.on("end", () => {
+    const { model, file } = JSON.parse(body);
+    const sound = readFileSync(file);
+    const found = lines(join(voice, "requests.jsonl")).filter((one) => one.text !== undefined);
+    // The take it listens to is told by its length, which the fake voice makes depend on the text. A long one was said in pieces.
+    const seconds = (sound.length - 44) / 2 / 44100;
+    const saying = (count) => found.map((_, i) => found.slice(i, i + count)).findLast((pieces) => Math.abs(seconds - 0.6 - pieces.reduce((sum, { text }) => sum + 0.07 * text.length + 0.08, 0)) < 0.02);
+    const pieces = saying(1) ?? saying(2);
+    const asked = { text: pieces.map(({ text }) => text).join(" "), seed: pieces[0].seed };
+    appendFileSync(join(folder, "heard.jsonl"), JSON.stringify({ model, path: models[0].path, text: asked.text, seed: asked.seed }) + "\\n");
+    const script = existsSync(join(folder, "heard.json")) ? JSON.parse(readFileSync(join(folder, "heard.json"))) : {};
+    response.end(JSON.stringify({ text: script[asked.text]?.[asked.seed - 1] ?? asked.text }));
+  });
+}).listen(port, "127.0.0.1");
+`;
+
+/** What the fake transcriber should hear for each seed of a sentence. Those not given are heard as written. */
+export const mishear = (data: string, script: Record<string, string[]>): Promise<void> => writeFile(join(transcriber(data).folder, "heard.json"), JSON.stringify(script));
+
+/** What the transcriber was asked to listen to, in order. */
+export async function listened(data: string): Promise<{ text: string; seed: number }[]> {
+  const text = await readFile(join(transcriber(data).folder, "heard.jsonl"), "utf8").catch(() => "");
+  return text.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+}
+
 /** A table of two rows of ten 32-bit integers, as NumPy writes it. */
 function codes(): Buffer {
   const header = "{'descr': '<i4', 'fortran_order': False, 'shape': (2, 10), }".padEnd(117) + "\n";
@@ -64,6 +106,11 @@ export async function installVoice(data: string, { fullDecoder = false } = {}): 
   await writeFile(paths.server, SERVER, { mode: 0o755 });
   for (const file of [BACKBONE, DECODER_FILES.small, ...(fullDecoder ? [DECODER_FILES.full] : [])]) await writeFile(join(paths.models, file), "");
   for (const { file } of VOICES) await writeFile(join(paths.models, voiceCodes(file)), codes());
+  const hearing = transcriber(data);
+  await mkdir(join(hearing.server, ".."), { recursive: true });
+  await mkdir(join(hearing.models, WEIGHTS, ".."), { recursive: true });
+  await writeFile(hearing.server, TRANSCRIBER, { mode: 0o755 });
+  await writeFile(join(hearing.models, WEIGHTS), "");
 }
 
 export type Request = { args?: string[]; text: string; seed: number; decoder: string; speaker_reference_codes: number[][] };
