@@ -7,6 +7,7 @@ activity-compose = "1.13.1"
 serialization = "1.13.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
+# Must be the one that this Robolectric asks for at the sdk in robolectric.properties: the tests run offline.
 android-all = "15-robolectric-14663667-2-i7"
 
 [libraries]
@@ -18,7 +19,6 @@ media3-session = { module = "androidx.media3:media3-session", version.ref = "med
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
-media3-test-utils = { module = "androidx.media3:media3-test-utils", version.ref = "media3" }
 media3-test-utils-robolectric = { module = "androidx.media3:media3-test-utils-robolectric", version.ref = "media3" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 robolectric-android-all = { module = "org.robolectric:android-all-instrumented", version.ref = "android-all" }

@@ -19,6 +19,7 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -146,6 +147,53 @@ class PlaybackServiceTest {
     }
 
     @Test
+    fun `opening the app after an error does not start the audio by itself`() {
+        val audio = aacFile(seconds = 60)
+        startAndConnect().chooseAt(30_000, audio)
+        stopService()
+        assertTrue(audio.delete())
+        val controller = startAndConnect()
+        press(KeyEvent.KEYCODE_MEDIA_PLAY)
+        waitUntil { controller.playerError != null }
+        aacFile(seconds = 60)
+        settle()
+        val session = checkNotNull(service).get().sessions.single()
+        val connected = session.connectedControllers.size
+
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        waitUntil { session.connectedControllers.size > connected }
+        settle()
+
+        assertNotNull(controller.playerError)
+        assertFalse(controller.isPlaying)
+        // The file can be played again, so only the error was holding the audio back.
+        controller.prepare()
+        waitUntil { controller.isPlaying }
+
+        screen.pause().stop().destroy()
+    }
+
+    /** With no session registered, the audio would play without a notification. */
+    @Test
+    fun `a service that Android restarts has its session before anything connects`() {
+        val restarted = createService()
+
+        restarted.onStartCommand(null, 0, 1)
+
+        assertEquals(1, restarted.sessions.size)
+    }
+
+    @Test
+    fun `the lock screen offers back and forward, in that order`() {
+        val controller = startAndConnect()
+
+        assertEquals(
+            listOf(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD),
+            controller.mediaButtonPreferences.map { it.playerCommand },
+        )
+    }
+
+    @Test
     fun `a play button starts the service when there is audio to continue`() {
         startAndConnect().chooseAt(30_000)
         stopService()
@@ -179,13 +227,15 @@ class PlaybackServiceTest {
     }
 
     private fun startService() {
-        val started = Robolectric.buildService(PlaybackService::class.java).create()
-        service = started
+        val started = createService()
         shadowOf(app).setComponentNameAndServiceForBindService(
             component,
-            started.get().onBind(Intent(MediaSessionService.SERVICE_INTERFACE)),
+            started.onBind(Intent(MediaSessionService.SERVICE_INTERFACE)),
         )
     }
+
+    private fun createService(): PlaybackService =
+        Robolectric.buildService(PlaybackService::class.java).create().also { service = it }.get()
 
     /** As the app and the system's media controls do. */
     private fun connect(): MediaController {

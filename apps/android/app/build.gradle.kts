@@ -37,15 +37,16 @@ kotlin {
 
 // Robolectric would download Android itself while the tests run. Gradle fetches it instead,
 // so that the tests need no network.
-val robolectricAndroid: Configuration by configurations.creating { isTransitive = false }
+val robolectricAndroid = configurations.create("robolectricAndroid") { isTransitive = false }
 val robolectricAndroidDir = layout.buildDirectory.dir("robolectric-android")
-val copyRobolectricAndroid by tasks.registering(Sync::class) {
+val copyRobolectricAndroid = tasks.register<Sync>("copyRobolectricAndroid") {
     from(robolectricAndroid)
     into(robolectricAndroidDir)
 }
 
 tasks.withType<Test>().configureEach {
-    dependsOn(copyRobolectricAndroid)
+    // An input and not only a dependency, so that another Android jar runs the tests again.
+    inputs.files(copyRobolectricAndroid).withPathSensitivity(PathSensitivity.NAME_ONLY)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricAndroidDir.get().asFile.path)
 }
@@ -59,7 +60,6 @@ dependencies {
     implementation(libs.media3.session)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
-    testImplementation(libs.media3.test.utils)
     testImplementation(libs.media3.test.utils.robolectric)
     robolectricAndroid(libs.robolectric.android.all)
 }
