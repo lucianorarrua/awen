@@ -149,7 +149,10 @@ export const startOf = (sentence: string): string => `it starts with "${[...sent
 /** The language model will answer nothing else until its limit renews. */
 export class LimitReached extends Refusal {}
 
-/** Answers questions about the text of a Book. It may be a subscription, a paid API or a model on this computer. */
+/**
+ * The connection to a language model, which the ports that need one share. It may be a subscription, a paid API or a
+ * model on this computer.
+ */
 export interface LanguageModel {
   /** Changes whenever another model would answer, so that what one said is told apart. */
   readonly id: string;
@@ -187,8 +190,39 @@ export class UnusableAnswer extends Error {
   }
 }
 
-/** What a sentence and its words mean where they are. See `docs/spec/book-package.md`. */
-export type Meaning = {
+/** Translates sentences and their words as they are used in a Book. */
+export interface Translator {
+  /** Changes whenever another one would answer. */
+  readonly id: string;
+  /** Where the text goes and what it costs, to say before any is sent. */
+  readonly notice: string;
+  /** Rejects with `Refusal` when it cannot be asked. */
+  check(): Promise<void>;
+  /** Rejects as `LanguageModel.ask` does. What it answers still has to be checked against the sentences. */
+  translate(passage: ToTranslate): Promise<{ sentences: (Translated | undefined)[]; tokens: Tokens }>;
+  close(): void;
+}
+
+/** Consecutive sentences of one chapter. */
+export type ToTranslate = {
+  book: string;
+  chapter: string;
+  /** BCP 47, of the text and of the translations. */
+  from: string;
+  into: string;
+  /** The sentences just before them, only to understand them. */
+  before: string[];
+  sentences: { text: string; words: string[] }[];
+};
+
+/** What was answered for a sentence. `text` says which words an entry is about, besides their indexes. */
+export type Translated = {
+  translation: string;
+  entries: { words: number[]; text: string; translation: string; pronunciation: string }[];
+};
+
+/** The Contextual Translations of a sentence and its words. See `docs/spec/book-package.md`. */
+export type ContextualTranslation = {
   translation: string;
   /** `words` are indexes of the sentence's words. A word that is in none has no meaning of its own. */
   wordTranslations: { words: number[]; translation: string; pronunciation: string }[];
@@ -210,8 +244,8 @@ export interface Progress {
   loadHeard(fingerprint: string, key: string, transcriber: string): Promise<string | undefined>;
   saveHeard(fingerprint: string, key: string, transcriber: string, text: string): Promise<void>;
   /** What a sentence means, so that it is only asked once. Undefined when it was not asked yet. */
-  loadMeaning(fingerprint: string, key: string): Promise<Meaning | undefined>;
-  saveMeaning(fingerprint: string, key: string, meaning: Meaning): Promise<void>;
+  loadTranslation(fingerprint: string, key: string): Promise<ContextualTranslation | undefined>;
+  saveTranslation(fingerprint: string, key: string, translation: ContextualTranslation): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */

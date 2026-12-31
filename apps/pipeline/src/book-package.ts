@@ -5,7 +5,7 @@ import { ZipFile } from "yazl";
 import type { Book, Section } from "./book.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { toNarrate } from "./narration.ts";
-import { Refusal, type Encode, type Image, type Meaning, type Narration, type Range } from "./ports.ts";
+import { Refusal, type Encode, type Image, type ContextualTranslation, type Narration, type Range } from "./ports.ts";
 
 /** Goes up only when a reader made for the one before would get something wrong. See `docs/spec/book-package.md`. */
 const FORMAT_VERSION = 1;
@@ -27,7 +27,7 @@ type Job = {
   details: PackageDetails;
   narration: Narration;
   /** Of the sentence at a position. Undefined when it was not translated. */
-  meaning?: (at: number) => Meaning | undefined;
+  meaning?: (at: number) => ContextualTranslation | undefined;
   encode: Encode;
   onChapter(chapter: Section, durationMs: number): void;
 };

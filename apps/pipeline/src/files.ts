@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type Meaning, type Progress } from "./ports.ts";
+import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type ContextualTranslation, type Progress } from "./ports.ts";
 import { readWav, wav } from "./wav.ts";
 
 const CHOICE_VERSION = 1;
@@ -40,16 +40,16 @@ export function progressIn(folder: string): Progress {
     savePassage: (fingerprint, key, samples, sampleRate) => saveFile(passageOf(fingerprint, key), wav(samples, sampleRate)),
     loadHeard: async (fingerprint, key, transcriber) => (await readIfThere(heardOf(fingerprint, key, transcriber)))?.toString("utf8"),
     saveHeard: (fingerprint, key, transcriber, text) => saveFile(heardOf(fingerprint, key, transcriber), text),
-    async loadMeaning(fingerprint, key) {
+    async loadTranslation(fingerprint, key) {
       const content = await readIfThere(meaningOf(fingerprint, key));
       // One that cannot be read is asked for again.
       try {
-        return content && (JSON.parse(content.toString("utf8")) as Meaning);
+        return content && (JSON.parse(content.toString("utf8")) as ContextualTranslation);
       } catch {
         return undefined;
       }
     },
-    saveMeaning: (fingerprint, key, meaning) => saveJson(meaningOf(fingerprint, key), meaning),
+    saveTranslation: (fingerprint, key, meaning) => saveJson(meaningOf(fingerprint, key), meaning),
   };
 }
 

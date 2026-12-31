@@ -38,7 +38,7 @@ The model is Claude Sonnet, asked through Claude Code (`claude -p`) with the sub
 
 Each request has about 300 words of one chapter, with the Book's and the chapter's titles and the sentences just before. Each answer is checked against its sentence before it is kept: a meaning is only taken for words that are in the sentence, each word once. A sentence whose answer does not fit, or that leaves a word that carries meaning without one, is asked for again, up to three times in all. Which words may have none is only known for English.
 
-Each sentence is saved once it is translated, so none is asked for twice, and a run where everything was already translated asks nothing. At the end it says how many requests it made and how many tokens they read and wrote. Then it lists the sentences that are not fully translated, with the words that have no meaning. Those without any translation are asked for again in the next run.
+Each sentence is saved once it is complete, or after its last try, so what is finished is not asked for twice, and a run where everything was already translated asks nothing. At the end it says how many requests it made and how many tokens they read and wrote. Then it lists the sentences that are not fully translated, with the words that have no meaning. Those without any translation are asked for again in the next run.
 
 ## When it cannot go on
 

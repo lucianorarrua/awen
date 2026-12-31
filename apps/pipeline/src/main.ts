@@ -14,6 +14,7 @@ import { mp3Encoder, opusEncoder, type Environment } from "./opus.ts";
 import { DECODERS, Refusal, UnreadableBook, UnreadableChoice, type Decoder } from "./ports.ts";
 import { zonos3 } from "./zonos3/model.ts";
 import { parakeet } from "./parakeet/model.ts";
+import { translatorWith } from "./translator.ts";
 import { RELEASE } from "./release.ts";
 import { setup, type Release } from "./setup.ts";
 
@@ -169,7 +170,7 @@ export async function main(args: string[], io: Io, release: Release = RELEASE): 
       case "narrator":
         return await narrator(command.path, command.options, { ...tools, encode: mp3Encoder(io.env), samplesFolder }, io);
       case "generate":
-        return await generate(command.path, command.options, { ...tools, languageModel: claudeCode(io.env) }, io);
+        return await generate(command.path, command.options, { ...tools, translator: translatorWith(claudeCode(io.env)) }, io);
     }
   } catch (error) {
     io.stderr.write(`${explain(error, command.path)}\n`);
