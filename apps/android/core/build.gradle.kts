@@ -17,6 +17,8 @@ val sharedCases = rootProject.layout.projectDirectory.dir("../../docs/spec/cases
 
 tasks.test {
     useJUnitPlatform()
+    // Importing must not load a package in memory, so the tests have less than a package.
+    maxHeapSize = "128m"
     inputs.dir(sharedCases).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("awen.spec.cases", sharedCases.asFile.path)
 }

@@ -1,0 +1,98 @@
+[
+  {
+    "name": "a first package adds the Book with all its chapters, those it lacks marked",
+    "steps": [{ "do": "import", "book": "a", "chapters": [10, 30], "expect": { "result": "imported", "added": 2, "replaced": 0, "newBook": true } }],
+    "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 unheard"] }]
+  },
+  {
+    "name": "another package of the same Book adds its new chapters and replaces the repeated ones",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "import", "book": "a", "title": "Corrected", "chapters": [20, 30], "expect": { "result": "imported", "added": 1, "replaced": 1, "newBook": false } }
+    ],
+    "books": [{ "book": "a", "title": "Corrected", "heard": 0, "chapters": ["10 unheard", "20 unheard", "30 unheard"] }]
+  },
+  {
+    "name": "a chapter that a later package leaves out of the contents stays",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10] },
+      { "do": "import", "book": "a", "chapters": [20], "contents": [20, 30] }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 unheard", "20 unheard", "30 missing"] }]
+  },
+  {
+    "name": "another fingerprint is another Book, even with the same title",
+    "steps": [
+      { "do": "import", "book": "a", "title": "Same", "chapters": [10] },
+      { "do": "import", "book": "b", "title": "Same", "chapters": [20] }
+    ],
+    "books": [
+      { "book": "a", "title": "Same", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] },
+      { "book": "b", "title": "Same", "heard": 0, "chapters": ["10 missing", "20 unheard", "30 missing"] }
+    ]
+  },
+  {
+    "name": "the last Book read comes first",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10] },
+      { "do": "import", "book": "b", "chapters": [10] },
+      { "do": "import", "book": "c", "chapters": [10] },
+      { "do": "reach", "book": "b", "chapter": 10, "ms": 2000 },
+      { "do": "reach", "book": "c", "chapter": 10, "ms": 0 }
+    ],
+    "books": [
+      { "book": "c", "title": "Title c", "heard": 0, "chapters": ["10 current", "20 missing", "30 missing"] },
+      { "book": "b", "title": "Title b", "heard": 6, "chapters": ["10 current", "20 missing", "30 missing"], "place": { "chapter": 10, "ms": 2000 } },
+      { "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }
+    ]
+  },
+  {
+    "name": "the chapters before the place count as heard",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20, 30] },
+      { "do": "reach", "book": "a", "chapter": 20, "ms": 4000 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 46, "chapters": ["10 heard", "20 current", "30 unheard"], "place": { "chapter": 20, "ms": 4000 } }]
+  },
+  {
+    "name": "a chapter that ended counts as heard",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "finish", "book": "a", "chapter": 10 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 33, "chapters": ["10 heard", "20 unheard", "30 missing"], "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "replacing the chapter being read keeps the sentence, at its new time",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10] },
+      { "do": "reach", "book": "a", "chapter": 10, "ms": 7500 },
+      { "do": "import", "book": "a", "chapters": [10], "sentenceMs": 6000 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 16, "chapters": ["10 current", "20 missing", "30 missing"], "place": { "chapter": 10, "ms": 6000 } }]
+  },
+  {
+    "name": "adding chapters keeps the place",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10] },
+      { "do": "reach", "book": "a", "chapter": 10, "ms": 7500 },
+      { "do": "import", "book": "a", "chapters": [20] }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 25, "chapters": ["10 current", "20 unheard", "30 missing"], "place": { "chapter": 10, "ms": 7500 } }]
+  },
+  {
+    "name": "a newer format is refused and changes nothing",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10] },
+      { "do": "import", "book": "a", "chapters": [20], "damage": "newer version", "expect": { "result": "newer" } }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }]
+  },
+  { "name": "a ZIP without an index is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "no index", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a file that is not a ZIP is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "not a zip", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a truncated package is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10, 20], "damage": "truncated", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a package that lacks a file of its index is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "missing audio", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a chapter that cannot be read is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "bad chapter", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a path that leaves the package is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "path outside", "expect": { "result": "damaged" } }], "books": [] },
+  { "name": "a fingerprint of another shape is refused", "steps": [{ "do": "import", "book": "a", "chapters": [10], "damage": "bad fingerprint", "expect": { "result": "damaged" } }], "books": [] }
+]
