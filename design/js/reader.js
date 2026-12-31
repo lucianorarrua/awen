@@ -18,11 +18,15 @@
   const query = new URLSearchParams(location.search);
   const root = document.documentElement;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const sideways = matchMedia("(orientation: landscape) and (max-height: 520px)");
   const id = query.get("book") === "candle" ? "candle" : "willows";
   // The way to the Library keeps what the address says about the phone.
   const library = (more) => `library.html?${new URLSearchParams([...[...query].filter(([name]) => ["theme", "scale", "read", "bars", "new", "gone"].includes(name)), ["last", id], ["palette", root.dataset.palette], ...Object.entries(more)])}`;
 
   const NORMAL = 1, SPEEDS = [0.5, 0.75, 1, 1.25, 1.5], TIMERS = [10, 20, 30, 45], CHAPTER = "chapter", LARGE = 26, NEAR = 20;
+  // The looks the reader can choose among. A Binding starts with its own Palette.
+  const BINDINGS = ["woven", "ruled"], PALETTES = ["heather", "oxblood"], OWN_PALETTE = { woven: "heather", ruled: "oxblood" };
+  const SIZE = { least: 18, most: 36, step: 2 };
   const AGAIN_MS = 2000, OFFER_MS = 10000, FOLLOW_MS = 700, TURN_MS = 600, FOLD_MS = 250;
   const EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
   // The page starts to move this long before the next sentence, in the silence between the two.
@@ -40,11 +44,12 @@
     sleep: null, // what stops the voice: null, a number of minutes or CHAPTER
     timer: null, set: null, // seconds left, and the sentence where it was set
     choosing: null, // the control whose choices are open: "speed" or "sleep"
+    tuning: false, // the settings are open
     stopped: false, // the timer ended and nothing was played since
     offer: null, // the place before a jump, for ten seconds: { at, until }
     tapped: null, // the last Repeat: { at, until }
   };
-  const page = $(".page"), dock = $(".dock"), line = $(".line"), bar = $(".bar"), notice = $(".notice"), choices = $(".choices"), card = $(".card"), status = $(".announce");
+  const page = $(".page"), dock = $(".dock"), line = $(".line"), bar = $(".bar"), notice = $(".notice"), choices = $(".choices"), card = $(".card"), status = $(".announce"), panel = $(".settings-panel");
   let turned = null, folding = 0, gliding = 0, landing = 0, byHand = false, ahead = false, marked = null, noticed = "";
 
   const plain = (text) => text.replace(/_/g, "");
@@ -206,7 +211,8 @@
       if (state.at === sentences.length - 1) return finish();
       return stops ? undefined : go(state.at + 1, true);
     }
-    if (left < LEAD_S && !ahead && !stops) {
+    // Without the glide there is nothing to start early: the page jumps when the sentence changes.
+    if (left < LEAD_S && !ahead && !stops && !reduced.matches) {
       ahead = true;
       settle(place(state.at + 1));
     } else if (!ahead && !gliding) {
@@ -287,8 +293,7 @@
   // Looking something up stops the voice. It goes on when the last thing looked up is closed, if it was speaking.
   function hush() {
     // What was touched has to stay where it is.
-    cancelAnimationFrame(gliding);
-    gliding = 0;
+    stopGlide();
     if (state.open === null && !state.card) state.resume = state.playing;
     state.playing = false;
   }
@@ -431,14 +436,18 @@
     });
   }
 
-  // Where the dock starts, or the end of the screen when the dock stands at the side.
+  // Where the dock or the settings start, or the end of the screen when they stand at the side.
   function floor() {
-    const box = dock.getBoundingClientRect();
-    return box.width < innerWidth / 2 ? innerHeight : box.top;
+    if (sideways.matches) return innerHeight;
+    // The panel by its height: while it rises, its box is still on the way.
+    return state.tuning ? innerHeight - panel.offsetHeight : dock.getBoundingClientRect().top;
   }
   const barHeight = () => bar.offsetHeight;
-  const ceiling = () => Math.max(innerHeight * 0.12, barHeight() + 24);
-  const room = () => floor() - innerHeight * 0.1 - ceiling();
+  const statusBar = () => parseFloat(getComputedStyle(root).getPropertyValue("--inset-top")) || 0;
+  // Where a sentence rests. The settings leave little of the page and take the bar away, so there it uses nearly all of it.
+  const ceiling = () => state.tuning ? statusBar() + 16 : Math.max(innerHeight * 0.12, barHeight() + 24);
+  const footing = () => floor() - (state.tuning ? 16 : innerHeight * 0.1);
+  const room = () => footing() - ceiling();
 
   // The part of the page that has to be in view: a sentence, the notice at the end, or, in a sentence
   // that does not fit, the line being spoken. The app takes that line from the time of each word.
@@ -460,22 +469,21 @@
 
   // The text rests while what is spoken sits comfortably on screen, and glides only when it does not.
   function comfortable({ top, bottom }) {
-    return top >= ceiling() - 1 && bottom <= floor() - innerHeight * 0.1 + 1;
+    return top >= ceiling() - 1 && bottom <= footing() + 1;
   }
   function inSight() {
     const { top, bottom } = place();
-    return top >= barHeight() && bottom <= floor();
+    return top >= (state.tuning ? statusBar() : barHeight()) && bottom <= floor();
   }
   function settle(spot = place(), jump = false) {
     // While the page is still gliding, what counts is where it will stop.
     const rest = gliding ? landing - scrollY : 0;
     if (folding || !state.follow || (!jump && comfortable({ top: spot.top - rest, bottom: spot.bottom - rest }))) return;
-    const high = spot.tall || spot.bottom - spot.top > room() * 0.6;
+    const high = state.tuning || spot.tall || spot.bottom - spot.top > room() * 0.6;
     glide(scrollY + spot.top - (high ? ceiling() : Math.max(ceiling(), innerHeight * 0.24)), jump);
   }
   function glide(to, jump) {
-    cancelAnimationFrame(gliding);
-    gliding = 0;
+    stopGlide();
     byHand = false;
     const from = scrollY, distance = Math.min(Math.max(0, to), root.scrollHeight - innerHeight) - from;
     if (Math.abs(distance) < 1) return;
@@ -492,9 +500,12 @@
       gliding = t < 1 ? requestAnimationFrame(move) : 0;
     });
   }
-  function hand() {
+  function stopGlide() {
     cancelAnimationFrame(gliding);
     gliding = 0;
+  }
+  function hand() {
+    stopGlide();
     byHand = true;
     if (state.choosing) choose(null);
   }
@@ -538,11 +549,12 @@
     progress();
   }
   function scrolled() {
-    if (byHand) state.follow = comfortable(place());
+    if (byHand) state.follow = state.tuning ? inSight() : comfortable(place());
     // Looking something up brings neither the bar, which could fall on what was touched, nor the controls of the sentences.
     const looking = state.resume && (state.card !== null || state.open !== null);
     const leading = state.follow && (state.playing || looking);
-    bar.classList.toggle("shown", !leading);
+    // The settings take the bar away, to leave more of the page in sight.
+    bar.classList.toggle("shown", !leading && !state.tuning);
     page.classList.toggle("leading", leading);
     advise();
   }
@@ -557,7 +569,7 @@
     } else if (state.offer) {
       const { at } = state.offer;
       [label, glyph, action] = ["Back to where you were", arrow(at), () => { state.offer = null; lead(at); }];
-    } else if (!state.follow && !inSight()) {
+    } else if (!state.follow && !gliding && !inSight()) { // a glide may still be bringing it
       [label, glyph, action] = ["Back to the voice", arrow(state.at), () => { state.follow = true; settle(); paint(); }];
     }
     const button = $("button", notice);
@@ -573,8 +585,8 @@
   function announce(text) { status.textContent = text; }
 
   function expire(now, passed) {
-    // The choices and the card cover the way back, so its time does not run meanwhile.
-    if (state.offer && (state.choosing || state.card)) state.offer.until += passed;
+    // The choices, the card and the settings cover the way back, so its time does not run meanwhile.
+    if (state.offer && (state.choosing || state.card || state.tuning)) state.offer.until += passed;
     const over = (thing) => thing && now > thing.until;
     if (!over(state.offer) && !over(state.tapped)) return;
     if (over(state.offer)) state.offer = null;
@@ -582,23 +594,180 @@
     paint();
   }
 
+  // An unknown suggestion, or none, is ruled.
+  const suggested = BINDINGS.includes(book.binding) ? book.binding : "ruled";
+
+  // What each setting is while the reader has not chosen it.
+  const unchosen = () => ({ read: String(SIZE.least), theme: "", binding: suggested, palette: OWN_PALETTE[root.dataset.binding] });
+  const chosenSize = () => Number(query.get("read")) || SIZE.least;
+
+  // What the address says is what the reader chose. A Binding or a Palette that is not there is what the Book suggests.
+  function dress() {
+    const binding = BINDINGS.includes(query.get("binding")) ? query.get("binding") : suggested;
+    root.dataset.binding = binding;
+    root.dataset.palette = PALETTES.includes(query.get("palette")) ? query.get("palette") : OWN_PALETTE[binding];
+    if (query.get("theme")) root.dataset.theme = query.get("theme");
+    else delete root.dataset.theme;
+    if (query.get("read")) root.style.setProperty("--read", `min(${query.get("read") / 16}rem, 48px)`);
+    else root.style.removeProperty("--read");
+  }
+  const markLargeText = () => root.classList.toggle("large", parseFloat(getComputedStyle($(".original")).fontSize) >= LARGE);
+
+  // Changes what the page looks like, and one sentence stays where it is: the spoken one if any of it can be seen, or else
+  // the first in sight. A glide on its way was going to where the old page had it: it stops, and the answer says so.
+  function keepPlace(change) {
+    const seen = ({ el }) => { const box = el.getBoundingClientRect(); return box.bottom > 0 && box.top < floor(); };
+    const { el } = seen(current()) ? current() : sentences.find(seen) ?? current();
+    const top = el.getBoundingClientRect().top;
+    const interrupted = gliding !== 0;
+    stopGlide();
+    byHand = false;
+    change();
+    markLargeText();
+    scrollBy(0, el.getBoundingClientRect().top - top);
+    progress();
+    return interrupted;
+  }
+
+  // Choices change the page at once, and stay in the address: { palette: "heather" }.
+  function pick(choices) {
+    const interrupted = keepPlace(() => {
+      for (const [name, value] of Object.entries(choices)) query.set(name, value);
+      dress();
+      // Choosing what would be there anyway is choosing nothing, so that a later suggestion can still arrive. A new Binding
+      // can make that true of the Palette chosen before it.
+      for (const [name, value] of Object.entries(unchosen())) if (query.get(name) === value) query.delete(name);
+      showSettings();
+    });
+    if (interrupted || state.follow) reveal();
+    history.replaceState(null, "", `?${query}`);
+    $(".bar .library").href = library({});
+    $(".missing a").href = library({ book: id });
+  }
+  const pickSize = (value) => pick({ read: String(Math.min(SIZE.most, Math.max(SIZE.least, value))) });
+
+  function showSettings() {
+    const size = chosenSize();
+    const slider = $("input", panel);
+    slider.value = size;
+    slider.style.setProperty("--at", `${((size - SIZE.least) / (SIZE.most - SIZE.least)) * 100}%`);
+    $(".size-value", panel).textContent = size;
+    // Not `disabled`, which would drop the focus out of the panel.
+    $(".smaller", panel).setAttribute("aria-disabled", size === SIZE.least);
+    $(".larger", panel).setAttribute("aria-disabled", size === SIZE.most);
+    // The words never pass 48px, so with a large font the last steps change nothing.
+    $(".capped", panel).hidden = parseFloat(getComputedStyle($(".original")).fontSize) < 48;
+    const chosen = { theme: query.get("theme") || "", binding: root.dataset.binding, palette: root.dataset.palette };
+    for (const button of panel.querySelectorAll(".options button")) button.setAttribute("aria-pressed", button.value === chosen[button.parentNode.dataset.of]);
+    $(".suggested", panel).hidden = chosen.binding === suggested && chosen.palette === OWN_PALETTE[suggested];
+  }
+
+  function buildSettings() {
+    const name = (value) => value[0].toUpperCase() + value.slice(1);
+    const lists = {
+      theme: [["", "Phone"], ["light", "Light"], ["dark", "Dark"]],
+      binding: BINDINGS.map((value) => [value, name(value)]),
+      palette: PALETTES.map((value) => [value, name(value)]),
+    };
+    for (const [of, options] of Object.entries(lists)) {
+      $(`.options[data-of="${of}"]`, panel).replaceChildren(...options.map(([value, label]) => {
+        const button = document.createElement("button");
+        button.value = value;
+        button.innerHTML = (of === "palette" ? `<span class="swatch" data-palette="${value}" aria-hidden="true"><i></i><i></i></span>` : "") + label;
+        button.onclick = () => pick({ [of]: value });
+        return button;
+      }));
+    }
+    $(".own h3 span", panel).textContent = book.book;
+    Object.assign($("input", panel), { min: SIZE.least, max: SIZE.most, step: SIZE.step, oninput: ({ target }) => pickSize(Number(target.value)) });
+    $(".smaller", panel).onclick = () => pickSize(chosenSize() - SIZE.step);
+    $(".larger", panel).onclick = () => pickSize(chosenSize() + SIZE.step);
+    $(".suggested", panel).onclick = () => { pick({ binding: suggested, palette: OWN_PALETTE[suggested] }); panel.focus({ preventScroll: true }); };
+    $(".done", panel).onclick = () => closeSettings();
+    $(".bar .settings").onclick = openSettings;
+    // Turning the phone moves the panel, and with it what is in sight. A reader who had scrolled away is not brought back.
+    addEventListener("resize", () => {
+      if (!state.tuning) return;
+      byHand = false;
+      showSettings();
+      if (state.follow) reveal();
+    });
+    // A touch on the page above closes the settings and does nothing else. Scrolling it does not.
+    document.addEventListener("click", (event) => {
+      if (!state.tuning || panel.contains(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeSettings();
+    }, true);
+  }
+
+  // The voice goes on while the settings are open, and the page follows it above them if what is spoken was in sight. While
+  // the voice speaks the control only shows after a scroll, which had stopped the following: this starts it again.
+  function openSettings() {
+    const sighted = inSight();
+    const lookedUp = state.card !== null;
+    drop();
+    state.choosing = null;
+    state.tuning = true;
+    keepPlace(() => root.classList.add("tuning"));
+    panel.hidden = false;
+    dock.inert = bar.inert = true;
+    $(".bar .settings").setAttribute("aria-expanded", "true");
+    showSettings();
+    if (sighted) state.follow = true;
+    // Opening them closes the card of a word, so the voice goes on as when it is closed by hand.
+    if (lookedUp) goOn();
+    paint();
+    panel.focus({ preventScroll: true });
+    if (sighted) reveal();
+  }
+  // What is being read comes to the part of the page that stays in sight: the whole sentence when it fits there, and else
+  // the line being spoken.
+  function reveal() {
+    const spot = place();
+    if (!comfortable(spot)) glide(scrollY + spot.top - ceiling());
+  }
+  function closeSettings() {
+    const sighted = inSight() || gliding !== 0;
+    state.tuning = false;
+    panel.hidden = true;
+    dock.inert = bar.inert = false;
+    $(".bar .settings").setAttribute("aria-expanded", "false");
+    keepPlace(() => root.classList.remove("tuning"));
+    // A voice that waits for a translation to be closed had been scrolled away from, or the bar would not have been there.
+    if (!state.playing && state.open !== null) state.follow = false;
+    // In a pause the bar comes back, and what was above the settings has to come down clear of it.
+    if (state.playing) settle(); else if (sighted) reveal();
+    paint();
+    // While the voice leads, the bar does not come back.
+    $(bar.classList.contains("shown") ? ".bar .settings" : ".toggle").focus({ preventScroll: true });
+  }
+  // The page behind stays alive, since a touch on it closes the settings, so Tab has to be kept from going there.
+  function turnTab(event) {
+    const stops = [...panel.querySelectorAll("button, input")].filter((stop) => stop.offsetParent);
+    const [first, last] = [stops[0], stops.at(-1)];
+    const { activeElement } = document;
+    const inside = stops.includes(activeElement);
+    if (inside && activeElement !== (event.shiftKey ? first : last)) return;
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+
   // ?bars draws what the system puts over the app, to see it in captures.
   function drawSystemBars() {
-    const sideways = innerWidth > innerHeight;
-    for (const [side, size] of Object.entries({ top: 28, bottom: 24, left: sideways ? 36 : 0 })) root.style.setProperty(`--inset-${side}`, `${size}px`);
+    const landscape = innerWidth > innerHeight;
+    for (const [side, size] of Object.entries({ top: 28, bottom: 24, left: landscape ? 36 : 0 })) root.style.setProperty(`--inset-${side}`, `${size}px`);
     bar.insertAdjacentHTML("afterend", '<div class="system" aria-hidden="true"><span>23:40</span><span>62%</span></div>');
   }
 
   function start() {
-    root.dataset.binding = query.get("binding") || book.binding;
-    root.dataset.palette = query.get("palette") || { woven: "heather", ruled: "oxblood" }[root.dataset.binding];
-    if (query.get("theme")) root.dataset.theme = query.get("theme");
+    dress();
     if (query.get("controls")) root.dataset.controls = query.get("controls");
     if (query.get("scale")) root.style.fontSize = `${query.get("scale") * 100}%`; // the phone's font scale, 1 to 2
-    if (query.get("read")) root.style.setProperty("--read", `min(${query.get("read") / 16}rem, 48px)`);
     if (query.has("bars")) drawSystemBars();
     build();
-    root.classList.toggle("large", parseFloat(getComputedStyle($(".original")).fontSize) >= LARGE);
+    markLargeText();
+    buildSettings();
     $(".bar .library").innerHTML = icon("back", 24) + '<span class="name">Library</span>';
     $(".bar .library").href = library({});
     $(".bar .settings").innerHTML = icon("settings", 24) + '<span class="name">Settings</span>';
@@ -608,9 +777,16 @@
     $(".timer").onclick = () => choose("sleep");
     page.addEventListener("click", touch);
     page.addEventListener("touchmove", hand, { passive: true });
-    addEventListener("wheel", hand, { passive: true });
-    addEventListener("keydown", ({ key }) => {
-      // Escape does what Back does on the phone: it closes the choices, then the card, then the translation, and then leaves the Book.
+    addEventListener("wheel", (event) => { if (!panel.contains(event.target)) hand(); }, { passive: true });
+    addEventListener("keydown", (event) => {
+      const { key } = event;
+      // Escape does what Back does on the phone: it closes the settings, the choices, then the card, then the translation, and
+      // then leaves the Book.
+      // One press closes one thing, however long the key is held.
+      if (key === "Escape" && event.repeat) return;
+      if (key === "Escape" && state.tuning) return closeSettings();
+      if (key === "Tab" && state.tuning) return turnTab(event);
+      if (panel.contains(document.activeElement)) return;
       if (key === "Escape" && state.choosing) {
         $(state.choosing === "speed" ? ".speed" : ".timer").focus();
         choose(null);
@@ -637,6 +813,7 @@
       state.playing = true;
       look(state.at, [...current().el.querySelectorAll(".w")].find((part) => part.textContent.toLowerCase() === wanted).dataset.k);
     }
+    else if (show === "settings") openSettings();
     else if (show === "away") { state.follow = false; state.playing = true; scrollTo(0, 0); }
     else state.playing = show !== "paused";
     if (show === "speed" || show === "sleep") choose(show);

@@ -14,12 +14,32 @@
   <div>
     <a class="library" href="index.html"></a>
     <p><span class="title"></span><span class="left"></span></p>
-    <a class="settings" href="index.html"></a>
+    <button class="settings" aria-haspopup="dialog" aria-expanded="false"></button>
   </div>
 </header>
 <main class="page">
 </main>
 <p class="name announce" role="status"></p>
+<section class="settings-panel" role="dialog" aria-label="Settings" tabindex="-1" hidden>
+  <header><h2>Settings</h2><button class="done">Done</button></header>
+  <div class="scroll">
+    <h3>All books</h3>
+    <p class="of">Text size <b class="size-value"></b></p>
+    <div class="size">
+      <button class="smaller" aria-label="Smaller text">A</button>
+      <input type="range" aria-label="Text size">
+      <button class="larger" aria-label="Larger text">A</button>
+    </div>
+    <p class="capped" hidden>With your phone’s font size, the words are already as large as they get.</p>
+    <p class="of">Theme</p>
+    <div class="options" data-of="theme" role="group" aria-label="Theme"></div>
+    <div class="own"><h3>This book only <span></span></h3><button class="suggested">Book’s own look</button></div>
+    <p class="of">Binding</p>
+    <div class="options" data-of="binding" role="group" aria-label="Binding of this book"></div>
+    <p class="of">Palette</p>
+    <div class="options" data-of="palette" role="group" aria-label="Palette of this book"></div>
+  </div>
+</section>
 <div class="dock" role="group" aria-label="Playback">
   <div class="choices" role="group" hidden></div>
   <div class="card" role="group" aria-label="Word" hidden></div>
