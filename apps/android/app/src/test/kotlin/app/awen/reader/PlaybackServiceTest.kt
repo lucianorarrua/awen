@@ -1,0 +1,248 @@
+package app.awen.reader
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import android.view.KeyEvent
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionToken
+import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import java.io.File
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+
+@RunWith(RobolectricTestRunner::class)
+class PlaybackServiceTest {
+    @get:Rule
+    val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
+
+    private val app = RuntimeEnvironment.getApplication()
+    private val component = ComponentName(app, PlaybackService::class.java)
+    private var service: ServiceController<PlaybackService>? = null
+    private val controllers = mutableListOf<MediaController>()
+
+    @After
+    fun stopService() {
+        controllers.forEach { it.release() }
+        controllers.clear()
+        service?.destroy()
+        service = null
+    }
+
+    @Test
+    fun `a previous track button on a headset goes back 10 seconds`() {
+        val controller = startAndConnect()
+        controller.chooseAt(30_000)
+
+        press(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+
+        assertEquals(20_000L, controller.positionAfterLeaving(30_000))
+    }
+
+    @Test
+    fun `a previous track button in a car goes back 10 seconds`() {
+        val controller = startAndConnect()
+        controller.chooseAt(30_000)
+
+        controller.seekToPrevious()
+        settle()
+
+        assertEquals(20_000L, controller.currentPosition)
+    }
+
+    @Test
+    fun `a plain AAC file can skip forward and back`() {
+        val controller = startAndConnect()
+        controller.chooseAt(30_000)
+
+        controller.seekForward()
+        settle()
+        assertEquals(40_000L, controller.currentPosition)
+
+        controller.seekBack()
+        settle()
+        assertEquals(30_000L, controller.currentPosition)
+    }
+
+    @Test
+    fun `a new service continues from the saved position when play is pressed`() {
+        val audio = aacFile(seconds = 60)
+        startAndConnect().chooseAt(30_000, audio)
+        stopService()
+
+        val controller = startAndConnect()
+        press(KeyEvent.KEYCODE_MEDIA_PLAY)
+        waitUntil { controller.isPlaying }
+
+        assertEquals(Uri.fromFile(audio).toString(), controller.currentMediaItem?.mediaId)
+        // It is already playing, so it can be a little past the saved position.
+        assertTrue("at ${controller.currentPosition}", controller.currentPosition in 30_000L..31_000L)
+    }
+
+    @Test
+    fun `after the app opens on a new service, skipping works before play is pressed`() {
+        startAndConnect().chooseAt(30_000)
+        stopService()
+
+        startService()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val controller = connect()
+        settle()
+
+        controller.seekForward()
+        settle()
+        assertEquals(40_000L, controller.currentPosition)
+        controller.seekBack()
+        settle()
+        assertEquals(30_000L, controller.currentPosition)
+        assertFalse(controller.playWhenReady)
+
+        screen.pause().stop().destroy()
+    }
+
+    @Test
+    fun `a play button starts the service when there is audio to continue`() {
+        startAndConnect().chooseAt(30_000)
+        stopService()
+
+        pressWithNoService(KeyEvent.KEYCODE_MEDIA_PLAY)
+
+        assertEquals(component, shadowOf(app).nextStartedService?.component)
+    }
+
+    @Test
+    fun `a play button does not start the service when nothing is saved`() {
+        pressWithNoService(KeyEvent.KEYCODE_MEDIA_PLAY)
+
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test
+    fun `a play button does not start the service when the saved position is unreadable`() {
+        PreferencesPlaybackStorage(app).write("not a saved position")
+
+        pressWithNoService(KeyEvent.KEYCODE_MEDIA_PLAY)
+
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    private fun startAndConnect(): MediaController {
+        startService()
+        return connect()
+    }
+
+    private fun startService() {
+        val started = Robolectric.buildService(PlaybackService::class.java).create()
+        service = started
+        shadowOf(app).setComponentNameAndServiceForBindService(
+            component,
+            started.get().onBind(Intent(MediaSessionService.SERVICE_INTERFACE)),
+        )
+    }
+
+    /** As the app and the system's media controls do. */
+    private fun connect(): MediaController {
+        val future = MediaController.Builder(app, SessionToken(app, component)).buildAsync()
+        waitUntil { future.isDone }
+        return future.get().also { controllers += it }
+    }
+
+    /**
+     * Lets the player finish what it was asked to do. A controller shows the result of its own
+     * commands before the player has them, so waiting for a value would not prove anything.
+     */
+    private fun settle() = repeat(20) { tick() }
+
+    /**
+     * The player works on its own thread and schedules some of that work for later, so the
+     * simulated clock has to move too. Media3's `runMainLooperUntil` leaves it still, and
+     * loading then stalls now and then.
+     */
+    private fun tick() {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+        Thread.sleep(5)
+    }
+
+    private fun waitUntil(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "Still waiting after 10 seconds" }
+            tick()
+        }
+    }
+
+    private fun MediaController.positionAfterLeaving(position: Long): Long {
+        waitUntil { currentPosition != position }
+        return currentPosition
+    }
+
+    private fun MediaController.chooseAt(position: Long, audio: File = aacFile(seconds = 60)) {
+        choose(audio)
+        seekTo(position)
+        settle()
+        assertEquals(position, currentPosition)
+    }
+
+    private fun MediaController.choose(audio: File) {
+        setMediaItem(
+            MediaItem.Builder()
+                .setMediaId(Uri.fromFile(audio).toString())
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(audio.name).build())
+                .build(),
+        )
+        prepare()
+        waitUntil { playbackState == Player.STATE_READY }
+    }
+
+    private fun press(key: Int) {
+        checkNotNull(service).get().onStartCommand(mediaButton(key), 0, 1)
+    }
+
+    /** A button pressed after Android stopped the service reaches the app's receiver. */
+    private fun pressWithNoService(key: Int) = PlayButtonReceiver().onReceive(app, mediaButton(key))
+
+    private fun mediaButton(key: Int): Intent = Intent(Intent.ACTION_MEDIA_BUTTON)
+        .setComponent(component)
+        .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, key))
+
+    /** A plain AAC file: ADTS frames of 1024 samples at 44.1 kHz, with no index and no length. */
+    private fun aacFile(seconds: Int): File {
+        val payload = 100
+        val length = 7 + payload
+        val header = byteArrayOf(
+            0xFF.toByte(),
+            0xF1.toByte(),
+            0x50,
+            (0x40 or (length shr 11)).toByte(),
+            (length shr 3).toByte(),
+            (((length and 7) shl 5) or 0x1F).toByte(),
+            0xFC.toByte(),
+        )
+        val file = File((app as Context).cacheDir, "tone.aac")
+        file.outputStream().buffered().use { out ->
+            repeat(seconds * 44_100 / 1024) {
+                out.write(header)
+                out.write(ByteArray(payload))
+            }
+        }
+        return file
+    }
+}
