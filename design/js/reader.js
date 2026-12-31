@@ -569,7 +569,7 @@
     } else if (state.offer) {
       const { at } = state.offer;
       [label, glyph, action] = ["Back to where you were", arrow(at), () => { state.offer = null; lead(at); }];
-    } else if (!state.follow && !inSight()) {
+    } else if (!state.follow && !gliding && !inSight()) { // a glide may still be bringing it
       [label, glyph, action] = ["Back to the voice", arrow(state.at), () => { state.follow = true; settle(); paint(); }];
     }
     const button = $("button", notice);
@@ -782,6 +782,8 @@
       const { key } = event;
       // Escape does what Back does on the phone: it closes the settings, the choices, then the card, then the translation, and
       // then leaves the Book.
+      // One press closes one thing, however long the key is held.
+      if (key === "Escape" && event.repeat) return;
       if (key === "Escape" && state.tuning) return closeSettings();
       if (key === "Tab" && state.tuning) return turnTab(event);
       if (panel.contains(document.activeElement)) return;
