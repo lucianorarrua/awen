@@ -120,6 +120,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import app.awen.core.After
 import app.awen.core.Repeated
@@ -147,10 +148,13 @@ private data class Listening(
     val speed: Float,
 )
 
+@androidx.annotation.OptIn(UnstableApi::class)
 private fun Player?.listening() = Listening(
     this?.currentMediaItem?.mediaId,
     this?.currentPosition ?: 0,
-    this != null && !Util.shouldShowPlayButton(this),
+    // Held for a moment by another app is still playing. A screen reader takes the sound to say the name of the
+    // button, so a name that changed with it would be said again, without end.
+    this != null && !Util.shouldShowPlayButton(this, false),
     this?.playbackState == Player.STATE_ENDED,
     this?.playerError != null,
     this?.playbackParameters?.speed ?: 1f,

@@ -37,7 +37,7 @@ The rules that decide which sentence is spoken, where the voice is inside it, wh
 - The lock screen shows the chapter, the Book and its cover, with play, pause, back 10 seconds and forward 10 seconds. Once the system has stopped the app, play is in the system's media controls panel instead, and works without unlocking the phone.
 - A headset or car button for the previous track goes back 10 seconds. It never restarts the audio.
 - Unplugging the headphones pauses the audio. It stays paused.
-- An incoming call pauses the audio, which continues when the call ends. Another app that needs the sound for a moment has the same effect.
+- An incoming call pauses the audio, which continues when the call ends. Another app that needs the sound for a moment has the same effect. Meanwhile the reading screen stays as while the voice speaks, with Pause in its dock, and pausing there keeps it from continuing.
 
 ## Continuing from the same place
 

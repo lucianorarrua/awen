@@ -41,6 +41,7 @@ import app.awen.core.Word
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -169,6 +170,20 @@ class ReadingScreenTest {
 
         compose.onNode(bar).assertDoesNotExist()
         compose.onNode(hasContentDescription("Pause")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `another app that needs the sound for a moment does not turn Pause into Play`() {
+        player.playing = true
+        player.interrupted = true
+        show()
+
+        compose.onNode(hasContentDescription("Library")).assertDoesNotExist()
+        compose.onNode(hasContentDescription("Pause")).performClick()
+        settle()
+
+        assertFalse(player.playing)
+        compose.onNode(hasContentDescription("Play")).assertIsDisplayed()
     }
 
     @Test
@@ -412,6 +427,9 @@ class ReadingScreenTest {
         var ended = false
         var failed = false
 
+        /** Android holds the audio while another app has the sound. */
+        var interrupted = false
+
         /** How many times its position was read. */
         var asked = 0
 
@@ -426,6 +444,9 @@ class ReadingScreenTest {
             .setPlaybackState(if (failed) Player.STATE_IDLE else if (ended) Player.STATE_ENDED else Player.STATE_READY)
             .setPlayerError(if (failed) PlaybackException("broken", null, PlaybackException.ERROR_CODE_UNSPECIFIED) else null)
             .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackSuppressionReason(
+                if (interrupted) Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+            )
             .setContentPositionMs { position.also { asked++ } }
             .build()
 
