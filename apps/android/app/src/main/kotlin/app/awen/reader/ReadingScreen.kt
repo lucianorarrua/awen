@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -448,12 +450,23 @@ private fun Following(
             view.keepScreenOn = playing
             onDispose { view.keepScreenOn = false }
         }
-        // The status bar goes while the voice leads, so that no clock sits over the moving text.
-        DisposableEffect(leading) {
-            view.windowInsetsController?.let {
-                if (leading) it.hide(ViewInsets.Type.statusBars()) else it.show(ViewInsets.Type.statusBars())
+        // The status bar goes while the voice leads, so that no clock sits over the moving text. Android can drop the
+        // request of a window still being made, as after a rotation, so it asks again on the focus and while it shows.
+        val focused = LocalWindowInfo.current.isWindowFocused
+        val barShows = WindowInsets.areStatusBarsVisible
+        LaunchedEffect(leading, focused, barShows) {
+            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+            val bars = WindowCompat.getInsetsController(window, view)
+            if (leading) bars.hide(ViewInsets.Type.statusBars()) else bars.show(ViewInsets.Type.statusBars())
+        }
+        DisposableEffect(Unit) {
+            onDispose {
+                val activity = view.context as? Activity
+                // The screen that replaces this one after a rotation decides for itself.
+                if (activity != null && !activity.isChangingConfigurations) {
+                    WindowCompat.getInsetsController(activity.window, view).show(ViewInsets.Type.statusBars())
+                }
             }
-            onDispose { view.windowInsetsController?.show(ViewInsets.Type.statusBars()) }
         }
         DisposableEffect(Unit) {
             // The dock is dark in both themes, so the icons of the navigation bar have to be light.
