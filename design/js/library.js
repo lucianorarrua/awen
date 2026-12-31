@@ -2,7 +2,7 @@
 // library.html                the Library, ?last=candle names the Book read last and ?palette=… the one it wears
 // library.html?book=willows   the chapters of a Book
 // library.html?state=…        empty, importing, imported, added, twin, damaged, newer, nospace, interrupted, interrupted-empty;
-//                             waiting and finished, for the last Book or the one in ?book; delete, delete-chapter and delete-book, with ?book
+//                             waiting, finished and chapter-gone, for the last Book or the one in ?book; delete, delete-chapter and delete-book, with ?book
 // library.html?new=also       which Books there are: also Frankenstein, only it, or twin, with two of the same title. ?gone=… names those deleted
 // library.html?playing        the voice goes on in the last Book
 (() => {
@@ -54,8 +54,10 @@
   const BACK = '<svg class="icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>';
 
   // What the address says about the phone goes along to every other page.
-  const phone = [...query].filter(([name]) => ["theme", "scale", "read", "bars", "binding", "palette", "last", "new", "gone", "playing"].includes(name) || (name === "state" && ["waiting", "finished"].includes(query.get(name))));
-  const url = (page, more) => `${page}?${new URLSearchParams([...phone.filter(([name]) => !(name in more) && (page !== "reader.html" || !["binding", "palette", "last", "state"].includes(name))), ...Object.entries(more)])}`;
+  const phone = [...query].filter(([name]) => ["theme", "scale", "read", "bars", "binding", "palette", "last", "new", "gone", "playing"].includes(name));
+  // ?state=waiting, finished and chapter-gone change one Book, so only the pages that show it as such get it: its own, and the list when it is the last one.
+  let changed = null;
+  const url = (page, more) => `${page}?${new URLSearchParams([...phone.filter(([name]) => !(name in more) && (page !== "reader.html" || !["binding", "palette", "last"].includes(name))), ...(page === "library.html" && changed && (more.book ?? last()) === changed ? [["state", state]] : []), ...Object.entries(more)])}`;
 
   function keep(name, value) {
     const known = phone.findIndex(([other]) => other === name);
@@ -71,6 +73,16 @@
   const mb = (book) => book.chapters.reduce((sum, chapter) => sum + (chapter.here ? chapter.mb : 0), 0);
   const status = (book) => `${finished(book) ? "Finished" : book.done ? `${book.done}% heard` : "Not started"} · ${count(book)}`;
 
+  // In the dark a cover keeps 65% of its brightness, and a light one less, down to 25%: DESIGN.md has the formula.
+  // The app takes the mean of the whole image; here the color of the cloth stands in for it.
+  function dim(cloth) {
+    const mean = [1, 3, 5].map((i) => parseInt(cloth.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const grey = mean <= 0.0031308 ? mean * 12.92 : 1.055 * mean ** (1 / 2.4) - 0.055;
+    return Math.min(0.65, 0.25 / grey).toFixed(3);
+  }
+
   // Stands in for the image inside the package.
   function cover(book) {
     if (!book.cover) return `<span class="cover plain" aria-hidden="true">${book.title[0]}</span>`;
@@ -81,7 +93,7 @@
       else all.push(word);
       return all;
     }, []);
-    return `<span class="cover" aria-hidden="true"><svg viewBox="0 0 96 144" font-family="Besley, serif" text-anchor="middle">
+    return `<span class="cover" style="--dim: ${dim(cloth)}" aria-hidden="true"><svg viewBox="0 0 96 144" font-family="Besley, serif" text-anchor="middle">
       <rect width="96" height="144" fill="${cloth}"/><path d="M7 7h82v130H7zM10 10h76v124H10z" fill="none" stroke="${ink}"/>
       <g fill="${ink}" font-weight="600" font-size="${Math.min(11, 120 / Math.max(...lines.map((line) => line.length)))}">${lines.map((line, i) => `<text x="48" y="${34 + i * 15}">${line}</text>`).join("")}</g>
       <path d="M48 106l9 9-9 9-9-9z" fill="${ink}"/></svg></span>`;
@@ -102,12 +114,16 @@
   // Books with the same title and author are told apart by a number, while there is more than one.
   function edition(key) {
     const same = books.filter((other) => BOOKS[other].title === BOOKS[key].title && BOOKS[other].author === BOOKS[key].author);
-    return same.length > 1 ? `<p class="note edition">Edition ${same.indexOf(key) + 1}</p>` : "";
+    return same.length > 1 ? `Edition ${same.indexOf(key) + 1}` : "";
   }
-  const byline = (key) => `<p class="by">${BOOKS[key].author}</p>${edition(key)}`;
+  const byline = (key) => `<p class="by">${BOOKS[key].author}</p>${edition(key) && `<p class="note edition">${edition(key)}</p>`}`;
 
-  // ?state=waiting and finished: the Book was heard up to a missing chapter, or whole.
+  // ?state=waiting and finished: the Book was heard up to a missing chapter, or whole. chapter-gone: the one of its place was deleted.
   function advance(book) {
+    if (state === "chapter-gone") {
+      if (book.at !== null) book.chapters[book.at].here = false;
+      return;
+    }
     const minutes = (to) => book.chapters.slice(0, to).reduce((sum, chapter) => sum + chapter.minutes, 0);
     const all = book.at === null ? minutes() : (minutes(book.at + 1) - book.left) / (book.done / 100);
     if (state === "finished") for (const chapter of book.chapters) chapter.here = true;
@@ -122,8 +138,10 @@
   function dock(key) {
     const book = BOOKS[key];
     const first = book.chapters.findIndex((chapter) => chapter.here);
+    // Where the author is not in sight, the edition goes with the title.
+    const which = (words) => [words, edition(key)].filter(Boolean).join(" · ");
     if (deleting) {
-      $(".foot").innerHTML = `<div class="all"><div><span>All chapters</span><b>${book.title}</b><span>${mb(book)} MB</span></div><button class="play" data-delete="all">Delete</button></div>`;
+      $(".foot").innerHTML = `<div class="all"><div><span>${which("All chapters")}</span><b>${book.title}</b><span>${mb(book)} MB</span></div><button class="play" data-delete="all">Delete</button></div>`;
       return;
     }
     // Where the voice goes from here.
@@ -131,15 +149,16 @@
     const chapter = book.chapters[next];
     // A missing chapter is never skipped: the dock offers to import it.
     if (!chapter.here) {
-      const [over, main, under] = id ? ["Next chapter", chapter.title, "Not on this phone"] : ["Next chapter not on this phone", book.title, chapter.title];
+      const lost = book.ended ? "Next chapter" : "Your chapter"; // The one that holds the place is not the next one.
+      const [over, main, under] = id ? [lost, chapter.title, "Not on this phone"] : [which(`${lost}${book.ended ? "" : " is"} not on this phone`), book.title, chapter.title];
       $(".foot").innerHTML = `<button data-import="${key}/${next}"><div><span>${over}</span><b>${main}</b><span>${under}</span></div><div class="play">Import</div></button>`;
       return;
     }
     const left = `${book.ended ? chapter.minutes : book.left} min left`;
     // The minutes go first, so that a long chapter title never cuts them off. In the list of a Book's chapters, its title is already on the page.
-    const [over, main, under] = finished(book) ? (id ? ["Start again", chapter.title, ""] : ["Finished", book.title, "Start again"])
-      : book.at === null ? (id ? ["Start", chapter.title, ""] : ["Start", book.title, chapter.title])
-      : id ? ["Continue", chapter.title, left] : ["Continue", book.title, `${left} · ${chapter.title}`];
+    const [over, main, under] = finished(book) ? (id ? ["Start again", chapter.title, ""] : [which("Finished"), book.title, "Start again"])
+      : book.at === null ? (id ? ["Start", chapter.title, ""] : [which("Start"), book.title, chapter.title])
+      : id ? ["Continue", chapter.title, left] : [which("Continue"), book.title, `${left} · ${chapter.title}`];
     const link = READABLE[key] === next ? `href="${url("reader.html", { book: key })}"` : 'href="#" data-untold';
     $(".foot").innerHTML = `<a ${link}><div><span>${over}</span><b>${main}</b><span>${under}</span></div><div class="play">${PLAY}</div></a>`;
   }
@@ -194,6 +213,8 @@
   let timer = 0;
   let bringing = null; // The [Book, chapter] that the import playing brings, or null for Frankenstein.
   let asked = null; // What the open confirmation deletes: a chapter, or "all".
+  let source = -1; // Which control started the import, to give the focus back to it.
+  const controls = () => [...document.querySelectorAll(":is(.bar, .shelf, .foot) :is(a, button)")];
   function show(name, what = PANELS[name]) {
     clearInterval(timer);
     const panel = $(".panel");
@@ -204,14 +225,17 @@
     for (const button of document.querySelectorAll("button[data-import]")) button.disabled = name === "importing";
     // Nothing is deleted while something comes in.
     if ($(".remove")) $(".remove").disabled = name === "importing";
+    // One "Delete" at a time: the one of the whole Book goes while a question is open.
+    if ($(".all .play")) $(".all .play").disabled = name === "delete";
+    if (!what) source = -1;
     if (!what) return;
-    panel.innerHTML = `<div class="why"><p><strong>${what.title}</strong>${what.text}</p></div>${name === "importing" ? '<progress max="100" aria-label="Imported"></progress><p class="share note"></p>' : ""}<div class="keys">${what.keys.map(([label, does]) => `<button data-does="${does}">${label}</button>`).join("")}</div>`;
+    panel.innerHTML = `<div class="why" tabindex="-1"><p><strong>${what.title}</strong>${what.text}</p></div>${name === "importing" ? '<progress max="100" aria-label="Imported"></progress><p class="share note"></p>' : ""}<div class="keys">${what.keys.map(([label, does]) => `<button data-does="${does}">${label}</button>`).join("")}</div>`;
     for (const button of panel.querySelectorAll("button")) {
       const { does } = button.dataset;
       button.onclick = () => {
         if (does === "delete") remove();
         else if (does === "close") dismiss();
-        else if (BOOKS[does] && does === id) show(null);
+        else if (BOOKS[does] && does === id) dismiss();
         else if (BOOKS[does]) location.href = url("library.html", { book: does });
         else bring(null);
       };
@@ -232,10 +256,20 @@
   // `what` is "willows/7" for a missing chapter; anything else brings Frankenstein.
   function bring(what) {
     bringing = what ? what.split("/") : null;
+    const from = controls().indexOf(document.activeElement);
+    if (from >= 0) source = from;
     show("importing");
+    $(".panel button").focus();
   }
   // What was imported appears once it is all in.
   function arrive() {
+    // The focus goes from "Cancel" to the result, and stays where it is if the reader moved on.
+    const inside = $(".panel").contains(document.activeElement), at = controls().indexOf(document.activeElement);
+    land();
+    if (inside) $(".panel .why").focus();
+    else if (at >= 0) controls()[at]?.focus({ preventScroll: true });
+  }
+  function land() {
     if (!bringing) {
       if (!books.includes("frankenstein")) books = [...books, "frankenstein"];
       if (set !== "twin") keep("new", ["none", "only"].includes(set) ? "only" : "also");
@@ -245,6 +279,7 @@
     }
     const [key, i] = bringing;
     BOOKS[key].chapters[i].here = true;
+    if (key === changed) changed = null;
     draw();
     show("added", { title: `${BOOKS[key].title} was updated`, text: `1 chapter added.${BOOKS[key].at === null ? "" : " You are still at your place."}`, keys: [CLOSE, ["Open", key]] });
   }
@@ -255,10 +290,11 @@
     const whole = what === "all" || here(book) === 1;
     const chapter = book.chapters[what];
     const current = Number(what) === book.at;
+    const kept = book.at === null ? "You can import it again." : "Your place is kept if you import it again.";
     const stops = voice && id === last() && (whole || current) ? " The voice will stop." : "";
     show("delete", {
-      title: `Delete “${whole ? book.title : chapter.title}”?`,
-      text: whole ? `It frees ${mb(book)} MB. Your place is kept if you import it again.${stops}` : `It frees ${chapter.mb} MB. You can import it again.${current ? " Your place is kept." : ""}${stops}`,
+      title: `Delete “${whole ? book.title : chapter.title}”${whole && edition(id) ? `, ${edition(id)}` : ""}?`,
+      text: whole ? `It frees ${mb(book)} MB. ${kept}${stops}` : `It frees ${chapter.mb} MB. You can import it again.${current ? " Your place is kept." : ""}${stops}`,
       keys: [["Keep", "close"], ["Delete", "delete"]],
     });
     asked = what;
@@ -266,11 +302,11 @@
   }
   function remove() {
     const book = BOOKS[id], what = asked;
-    let gone = book.title, near;
+    let gone = [book.title, edition(id)].filter(Boolean).join(", "), near;
     if (id === last() && (what === "all" || here(book) === 1 || Number(what) === book.at)) voice = false;
     if (what === "all" || here(book) === 1) {
       const place = order().indexOf(id);
-      if (id === last()) for (const name of ["last", "palette", "playing", "state"]) keep(name, null);
+      if (id === last()) for (const name of ["last", "palette", "playing"]) keep(name, null);
       keep("gone", [...(query.get("gone") ?? "").split(",").filter(Boolean), id].join());
       books = books.filter((key) => key !== id);
       id = null;
@@ -291,11 +327,12 @@
     near.focus();
     $(".announce").textContent = `${gone} was deleted from this phone.`;
   }
-  // Closing a confirmation goes back to what asked for it.
+  // Closing the panel goes back to what asked for it.
   function dismiss() {
-    const from = asked;
+    const from = asked, back = source;
     show(null);
     if (from !== null) $(`[data-delete="${from}"]`).focus();
+    else controls()[back]?.focus({ preventScroll: true });
   }
   function choose(on) {
     deleting = on;
@@ -321,7 +358,10 @@
     const sideways = innerWidth > innerHeight;
     for (const [side, size] of Object.entries({ top: 28, bottom: 24, left: sideways ? 36 : 0 })) root.style.setProperty(`--inset-${side}`, `${size}px`);
   }
-  if (["waiting", "finished"].includes(state) && books.length) advance(BOOKS[id ?? last()]);
+  if (["waiting", "finished", "chapter-gone"].includes(state) && books.length) {
+    changed = id ?? last();
+    advance(BOOKS[changed]);
+  }
   deleting = !!id && ["delete", "delete-chapter", "delete-book"].includes(state);
   draw();
   addEventListener("click", (event) => {

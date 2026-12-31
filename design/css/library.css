@@ -29,11 +29,11 @@ a { text-decoration: none; }
 .heard-line { display: block; height: 4px; margin-top: 10px; background: var(--rule); }
 .heard-line i { display: block; height: 100%; background: var(--quiet); border-right: 3px solid var(--ink); }
 
-/* The cover is the image of the Book Package. In the dark, even a white one gives off no more light for its size than the play button. */
+/* The cover is the image of the Book Package. In the dark it is dimmed, and a light one more than the others. */
 .cover { align-self: start; width: 64px; aspect-ratio: 2 / 3; }
 .cover svg { display: block; width: 100%; height: 100%; }
-html[data-theme="dark"] .cover svg { filter: brightness(0.25); }
-@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .cover svg { filter: brightness(0.25); } }
+html[data-theme="dark"] .cover svg { filter: brightness(var(--dim)); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .cover svg { filter: brightness(var(--dim)); } }
 /* A Book without one gets a plain title page: a double frame and its first letter. */
 .cover.plain { display: grid; place-items: center; border: 4px double var(--ink); font-size: 28px; font-weight: 600; line-height: 1; }
 
@@ -74,9 +74,9 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.25); }
 .foot span { font-size: var(--label); }
 .foot b { font-size: var(--value); font-weight: 600; }
 .foot .play { display: grid; place-items: center; min-width: 0; height: 64px; font-size: var(--notice); font-weight: 600; border-radius: 4px; background: var(--press); color: var(--press-ink); }
-/* A second import cannot start: its button goes, and the words stay where they are. */
+/* A second import cannot start: its button goes, and the words stay where they are. So does the one that deletes, while something asks to be confirmed. */
 .foot > :disabled { cursor: default; }
-.foot > :disabled .play { visibility: hidden; }
+.foot > :disabled .play, .foot .play:disabled { visibility: hidden; }
 .foot > .only { grid-template-columns: minmax(0, 1fr); padding-left: 12px; }
 .foot > .only:has(:disabled) { display: none; }
 .foot > .only button { min-height: 64px; border-radius: 4px; background: var(--press); color: var(--press-ink); font-size: var(--value); font-weight: 600; }
@@ -89,6 +89,7 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.25); }
 .panel > * { max-width: 30rem; margin-inline: auto; }
 .panel p { margin-block: 0; padding-inline: 8px; overflow-wrap: break-word; }
 .panel .why { max-height: 34dvh; padding-block: 0.25em; margin-block: -0.25em; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--voice-quiet) transparent; }
+.panel .why:focus-visible { outline-offset: -2px; }
 .panel strong { display: block; font-weight: 700; }
 .panel .share { font-size: var(--label); }
 .panel .keys { justify-content: end; flex-wrap: wrap; margin-top: 4px; }
@@ -102,7 +103,7 @@ html[data-theme="dark"] .cover svg { filter: brightness(0.25); }
   html { scroll-padding-bottom: calc(var(--panel-height, 0px) + 16px); }
   .shelf { max-width: 36rem; padding-bottom: calc(var(--panel-height, 0px) + 16px); }
   .foot > :is(a, button, .all, .only) { grid-template-columns: minmax(0, 1fr); padding: 0 8px; gap: 8px; }
-  .foot b { -webkit-line-clamp: 3; }
+  .foot b, .foot span:first-child { -webkit-line-clamp: 3; }
   /* Like the card of a word, it opens to the left of the dock. */
   .dock > .panel { position: absolute; right: 100%; bottom: 0; width: min(360px, 100vw - 168px); max-height: 100dvh; border-width: 1px 1px 0 0; }
   .panel .why { max-height: 60dvh; }
