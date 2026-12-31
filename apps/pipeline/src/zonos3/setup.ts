@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -7,10 +7,14 @@ import { cpus } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import type { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
 import { Refusal } from "../ports.ts";
 import type { Environment } from "../opus.ts";
 import { layout } from "./layout.ts";
 import type { Release, ReleaseFile } from "./release.ts";
+
+/** The oldest cargo that builds the server. */
+const CARGO = [1, 88] as const;
 
 type Out = Writable & { isTTY?: boolean };
 
@@ -19,6 +23,9 @@ export async function setup(dataFolder: string, release: Release, { fullDecoder 
   const paths = layout(dataFolder);
   const tools = await findTools(env);
   const files = release.files.filter(({ decoder }) => !decoder || fullDecoder);
+  // The full decoder is only downloaded when asked for, but one that is already there is checked with the rest.
+  const there: ReleaseFile[] = [];
+  for (const file of release.files) if (!files.includes(file) && (await exists(join(paths.models, file.path)))) there.push(file);
 
   await mkdir(paths.models, { recursive: true });
   for (const file of files) await get(release.filesAt + file.path, join(paths.models, file.path), file, stdout);
@@ -43,6 +50,11 @@ export async function setup(dataFolder: string, release: Release, { fullDecoder 
   }
   if (!(await exists(paths.alignmentHeads))) throw new Refusal(`The source is not complete: ${paths.alignmentHeads} is missing. Delete ${paths.source} and run setup again.`);
 
+  for (const file of there) {
+    if (await isWhole(join(paths.models, file.path), file.size, file.sha256)) files.push(file);
+    else throw new Refusal(`The full decoder is damaged, and the rest is complete. To download it again (${megabytes(file.size)}), run: awen setup --full-decoder`);
+  }
+
   const size = files.reduce((sum, file) => sum + file.size, 0);
   stdout.write(`The voice model is set up in ${paths.folder}: ${files.length} files, ${megabytes(size)}, all complete, and the server.\n`);
   return 0;
@@ -56,16 +68,25 @@ async function findTools(env: Environment): Promise<{ cargo: string; cmake: stri
     return undefined;
   };
   const cargo = await find("cargo", env.HOME ? [join(env.HOME, ".cargo", "bin")] : []);
+  const version = cargo && (await cargoVersion(cargo, env));
   const [cmake, uvx] = [await find("cmake"), await find("uvx")];
   const missing = [
     !(await find("git")) && "git",
     !(await find("c++")) && "a C++ compiler (on Ubuntu: sudo apt install build-essential)",
-    !cargo && "Rust's cargo, 1.88 or later (https://rustup.rs)",
+    !(version && version.recent) && `Rust's cargo, ${CARGO.join(".")} or later (https://rustup.rs)${version ? `, because ${cargo} ${version.said}` : ""}`,
     !cmake && !uvx && "cmake (or uv, which can provide it: https://docs.astral.sh/uv)",
     !(await find("ffmpeg")) && "ffmpeg",
   ].filter(Boolean);
   if (missing.length) throw new Refusal(`Setting up the voice needs these first: ${missing.join("; ")}.`);
   return { cargo: cargo!, cmake: cmake ? [cmake] : [uvx!, "--from", "cmake", "cmake"] };
+}
+
+async function cargoVersion(cargo: string, env: Environment): Promise<{ recent: boolean; said: string }> {
+  const { stdout } = await promisify(execFile)(cargo, ["--version"], { env }).catch(() => ({ stdout: "" }));
+  const [, version, major, minor] = /^cargo ((\d+)\.(\d+)\S*)/.exec(stdout) ?? [];
+  if (!version) return { recent: false, said: "does not say its version" };
+  const recent = Number(major) > CARGO[0] || (Number(major) === CARGO[0] && Number(minor) >= CARGO[1]);
+  return { recent, said: `is ${version}` };
 }
 
 /** Downloads a file unless it is already whole. What was downloaded before an interruption is kept. */

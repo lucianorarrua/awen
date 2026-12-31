@@ -7,10 +7,11 @@ import { saveFile } from "./files.ts";
 import { chosenBefore, languageOf } from "./generate.ts";
 import { printable } from "./listing.ts";
 import { narrationWith, toNarrate } from "./narration.ts";
+import { checkEncoder, type Environment } from "./opus.ts";
 import { Refusal, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress, type Voice } from "./ports.ts";
 
-/** How long a sample is at least. */
-const SAMPLE_SECONDS = 28;
+/** A sample ends with the first sentence that gets here, so it lasts about 30 seconds. */
+const SAMPLE_SECONDS = 22;
 
 export type NarratorOptions = {
   /** Saved without making samples. */
@@ -26,14 +27,16 @@ export type NarratorOptions = {
 type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; encode: Encode; samplesFolder(fingerprint: string): string };
 
 /** Lets the person hear voices read the start of a chapter of their Book, and keeps the one they choose as its Narrator. */
-export async function narrator(path: string, options: NarratorOptions, { reader, progress, model, encode, samplesFolder }: Tools, { stdin, stdout }: Terminal): Promise<number> {
+export async function narrator(path: string, options: NarratorOptions, { reader, progress, model, encode, samplesFolder }: Tools, { stdin, stdout, env }: Terminal & { env: Environment }): Promise<number> {
   const content = await reader.read(path);
   const book = toBook(content);
   const chapters = await chosenBefore(book, progress, path);
   const before = await progress.loadNarration(book.fingerprint);
   const decoder = options.decoder ?? before?.decoder ?? "small";
   const save = async (name: string) => {
-    await progress.saveNarration(book.fingerprint, { narrator: name, decoder, chapters: before?.chapters ?? [] });
+    // Read again: making the samples takes minutes, and chapters may have been generated meanwhile.
+    const latest = await progress.loadNarration(book.fingerprint);
+    await progress.saveNarration(book.fingerprint, { narrator: name, decoder, chapters: latest?.chapters ?? [] });
     stdout.write(`${name} is the Narrator of this book${decoder === "full" ? ", with the full decoder" : ""}.\n`);
   };
 
@@ -46,6 +49,7 @@ export async function narrator(path: string, options: NarratorOptions, { reader,
   const chapter = chapters[options.chapter - 1];
   if (!chapter) throw new Refusal(`There is no chapter ${options.chapter}: the book has ${chapters.length}.`);
   await model.check(languageOf(content, options.language), decoder);
+  await checkEncoder(env);
 
   const folder = samplesFolder(book.fingerprint);
   stdout.write(`Reading the start of "${printable(chapter.title)}" with ${voices.length} ${voices.length === 1 ? "voice" : "voices"}. Each takes about a minute.\n`);

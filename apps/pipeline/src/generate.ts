@@ -8,6 +8,7 @@ import { cleaningUp } from "./cleanup.ts";
 import { languageTag } from "./language.ts";
 import { heading, printable, rowsOf } from "./listing.ts";
 import { narrationWith } from "./narration.ts";
+import { checkEncoder, type Environment } from "./opus.ts";
 import { estimator } from "./progress-line.ts";
 import { Refusal, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type NarrationModel, type Progress } from "./ports.ts";
 
@@ -27,7 +28,7 @@ export type GenerateOptions = {
 type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; encode: Encode };
 
 /** Narrates chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, model, encode }: Tools, terminal: Terminal): Promise<number> {
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
   const { stdin, stdout } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
@@ -57,6 +58,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   if (!model.voices.some(({ name }) => name === narrator)) throw new Refusal(`The Narrator of this book is ${narrator}, and there is no such voice. Choose another with: awen narrator ${quoted(path)}`);
   const decoder = options.decoder ?? chosen.decoder;
   await model.check(language, decoder);
+  await checkEncoder(terminal.env);
 
   const output = resolve(options.output ?? defaultName(path, numbers, narrated.length));
   const cover = await content.cover();

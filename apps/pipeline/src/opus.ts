@@ -13,14 +13,23 @@ export const opusEncoder = (env: Environment): Encode => ffmpegEncoder(env, ["-c
 /** Writes MP3, which anything can play, for samples that are only listened to on the laptop. */
 export const mp3Encoder = (env: Environment): Encode => ffmpegEncoder(env, ["-c:a", "libmp3lame", "-b:a", "96k", "-f", "mp3"]);
 
+/** Fails when there is no ffmpeg to encode with, so that a long job does not find out at the end. */
+export async function checkEncoder(env: Environment): Promise<void> {
+  const ffmpeg = spawn("ffmpeg", ["-version"], { env, stdio: "ignore" });
+  await once(ffmpeg, "spawn").catch(notInstalled);
+  ffmpeg.kill();
+}
+
+const notInstalled = (error: NodeJS.ErrnoException): never => {
+  throw error.code === "ENOENT" ? new Refusal("awen needs ffmpeg to write the audio, and it is not installed.") : error;
+};
+
 /** Encodes with the ffmpeg that the environment has. */
 const ffmpegEncoder = (env: Environment, format: string[]): Encode => async (samples, sampleRate) => {
   const input = ["-f", "s16le", "-ar", `${sampleRate}`, "-ac", "1", "-i", "pipe:0"];
   const output = [...format, "pipe:1"];
   const ffmpeg = spawn("ffmpeg", ["-v", "error", ...input, ...output], { env });
-  const ended = once(ffmpeg, "close").catch((error: NodeJS.ErrnoException) => {
-    throw error.code === "ENOENT" ? new Refusal("awen needs ffmpeg to write the audio, and it is not installed.") : error;
-  });
+  const ended = once(ffmpeg, "close").catch(notInstalled);
   let failure: { error: unknown } | undefined;
   async function* watched(): AsyncGenerator<Int16Array> {
     try {

@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { loudness } from "../src/loudness.ts";
 import { estimator } from "../src/progress-line.ts";
 import { layout } from "../src/zonos3/layout.ts";
+import { zonos3 } from "../src/zonos3/model.ts";
 import { installVoice, requests } from "./fake-voice.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
 import { listen, openPackage } from "./packages.ts";
@@ -65,7 +66,7 @@ test("makes samples of about half a minute with the suggested voices, and keeps 
   const folder = await samplesOf(data);
   assert.deepEqual((await readdir(folder)).sort(), ["Rupert", "Savannah", "Thaddeus"].flatMap((name) => [`${name}.mp3`, `${name}.txt`]));
   const { ms } = await listen(await readFile(join(folder, "Rupert.mp3")));
-  assert.ok(ms > 27_000 && ms < 34_000, `${ms}`);
+  assert.ok(ms > 21_000 && ms < 27_000, `${ms}`);
   assert.match(await readFile(join(folder, "Rupert.txt"), "utf8"), /^Alice was beginning/);
 
   const cancelled = await narrator(["--voices", "imogen"], { keys: [ESCAPE] });
@@ -132,7 +133,7 @@ test("continues where it stopped, without saying anything twice", async () => {
   await writeFile(broken, "");
   const stopped = await generate(["--chapters", "1,2"]);
   assert.equal(stopped.code, 1);
-  assert.match(stopped.err, /could not say a sentence: too long/);
+  assert.match(stopped.err, /could not say a sentence: too long \(it starts with "She was very tired of it\."\)/);
   assert.deepEqual((await requests(data)).asked.map(({ text }) => text).slice(2), ["She was very tired of it."]);
 
   await rm(broken);
@@ -145,6 +146,101 @@ test("continues where it stopped, without saying anything twice", async () => {
   const { starts, asked } = await requests(data);
   assert.equal(asked.length, texts.length);
   assert.equal(starts.length, 2);
+});
+
+test("says a very long sentence in pieces that are still one passage", async () => {
+  const long = `Alice ${"was beginning to get very tired of it, ".repeat(45)}and slept.`;
+  const { data, output, narrator, generate } = await ready({ pages: { "1.xhtml": `<p>${long}</p>` } });
+  await narrator(["--choose", "rupert"]);
+  const result = await generate(["--chapters", "1"]);
+  assert.equal(result.err, "");
+  const texts = (await requests(data)).asked.map(({ text }) => text);
+  assert.equal(texts.length, 2);
+  assert.equal(texts.join(" "), long);
+  assert.ok(texts[0]!.length <= 1000 && texts[0]!.endsWith(","));
+
+  const { chapters } = await openPackage(output);
+  const [sentence, ...others] = chapters[0]!.blocks.flatMap((block) => block.sentences);
+  assert.deepEqual([sentence!.text, others], [long, []]);
+  // Between the pieces there are only the 40 ms that are kept at each side.
+  const [first, second] = texts.map((text) => 70 * text.length) as [number, number];
+  assert.ok(Math.abs(sentence!.endMs - sentence!.startMs - first - second - 160) <= 30);
+
+  await generate(["--chapters", "1"]);
+  assert.equal((await requests(data)).asked.length, 2);
+});
+
+test("cuts a long text without punctuation between words, or anywhere but inside a character", async () => {
+  const data = await tempFolder();
+  await installVoice(data);
+  const model = zonos3(data, {});
+  const how = { voice: "Rupert", decoder: "small", seed: 1 } as const;
+  try {
+    const words = "tired ".repeat(200).trim();
+    const letters = `a${"𝒳".repeat(600)}`;
+    await model.say(words, how);
+    await model.say(letters, how);
+    const texts = (await requests(data)).asked.map(({ text }) => text);
+    assert.equal(texts.length, 4);
+    assert.equal(texts.slice(0, 2).join(" "), words);
+    assert.equal(texts.slice(2).join(""), letters);
+    assert.ok(texts.every((text) => text.length <= 1000 && !/\p{Cs}/u.test(text)));
+  } finally {
+    model.close();
+  }
+});
+
+test("does not keep what the model was cut in the middle of", async () => {
+  const { data, narrator, generate } = await ready();
+  await narrator(["--choose", "rupert"]);
+  const endless = join(layout(data).folder, "endless");
+  await writeFile(endless, "");
+  const stopped = await generate(["--chapters", "2"]);
+  assert.equal(stopped.code, 1);
+  assert.match(stopped.err, /could not say a sentence: it went on until it was cut \(it starts with "Two"\)/);
+  await rm(endless);
+  assert.equal((await generate(["--chapters", "2"])).code, 0);
+  assert.deepEqual((await requests(data)).asked.map(({ text }) => text), ["Two", "Two", "She slept until the evening came."]);
+});
+
+test("does not let a book give orders to the voice server", async () => {
+  const { data, output, narrator, generate } = await ready({ pages: { "1.xhtml": "<p>Alice\uE003sat \uE000down\uE00A.</p>" } });
+  await narrator(["--choose", "rupert"]);
+  assert.equal((await generate(["--chapters", "1"])).code, 0);
+  assert.deepEqual((await requests(data)).asked.map(({ text }) => text), ["Alice sat  down ."]);
+  assert.equal((await openPackage(output)).chapters[0]!.blocks[0]!.sentences[0]!.text, "Alice\uE003sat \uE000down\uE00A.");
+
+  const nothing = await zonos3(data, {}).say("\uE002", { voice: "Rupert", decoder: "small", seed: 1 });
+  assert.ok(nothing.length && nothing.every((sample) => sample === 0));
+  assert.equal((await requests(data)).starts.length, 1);
+});
+
+test("finds out that ffmpeg is missing before starting the voice", async () => {
+  const { file, data, narrator } = await ready();
+  await narrator(["--choose", "rupert"]);
+  const env = { PATH: await tempFolder() };
+  for (const args of [["narrator", file], ["generate", file, "--translate-to", "es", "--chapters", "1"]]) {
+    const result = await run(args, { data, env });
+    assert.equal(result.code, 1);
+    assert.equal(result.err, "awen needs ffmpeg to write the audio, and it is not installed.\n");
+  }
+  assert.deepEqual((await requests(data)).starts, []);
+});
+
+test("keeps the chapters that were generated while the samples were made", async () => {
+  const { data, narrator } = await ready();
+  await narrator(["--choose", "rupert"]);
+  const [fingerprint] = await readdir(join(data, "books"));
+  const path = join(data, "books", fingerprint!, "narration.json");
+  const chapters = [{ start: 0, narrator: "Rupert", decoder: "small" }];
+  // Another run saves its chapter while the sample is encoded.
+  const tools = await tempFolder();
+  await writeFile(join(tools, "narration.json"), JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), chapters }));
+  await writeFile(join(tools, "ffmpeg"), `#!/bin/sh\nPATH='${process.env.PATH}'\ncp '${tools}/narration.json' '${path}'\nexec ffmpeg "$@"\n`, { mode: 0o755 });
+  const result = await narrator(["--voices", "imogen"], { keys: [ENTER], env: { PATH: tools } });
+  assert.match(result.out, /Imogen is the Narrator/);
+  const saved = JSON.parse(await readFile(path, "utf8"));
+  assert.deepEqual([saved.narrator, saved.chapters], ["Imogen", chapters]);
 });
 
 test("warns about chapters that another Narrator read", async () => {

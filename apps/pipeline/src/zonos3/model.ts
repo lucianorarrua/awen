@@ -10,12 +10,19 @@ import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Refusal, type Decoder, type NarrationModel, type Saying } from "../ports.ts";
+import { trimmed } from "../narration.ts";
 import type { Environment } from "../opus.ts";
 import { readWav } from "../wav.ts";
 import { layout } from "./layout.ts";
 import { BACKBONE, DECODER_FILES, RELEASE, VOICES, voiceCodes } from "./release.ts";
 
 const SAMPLE_RATE = 44_100;
+/** The server stops at 2000 frames, a bit under 133 seconds, and gives what it has as if it were whole. */
+const LONGEST_SECONDS = 130;
+/** How many characters are said at once, which is about 70 seconds and leaves room for a slow voice. */
+const LONGEST_TEXT = 1000;
+/** What the server takes as orders (pauses, pronunciations) instead of text. */
+const CONTROL_MARKS = /[\uE000-\uE00A]/g;
 /** What the server calls each decoder. */
 const DECODER_IDS = { small: "keep2_plain", full: "full_mr" } as const;
 
@@ -71,16 +78,35 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
       const { file } = VOICES.find(({ name }) => name === voice)!;
       const codes = readCodes(await readFile(join(paths.models, voiceCodes(file))));
       decoders.add(decoder);
-      const url = await (server ??= start());
-      const body = { text, seed, decoder: DECODER_IDS[decoder], language: "en_us", laci: true, speaker_mode: "reference", speaker_reference_codes: codes, stream: false, format: "wav" };
-      const response = await post(`${url}/v2/generate`, body).catch(() => undefined);
-      if (!response) throw new Refusal(`The voice model stopped. What it said is in ${paths.serverLog}. Run the same command again to continue.`);
-      const sound = response.ok ? readWav(response.content) : undefined;
-      if (!sound || sound.sampleRate !== SAMPLE_RATE || !sound.samples.length) {
-        const why = response.ok ? "it did not answer with audio" : response.content.toString("utf8").slice(0, 500);
-        throw new Refusal(`The voice model could not say a sentence: ${why}`);
+      const failed = (why: string) => new Refusal(`The voice model could not say a sentence: ${why} (it starts with "${[...text].slice(0, 60).join("")}")`);
+      const ask = async (piece: string): Promise<Int16Array> => {
+        const url = await (server ??= start());
+        const body = { text: piece, seed, decoder: DECODER_IDS[decoder], language: "en_us", laci: true, speaker_mode: "reference", speaker_reference_codes: codes, stream: false, format: "wav" };
+        const response = await post(`${url}/v2/generate`, body).catch(() => undefined);
+        if (!response) throw new Refusal(`The voice model stopped. What it said is in ${paths.serverLog}. Run the same command again to continue.`);
+        const sound = response.ok ? readWav(response.content) : undefined;
+        if (!sound || sound.sampleRate !== SAMPLE_RATE || !sound.samples.length) {
+          const why = response.ok ? "it did not answer with audio" : response.content.toString("utf8").slice(0, 500);
+          throw failed(why);
+        }
+        if (sound.samples.length >= LONGEST_SECONDS * SAMPLE_RATE) throw failed("it went on until it was cut");
+        return sound.samples;
+      };
+
+      const pieces = piecesOf(text.replace(CONTROL_MARKS, " "));
+      // Nothing to say aloud, which the server would refuse.
+      if (!pieces.length) return new Int16Array(SAMPLE_RATE / 10);
+      if (pieces.length === 1) return ask(pieces[0]!);
+      const said: Int16Array[] = [];
+      // Each one comes with silence around it, which would be a hole where they join.
+      for (const piece of pieces) said.push(trimmed(await ask(piece), SAMPLE_RATE));
+      const joined = new Int16Array(said.reduce((sum, { length }) => sum + length, 0));
+      let at = 0;
+      for (const samples of said) {
+        joined.set(samples, at);
+        at += samples.length;
       }
-      return sound.samples;
+      return joined;
     },
     close() {
       child?.kill("SIGKILL");
@@ -88,6 +114,23 @@ export function zonos3(dataFolder: string, env: Environment): NarrationModel {
       server = undefined;
     },
   };
+}
+
+/** A text in pieces that the server can say whole, cut at punctuation, or else between words, or else anywhere. */
+function piecesOf(text: string): string[] {
+  const pieces: string[] = [];
+  let from = 0;
+  while (text.length - from > LONGEST_TEXT) {
+    const next = text.slice(from, from + LONGEST_TEXT + 1);
+    // Not at a full stop, which inside a sentence belongs to an abbreviation. One too near the start would leave a very short piece.
+    const stops = [...next.matchAll(/[,;:!?…]["'”’»)\]]*(?=\s)|[—–](?=.)/gu)].map((match) => match.index + match[0].length);
+    let length = stops.findLast((end) => end >= LONGEST_TEXT / 2) ?? next.lastIndexOf(" ");
+    if (length <= 0) length = /[\uD800-\uDBFF]/.test(next[LONGEST_TEXT - 1]!) ? LONGEST_TEXT - 1 : LONGEST_TEXT;
+    pieces.push(next.slice(0, length));
+    from += length;
+  }
+  pieces.push(text.slice(from));
+  return pieces.map((piece) => piece.trim()).filter((piece) => /[\p{L}\p{N}]/u.test(piece));
 }
 
 /** Waits however long it takes, which `fetch` does not: a long sentence with the full decoder is minutes of work. */

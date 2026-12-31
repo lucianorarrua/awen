@@ -35,15 +35,16 @@ const release: Release = {
 };
 
 /** Programs that note how they were called and leave what the real ones would. */
-async function tools(names = ["git", "cmake", "cargo", "c++", "ffmpeg"]): Promise<{ path: string; calls(): Promise<string[]> }> {
+async function tools(names = ["git", "cmake", "cargo", "c++", "ffmpeg"], cargo = "cargo 1.88.0 (873a06493 2025-05-10)"): Promise<{ path: string; calls(): Promise<string[]> }> {
   const folder = await tempFolder();
   const log = join(folder, "calls");
   const does: Record<string, string> = {
     git: `case "$3" in checkout) mkdir -p "$2/assets/laci_heads" && : > "$2/assets/laci_heads/zonos3_mini_heads.json";; esac`,
+    cargo: `echo '${cargo}'`,
     cmake: `case "$1" in --build) : > "$2/zonos3-server";; *) mkdir -p "$4";; esac`,
   };
   for (const name of names) await writeFile(join(folder, name), `#!/bin/sh\necho "${name} $*" >> '${log}'\nPATH=/usr/bin:/bin\n${does[name] ?? ""}\n`, { mode: 0o755 });
-  return { path: folder, calls: async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean) };
+  return { path: folder, calls: async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter((call) => call && call !== "cargo --version") };
 }
 
 async function setup(data: string, path: string, ...args: string[]): Promise<{ code: number; out: string; err: string }> {
@@ -105,6 +106,40 @@ test("names everything that is missing before downloading anything", async () =>
   assert.equal(result.code, 1);
   assert.match(result.err, /needs these first: a C\+\+ compiler.*cargo.*cmake.*ffmpeg\./);
   assert.deepEqual(asked, []);
+});
+
+test("checks a full decoder that is already there, and does not download it again unasked", async () => {
+  const data = await tempFolder();
+  const { path } = await tools();
+  await setup(data, path, "--full-decoder");
+  assert.match((await setup(data, path)).out, /3 files, 0 MB, all complete/);
+
+  const file = join(layout(data).models, "full.gguf");
+  await writeFile(file, "the full DECODER");
+  asked.length = 0;
+  const refused = await setup(data, path);
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /The full decoder is damaged.*run: awen setup --full-decoder/);
+  assert.doesNotMatch(refused.out, /all complete/);
+  assert.deepEqual(asked, []);
+  assert.equal((await setup(data, path, "--full-decoder")).code, 0);
+  assert.equal(await readFile(file, "utf8"), contents["full.gguf"]);
+});
+
+test("refuses a cargo that is too old, or does not say its version, before downloading anything", async () => {
+  asked.length = 0;
+  for (const [cargo, message] of [
+    ["cargo 1.87.0 (99624be96 2025-05-06)", /cargo, 1\.88 or later \(https:\/\/rustup\.rs\), because .*cargo is 1\.87\.0\./],
+    ["", /cargo, 1\.88 or later .*does not say its version\./],
+  ] as const) {
+    const { path } = await tools(undefined, cargo);
+    const result = await setup(await tempFolder(), path);
+    assert.equal(result.code, 1);
+    assert.match(result.err, message);
+  }
+  assert.deepEqual(asked, []);
+  const { path } = await tools(undefined, "cargo 2.0.0");
+  assert.equal((await setup(await tempFolder(), path)).code, 0);
 });
 
 test("says where to look when the build fails", async () => {

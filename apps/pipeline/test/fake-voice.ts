@@ -34,7 +34,9 @@ require("node:http").createServer((request, response) => {
       response.writeHead(400);
       return response.end("too long");
     }
-    const [quiet, loud] = [rate / 2, Math.round(rate * 0.07 * asked.text.length)];
+    const quiet = rate / 2;
+    // The real one gives what it has when it gets to 2000 frames of 2940 samples, without the last nine.
+    const loud = existsSync(join(folder, "endless")) ? 1991 * 2940 - 2 * quiet : Math.round(rate * 0.07 * asked.text.length);
     const volume = 1000 + 5000 * (asked.text.length % 3);
     const samples = new Int16Array(loud + 2 * quiet);
     for (let i = 0; i < loud; i++) samples[quiet + i] = Math.round(volume * Math.sin((2 * Math.PI * 440 * i) / rate));

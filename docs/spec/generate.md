@@ -39,11 +39,13 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | The language of the Book is not known | to say it with `--language` |
 | There is no chapter with that number | how many there are |
 | No Narrator was chosen | to choose it first, and the command for it |
+| The Narrator that was chosen is not a voice of the model any more | which one it is, to choose another, and the command for it |
 | The voice is not set up, or a file is missing | to run `setup` |
 | The full decoder is asked for and is not there | its size, and the command that gets it |
 | The Book is not in English | that only English can be narrated for now |
-| The model stops, or cannot say a sentence | what happened, or where to read it |
+| The model stops, or cannot say a sentence | what happened and how the sentence starts, or where to read it |
 | The output is a folder | that, and its full path |
-| `ffmpeg`, which writes the audio, is missing or fails | that, and what it complained about |
+| `ffmpeg`, which writes the audio, is missing | that, before anything is said |
+| `ffmpeg` fails | that, and what it complained about |
 
 It exits with the same codes as inspecting.

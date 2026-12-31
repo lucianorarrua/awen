@@ -55,7 +55,7 @@ export const passageKey = (model: string, text: string, { voice, decoder, seed }
   createHash("sha256").update(JSON.stringify([model, voice, decoder, seed, text])).digest("hex");
 
 /** Without the silence around what is said, and fading in and out so that the cut is not heard. */
-function trimmed(samples: Int16Array, sampleRate: number): Int16Array {
+export function trimmed(samples: Int16Array, sampleRate: number): Int16Array {
   const frame = Math.max(Math.round(sampleRate / 100), 1);
   const energies = Array.from({ length: Math.floor(samples.length / frame) }, (_, i) => {
     let sum = 0;

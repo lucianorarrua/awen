@@ -38,7 +38,7 @@ choose as the Narrator of the book.
   --voices <names>           Whose samples to make, such as rupert,imogen. By default, the suggested ones
   --chapter <number>         Which chapter the samples are read from. By default, 1
   --choose <name>            Keep this Narrator, without making samples
-  --decoder <small|full>     The decoder of the book. By default, small
+  --decoder <small|full>     The decoder of the book. By default, the one it has, or small
   --language <language>      The language of the book, when its file does not say it well
 
 generate narrates chapters of an inspected book into a .awen file for the phone.

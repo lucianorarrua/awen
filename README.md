@@ -78,7 +78,7 @@ node apps/pipeline/src/cli.ts narrator book.epub
 node apps/pipeline/src/cli.ts generate book.epub --translate-to es
 ```
 
-This lets you choose chapters, narrates them and writes them to a `.awen` file in the current folder. It takes about half as long as listening to it. [What it does in detail](docs/spec/generate.md), [how it is narrated](docs/spec/narration.md), and [what is in the file](docs/spec/book-package.md).
+This lets you choose chapters, narrates them and writes them to a `.awen` file in the current folder. It takes about as long as listening to it, or less when the laptop is idle. [What it does in detail](docs/spec/generate.md), [how it is narrated](docs/spec/narration.md), and [what is in the file](docs/spec/book-package.md).
 
 To check a change, run `pnpm typecheck` and `pnpm test` inside `apps/pipeline/`. When the format of the file changes on purpose, `pnpm sample` updates the shared sample.
 
