@@ -93,6 +93,9 @@ class Library(
     private val staging = File(folder, ".staging")
     private val placesFile = File(folder, "places.json")
 
+    // Parsed once: the screen lists the Books every few seconds, on the main thread.
+    private val parsed = mutableMapOf<String, Record>()
+
     // Newest first.
     private var places: List<Place> = read<List<Place>>(placesFile).orEmpty()
 
@@ -277,6 +280,7 @@ class Library(
                 move(extracted, File(book, generation))
                 write(File(book, RECORD), record)
             }
+            parsed[fingerprint] = record
             prune(book, record)
             return ImportResult.Imported(
                 bookOf(record),
@@ -364,7 +368,8 @@ class Library(
         lastRead?.takeIf { it.first == text }?.second
             ?: read<ChapterText>(text)?.sentences.orEmpty().also { lastRead = text to it }
 
-    private fun record(fingerprint: String): Record? = read<Record>(File(File(folder, fingerprint), RECORD))
+    private fun record(fingerprint: String): Record? =
+        parsed[fingerprint] ?: read<Record>(File(File(folder, fingerprint), RECORD))?.also { parsed[fingerprint] = it }
 
     private inline fun <reified T> read(file: File): T? = try {
         if (file.isFile) packageJson.decodeFromString<T>(file.readText()) else null

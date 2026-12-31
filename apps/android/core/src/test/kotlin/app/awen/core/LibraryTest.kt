@@ -269,6 +269,18 @@ class LibraryTest {
         assertEquals(once, folderContents().size)
     }
 
+    @Test
+    fun `listing the Library again does not read the records again`() {
+        val library = Library(temp)
+        sample.inputStream().use { library.import(it) }
+        val before = library.books()
+
+        // The screen lists the Books every few seconds, so what only an import changes is kept.
+        temp.walk().single { it.name == "book.json" }.writeText("")
+
+        assertEquals(before, library.books())
+    }
+
     /** The tests run with a heap much smaller than this package. */
     @Test
     fun `a package of several hundred megabytes imports without loading it in memory`() {
