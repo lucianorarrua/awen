@@ -96,7 +96,14 @@ export interface Narration {
 }
 
 /** The words are pieces of the text, in characters (code points). */
-export type ToNarrate = { text: string; words: Range[]; /** The last one of its paragraph, heading and so on. */ endsBlock: boolean };
+export type ToNarrate = {
+  text: string;
+  words: Range[];
+  /** Which stretches of the text are readings of formulas. */
+  readings?: Range[];
+  /** The last one of its paragraph, heading and so on. */
+  endsBlock: boolean;
+};
 export type Range = { from: number; to: number };
 
 /** One sentence as it was said, with the silence around it. Everything is counted in samples from its start. */
@@ -194,7 +201,7 @@ export type Findings = {
   /** How many of them were said more than once. */
   redone: number;
   /** The passages that were still not heard as written, and where they start in the audio, in seconds. */
-  toListen: { at: number; text: string; differences: Difference[] }[];
+  toListen: { at: number; text: string; /** What was to be said, when a formula makes it differ from the text. */ spoken?: string; differences: Difference[] }[];
   words: number;
   /** How many of them have no place in the audio. */
   unplaced: number;

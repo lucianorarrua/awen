@@ -1,6 +1,6 @@
 import { alignedNarration, type AlignedChapter } from "./alignment.ts";
 import { countWords, type Section } from "./book.ts";
-import { chapterKeys, findingsOf, narrateChapter } from "./chapter.ts";
+import { chapterKeys, findingsOf, narrateChapter, type SpokenForms } from "./chapter.ts";
 import type { Terminal } from "./choose.ts";
 import { USUAL, type stopwatch, type Work } from "./estimate.ts";
 import { FIRST_SEED, narrationWith, passageKey, type Reading, type Told } from "./narration.ts";
@@ -9,8 +9,11 @@ import { estimator } from "./progress-line.ts";
 
 type Tools = { model: NarrationModel; transcriber: Transcriber; aligner: Aligner; encode: Encode; progress: Progress; watch: Awaited<ReturnType<typeof stopwatch>> };
 
-/** Makes finished chapters of one Book, read in one way, and finds those that were made before. */
-export function chapterMaker({ model, transcriber, aligner, encode, progress, watch }: Tools, reading: Reading, names: ReadonlySet<string>, stdout: Terminal["stdout"]) {
+/**
+ * Makes finished chapters of one Book, read in one way, and finds those that were made before.
+ * @param names the words that the Book uses as names
+ */
+export function chapterMaker({ model, transcriber, aligner, encode, progress, watch }: Tools, reading: Reading, { names, spoken }: { names: ReadonlySet<string>; spoken: SpokenForms }, stdout: Terminal["stdout"]) {
   const { fingerprint, voice, decoder } = reading;
   const keyOf = chapterKeys({ voice, decoder, model, transcriber, aligner, names });
   const narrating: Work = { by: `${model.id} ${decoder} ${transcriber.id}`, usual: USUAL.narrating[decoder] };
@@ -19,7 +22,9 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
   const took = { aligning: 0, checking: 0 };
   let line = estimator([], stdout);
 
-  const saved = (chapter: Section): Promise<FinishedChapter | undefined> => progress.loadChapter(fingerprint, keyOf(chapter));
+  const saved = (chapter: Section): Promise<FinishedChapter | undefined> => progress.loadChapter(fingerprint, keyOf(chapter, spoken));
+  /** What the voice says of some chapters, sentence by sentence. */
+  const saidIn = (chapters: Section[]) => chapters.flatMap(({ blocks }) => blocks.flat()).map((sentence) => ({ text: spoken.get(sentence.at)?.text ?? sentence.text }));
   const closeSpeech = () => {
     model.close();
     transcriber.close();
@@ -34,7 +39,7 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
      * need. Of those that were finished before, that is only the words of what the aligner could not work with.
      */
     async expect(chapters: Section[], finished: ReadonlyMap<Section, FinishedChapter>): Promise<{ toSay: number; work: [Work, words: number][] }> {
-      const sentences = chapters.flatMap(({ blocks }) => blocks.flat());
+      const sentences = saidIn(chapters);
       line = estimator(sentences, stdout);
       let toSay = 0;
       for (const { text } of sentences) {
@@ -42,7 +47,7 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
         const first = passageKey(model.id, text, { voice, decoder, seed: FIRST_SEED });
         if (!(await progress.hasPassage(fingerprint, first))) toSay += countWords(text);
       }
-      const toPlace = chapters.reduce((sum, chapter) => sum + (finished.get(chapter)?.findings.unaligned.reduce((words, text) => words + countWords(text), 0) ?? chapter.words), 0);
+      const toPlace = chapters.reduce((sum, chapter) => sum + (finished.get(chapter)?.findings.unaligned.reduce((words, text) => words + countWords(text), 0) ?? saidIn([chapter]).reduce((words, { text }) => words + countWords(text), 0)), 0);
       return { toSay, work: [[narrating, toSay], [aligning, toPlace]] };
     },
     /** Passages that were already said are not said again. After it rejects, the next chapter starts the models again. */
@@ -71,10 +76,10 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
         },
       });
       try {
-        const narrated = await narrateChapter(chapter, narration, encode);
-        await progress.saveChapter(fingerprint, keyOf(chapter), { ...narrated, findings: findingsOf(told, aligned!) });
+        const narrated = await narrateChapter(chapter, narration, encode, spoken);
+        await progress.saveChapter(fingerprint, keyOf(chapter, spoken), { ...narrated, findings: findingsOf(narrated, told, aligned!) });
       } catch (error) {
-        line.skip(chapter.blocks.flat().slice(told.length));
+        line.skip(saidIn([chapter]).slice(told.length));
         // A server that stopped is only started again once it is closed.
         closeSpeech();
         throw error;

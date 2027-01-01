@@ -33,11 +33,8 @@ export function tokensOf(text: string, words: Range[]): string[] {
 }
 
 export type AlignedChapter = {
-  words: number;
-  /** How many of them have no place. */
-  unplaced: number;
-  /** The sentences that the aligner could not work with. */
-  failed: string[];
+  /** Which sentences the aligner could not work with, counted from 0. */
+  failed: number[];
   /** How many were looked for now, since the rest had been before, and how long that took. */
   sought: { words: number; ms: number };
 };
@@ -86,8 +83,7 @@ export function alignedNarration(narration: Narration, aligner: Aligner, progres
       const clips = passages.map(({ samples, spoken }, i) => ({ samples: samples.subarray(spoken.from, spoken.to), sampleRate, tokens: tokensOf(sentences[i]!.text, sentences[i]!.words) }));
       const { times, sought } = await timesOf(clips);
       const places = clips.map(({ samples, tokens }, i) => placesIn(times[i] ?? tokens.map(() => undefined), samples.length, sampleRate));
-      const all = places.flat();
-      onChapter({ words: all.length, unplaced: all.filter((place) => !place).length, failed: sentences.flatMap(({ text }, i) => (times[i] ? [] : [text])), sought });
+      onChapter({ failed: sentences.flatMap((_, i) => (times[i] ? [] : [i])), sought });
       for (const [i, passage] of passages.entries()) {
         const { from } = passage.spoken;
         yield { ...passage, words: places[i]!.map((place) => place && { from: from + place.from, to: from + place.to }) };

@@ -1,5 +1,5 @@
 {
-  "description": "What a transcriber heard, compared with the text that was to be said. `differs` lists the runs of words that do not match, as written and as heard. A third element, or `book`, has sentences of the Book, which tell the words it uses as names.",
+  "description": "What a transcriber heard, compared with the text that was to be said. `differs` lists the runs of words that do not match, as written and as heard. A third element, or `book`, has sentences of the Book, which tell the words it uses as names. In `readings`, what is between ⟦ and ⟧ is the reading of a formula, and those marks are not part of the text.",
   "same": [
     ["She paid sixpence for it.", "She paid six pence for it."],
     ["The colour of her neighbour's theatre was grey.", "The color of her neighbor's theater was gray."],
@@ -162,5 +162,36 @@
     { "text": "He shewed it.", "heard": "He chewed it.", "differs": [["shewed", "chewed"]] },
     { "text": "He saw the waggon.", "heard": "He saw the wagons.", "differs": [["waggon", "wagons"]] },
     { "text": "The builder made it.", "heard": "The constructor made it.", "differs": [["builder", "constructor"]] }
-  ]
+  ],
+  "readings": {
+    "same": [
+      ["Then ⟦x squared plus one⟧ is small.", "Then x² + 1 is small."],
+      ["Then ⟦x squared⟧ and ⟦y cubed⟧ are small.", "Then x^2 and y^3 are small."],
+      ["Take ⟦x to the fifth⟧ or ⟦x to the power of five⟧.", "Take x⁵ or x^5."],
+      ["Take ⟦two to the k⟧ of them.", "Take 2^k of them."],
+      ["Take ⟦two to the k⟧ of them.", "Take 2ᵏ of them."],
+      ["Take ⟦x to the minus one⟧ of them.", "Take x⁻¹ of them."],
+      ["Take ⟦two pi r⟧ of them.", "Take 2πr of them."],
+      ["Take ⟦epsilon⟧ or ⟦capital delta⟧.", "Take ε or capital Δ."],
+      ["Take ⟦two over n⟧ of them.", "Take 2/n of them."],
+      ["Take ⟦a divided by b⟧ of them.", "Take a/b of them."],
+      ["Take ⟦n minus one⟧ of them.", "Take n - 1 of them."],
+      ["Take ⟦n minus one⟧ of them.", "Take n-1 of them."],
+      ["Take ⟦C sub n⟧ of them.", "Take See sub N of them."],
+      ["Take ⟦r squared⟧ of them.", "Take are squared of them."],
+      ["Take ⟦y sub t⟧ of them.", "Take why sub tea of them."],
+      ["It is and/or, ⟦x squared⟧.", "It is and/or, x squared."],
+      ["Sum ⟦x sub i⟧ over an x-axis.", "Sum x sub I over an x-axis."]
+    ],
+    "differ": [
+      { "text": "Then ⟦x squared⟧ is small.", "heard": "Then x cubed is small.", "differs": [["squared", "cubed"]] },
+      { "text": "Then ⟦x squared⟧ is small.", "heard": "Then x³ is small.", "differs": [["squared", "^3"]] },
+      { "text": "Take ⟦two n⟧ of them.", "heard": "Take 2/n of them.", "differs": [["", "/"]] },
+      { "text": "Take ⟦two over n⟧ of them.", "heard": "Take two n of them.", "differs": [["over", ""]] },
+      { "text": "Take ⟦C sub n⟧ of them.", "heard": "Take be sub n of them.", "differs": [["C", "be"]] },
+      { "text": "We r here, and ⟦x squared⟧ too.", "heard": "We are here, and x squared too.", "differs": [["r", "are"]] },
+      { "text": "The x2 is big, and ⟦x squared⟧ too.", "heard": "The x squared is big, and x squared too.", "differs": [["2", "squared"]] },
+      { "text": "The pi is big, and ⟦pi⟧ too.", "heard": "The π is big, and π too.", "differs": [["pi", "π"]] }
+    ]
+  }
 }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { wordsIn, type Sentence } from "./book.ts";
 import { differences, type Difference } from "./comparison.ts";
 import { loudness } from "./loudness.ts";
-import { Unheard, Unsayable, type Decoder, type Narration, type NarrationModel, type Progress, type Saying, type ToNarrate, type Transcriber } from "./ports.ts";
+import { Unheard, Unsayable, type Decoder, type Narration, type NarrationModel, type Progress, type Range, type Saying, type ToNarrate, type Transcriber } from "./ports.ts";
 
 /** Every passage ends up this loud, in LUFS. */
 const LOUDNESS = -20;
@@ -85,7 +85,7 @@ export function narrationWith(
   }
 
   /** The take with the fewest wrong words, and the first of those. Those that could not be said count as tries. */
-  async function sayUntilRight(text: string) {
+  async function sayUntilRight(text: string, readings: Range[] | undefined) {
     const start = performance.now();
     let checkMs = 0;
     let fresh = false;
@@ -112,7 +112,7 @@ export function narrationWith(
       if (transcriber) {
         const { heard, fresh: heardNow } = await listen(transcriber, text, one.key, one.speech);
         fresh ||= heardNow;
-        found = differences(text, heard, names);
+        found = differences(text, heard, names, readings);
       }
       // A first take that had to be said is what it would take without checking.
       checkMs += performance.now() - (takes === 1 ? saidAt : before);
@@ -126,8 +126,8 @@ export function narrationWith(
   return {
     sampleRate,
     async *narrate(sentences) {
-      for (const { text, words, endsBlock } of sentences) {
-        const { speech, differences, takes, whole, ms, checkMs } = await sayUntilRight(text);
+      for (const { text, words, readings, endsBlock } of sentences) {
+        const { speech, differences, takes, whole, ms, checkMs } = await sayUntilRight(text, readings);
         const samples = new Int16Array(speech.length + Math.round((endsBlock ? BLOCK_PAUSE : SENTENCE_PAUSE) * sampleRate));
         samples.set(speech);
         // The model says nothing about where each word is.

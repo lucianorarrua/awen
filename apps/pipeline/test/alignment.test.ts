@@ -62,7 +62,7 @@ test("places each word in its passage, and leaves without a place those that wer
   const told: AlignedChapter[] = [];
   assert.deepEqual(await wordsPlaced(aligner, ["Alice sat down.", "She slept.", "…"], { told: (chapter) => told.push(chapter) }), [[[200, 600], undefined, [800, 1200]], [undefined, undefined], []]);
   assert.deepEqual(aligner.asked, [["Alice sat down.", "She slept."]]);
-  assert.deepEqual(told.map(({ words, unplaced, failed }) => ({ words, unplaced, failed })), [{ words: 5, unplaced: 3, failed: ["She slept."] }]);
+  assert.deepEqual(told.map(({ failed }) => failed), [[1]]);
 });
 
 test("words never overlap, go back or leave their sentence", async () => {

@@ -1,3 +1,4 @@
+import type { Range } from "./ports.ts";
 import { resembles, soundKey, soundsOf, wordsOf, type SpokenWord } from "./spoken-words.ts";
 
 /**
@@ -5,7 +6,7 @@ import { resembles, soundKey, soundsOf, wordsOf, type SpokenWord } from "./spoke
  * so a word only differs when it could not be that way of writing the same sounds.
  */
 
-/** Goes up when the same text and what was heard could be judged differently, here or in `spoken-words.ts`: finished chapters are then checked again. */
+/** Goes up when the same text and what was heard could be judged differently, here or in `spoken-words.ts`: finished chapters are then checked again. What only changes inside the reading of a formula raises `FORMULA_RULES` instead. */
 export const COMPARISON = 1;
 
 /** A run of words that do not match, as written and as heard. One side is empty when words were added or left out. */
@@ -23,9 +24,13 @@ const WINDOW = 256;
 /** How many words of each side are taken together, and how many of them are wrong. */
 type Step = { written: number; heard: number; wrong: number };
 
-/** @param names the words that the Book uses as names, as `namesIn` finds them */
-export function differences(text: string, heard: string, names?: ReadonlySet<string>): Difference[] {
-  const [written, said] = [wordsOf(text, { names }), wordsOf(heard, { transcribed: true })];
+/**
+ * @param names the words that the Book uses as names, as `namesIn` finds them
+ * @param readings where the text has the reading of a formula, in characters (code points). Only there may it be heard as a
+ * formula is written, such as "x²", so a text without any is judged without those spellings.
+ */
+export function differences(text: string, heard: string, names?: ReadonlySet<string>, readings: Range[] = []): Difference[] {
+  const [written, said] = [wordsOf(text, { names, readings }), wordsOf(heard, { transcribed: true, formulas: readings.length > 0 })];
   const result: Difference[] = [];
   let [atWritten, atSaid] = [0, 0];
   let open: { written: number; said: number; wrong: number } | undefined;
@@ -110,7 +115,9 @@ function alignment(written: SpokenWord[], heard: SpokenWord[]): Step[] {
 
 /** Gives, for two places, how many words right before each can be the same sounds. */
 function matcher(written: SpokenWord[], heard: SpokenWord[]) {
-  const [writtenRuns, heardRuns] = [runsOf(written), runsOf(heard)];
+  const [writtenRuns, plainRuns] = [runsOf(written), runsOf(heard)];
+  const asFormula = heard.map((word): SpokenWord => (word.formula ? { ...word, ...word.formula, long: true } : word));
+  const formulaRuns = heard.some(({ formula }) => formula) ? runsOf(asFormula) : plainRuns;
   const keys = new Map<string, string>();
   const keyOf = (word: string): string => {
     const key = keys.get(word) ?? soundKey(word);
@@ -121,13 +128,15 @@ function matcher(written: SpokenWord[], heard: SpokenWord[]) {
   const nameHeard = (word: SpokenWord, end: number, count: number): boolean => {
     // The first form is the word as it is spelled, and only a possessive is also looked for in what a contraction stands for.
     const like = (forms: string[]) => word.name.some((name) => (name.ending ? forms : forms.slice(0, 1)).some((form) => resembles(name, form, keyOf)));
-    if (!like(heardRuns[count - 1]![end]!.forms)) return false;
+    if (!like(plainRuns[count - 1]![end]!.forms)) return false;
     // When one of several heard words is the name by itself, the others were added.
     return count === 1 || !heard.slice(end - count, end).some(({ forms }) => like(forms));
   };
 
   return (i: number, j: number, found: (written: number, heard: number) => void): void => {
-    const [one, other] = [written[i - 1], heard[j - 1]];
+    const inReading = written[i - 1]?.reading === true;
+    const [said, heardRuns] = inReading ? [asFormula, formulaRuns] : [heard, plainRuns];
+    const [one, other] = [written[i - 1], said[j - 1]];
     if (one && other) {
       for (let count = 1; count <= Math.min(i, FEW); count++) {
         if (meet(writtenRuns[count - 1]![i]!.sounds, other.sounds) || (count === 1 && one.name.length && nameHeard(one, j, 1))) found(count, 1);
@@ -136,10 +145,11 @@ function matcher(written: SpokenWord[], heard: SpokenWord[]) {
       for (let count = 2; count <= Math.min(j, FEW); count++) {
         if (meet(heardRuns[count - 1]![j]!.sounds, one.sounds) || (count <= NAME_PARTS && one.name.length && nameHeard(one, j, count))) found(1, count);
       }
-      if (one.long) for (const count of longRuns(one, heard, j)) found(1, count);
+      if (one.long) for (const count of longRuns(one, said, j)) found(1, count);
     }
     if (one?.optional) found(1, 0);
-    if (other?.optional) found(0, 1);
+    // Between two words of a reading, a sign such as "/" is something that was said.
+    if (other?.optional && !(other.formula && inReading && written[i]?.reading)) found(0, 1);
   };
 }
 

@@ -82,7 +82,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   const watch = await stopwatch(progress);
   // From the whole Book, so that which chapters are generated changes nothing.
   const names = namesIn(book.sections.flatMap(({ blocks }) => blocks.flat().map(({ text }) => text)));
-  const maker = chapterMaker({ model, transcriber, aligner, encode, progress, watch }, { fingerprint: book.fingerprint, voice: narrator, decoder }, names, stdout);
+  const maker = chapterMaker({ model, transcriber, aligner, encode, progress, watch }, { fingerprint: book.fingerprint, voice: narrator, decoder }, { names, spoken: new Map() }, stdout);
   /** Made by this run or by an earlier one. */
   const finished = new Map<Section, FinishedChapter>();
   for (const chapter of chapters) {
