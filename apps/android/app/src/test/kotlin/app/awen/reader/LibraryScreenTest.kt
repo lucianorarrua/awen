@@ -99,9 +99,11 @@ class LibraryScreenTest {
     private lateinit var opened: MutableState<String?>
     private var sounding by mutableStateOf<String?>(null)
     private val deleted = mutableListOf<Deletion>()
+    private var canDelete = true
 
     /** As the Library does. */
     private fun delete(deletion: Deletion): Boolean {
+        if (!canDelete) return false
         deleted += deletion
         val rest = shown.value.filter { it.fingerprint != deletion.book.fingerprint }
         val chapter = deletion.chapter
@@ -475,6 +477,34 @@ class LibraryScreenTest {
         show(several)
 
         says("is in your Library").assert(hasText("You are still at your place.", substring = true))
+    }
+
+    @Test
+    fun `what could not be deleted is told where it was asked, and can be tried again`() {
+        show(several)
+        keyboard()
+        choose()
+        row(3).press()
+        canDelete = false
+        button("Delete")[0].press()
+        follow()
+
+        says("Chapter 3 could not be deleted").assert(hasText("It is still on this phone."))
+        button("Keep").assertCountEquals(0)
+        says("Close").assertIsFocused()
+        press("Close")
+        follow()
+        row(3).assertIsFocused()
+
+        // Asked about again, it is a question again.
+        row(3).press()
+        says("Delete “Chapter 3”?").assertExists()
+        button("Delete")[0].press()
+        canDelete = true
+        press("Try again")
+        follow()
+        told("Chapter 3 was deleted from this phone.").assertExists()
+        compose.onAllNodes(hasText("could not be deleted", substring = true)).assertCountEquals(0)
     }
 
     private fun statusBarShown() = compose.runOnIdle { compose.activity.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.statusBars()) }

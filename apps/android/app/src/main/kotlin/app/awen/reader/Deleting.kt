@@ -47,6 +47,8 @@ internal class DeleteChoice(
     val open: Boolean,
     /** What is asked about, before it is deleted. */
     val question: Deletion?,
+    /** Whether that was tried and could not be done. */
+    val failed: Boolean,
     /** What a screen reader is told once it is. */
     val says: String,
     val focus: DeleteFocus,
@@ -71,6 +73,7 @@ internal fun rememberDeleteChoice(books: List<Book>, book: Book?, controls: Cont
     val fingerprint = book?.fingerprint
     var choosing by rememberSaveable(fingerprint) { mutableStateOf(false) }
     var asked by rememberSaveable(fingerprint) { mutableStateOf<Asked?>(null) }
+    var failed by rememberSaveable(fingerprint) { mutableStateOf(false) }
     var says by remember { mutableStateOf("") }
     val focus = remember { DeleteFocus() }
     val open = choosing && book != null
@@ -101,6 +104,7 @@ internal fun rememberDeleteChoice(books: List<Book>, book: Book?, controls: Cont
         // What was to take the focus gives way to the question.
         focus.target = null
         asked = Asked(chapter)
+        failed = false
     }
 
     fun keep() {
@@ -112,7 +116,8 @@ internal fun rememberDeleteChoice(books: List<Book>, book: Book?, controls: Cont
     fun delete() {
         // A second tap can come before the question is off the screen.
         val deletion = question.takeIf { asked != null } ?: return
-        if (!actions.delete(deletion)) return keep()
+        failed = !actions.delete(deletion)
+        if (failed) return
         asked = null
         val chapter = deletion.chapter
         val edition = deletion.book.edition
@@ -162,7 +167,7 @@ internal fun rememberDeleteChoice(books: List<Book>, book: Book?, controls: Cont
             says = ""
         }
     }
-    return DeleteChoice(open, question, says, focus, ::start, ::ask, ::keep, ::delete, ::close)
+    return DeleteChoice(open, question, failed, says, focus, ::start, ::ask, ::keep, ::delete, ::close)
 }
 
 /** Says [words] to a screen reader. It is always there, since only a change in something known is said. Nothing is seen. */
@@ -228,26 +233,27 @@ internal fun DeleteAll(choice: DeleteChoice, controls: Controls, modifier: Modif
     }
 }
 
-/** Asks before anything is deleted. [stopsVoice] tells that the voice is speaking there. */
+/** Asks before anything is deleted, and says when it could not be. [stopsVoice] tells that the voice is speaking there. */
 @Composable
 internal fun DeletePanel(deletion: Deletion, stopsVoice: Boolean, choice: DeleteChoice, sideways: Boolean, maxWords: Dp, modifier: Modifier) {
     val book = deletion.book
     val chapter = deletion.chapter
     val edition = book.edition
     val title = when {
+        choice.failed -> stringResource(R.string.not_deleted, chapter?.title ?: book.title)
         chapter != null -> stringResource(R.string.delete_question, chapter.title)
         edition != null -> stringResource(R.string.delete_edition_question, book.title, edition)
         else -> stringResource(R.string.delete_question, book.title)
     }
-    val text = listOfNotNull(
+    val text = if (choice.failed) stringResource(R.string.still_on_phone) else listOfNotNull(
         stringResource(R.string.frees, sizeOf(deletion.bytes)),
         stringResource(if (chapter == null && deletion.keepsPlace) R.string.place_kept_if_imported else R.string.import_again),
         if (chapter != null && deletion.keepsPlace) stringResource(R.string.place_kept) else null,
         if (stopsVoice) stringResource(R.string.voice_will_stop) else null,
     ).joinToString(" ")
     Panel(title, text, sideways, maxWords, remember { FocusRequester() }, modifier) {
-        PanelKey(stringResource(R.string.keep), Modifier.takesFocus(choice.focus.keep), onClick = choice.keep)
-        PanelKey(stringResource(R.string.delete_action), Modifier, onClick = choice.delete)
+        PanelKey(stringResource(if (choice.failed) R.string.close else R.string.keep), Modifier.takesFocus(choice.focus.keep), onClick = choice.keep)
+        PanelKey(stringResource(if (choice.failed) R.string.try_again else R.string.delete_action), Modifier, onClick = choice.delete)
     }
 }
 

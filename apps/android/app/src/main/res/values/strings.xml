@@ -47,6 +47,8 @@
     <string name="place_kept_if_imported">Your place is kept if you import it again.</string>
     <string name="voice_will_stop">The voice will stop.</string>
     <string name="deleted">%1$s was deleted from this phone.</string>
+    <string name="not_deleted">%1$s could not be deleted</string>
+    <string name="still_on_phone">It is still on this phone.</string>
     <string name="edition_deleted">%1$s, %2$s was deleted from this phone.</string>
 
     <string name="importing">Importing %1$s</string>
