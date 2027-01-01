@@ -78,15 +78,15 @@ Known mistakes: “Stop!” Mr. Darcy said. is two sentences, and so are "Well .
 
 ## Images, tables and formulas
 
-Images are not text, and captions, data tables and `math` are silent. None of them is read aloud, and none changes the fingerprint, a position, a sentence or where a section starts. They are shown where the Book has them:
+An Illustration is what a Book shows and does not say: an image, a table or a formula. Images are not text, and captions, data tables and `math` are silent. None of them is read aloud, and none changes the fingerprint, a position, a sentence or where a section starts. A [Book Package](book-package.md#what-is-shown-and-not-read) carries them where the Book has them:
 
 - **In a block with sentences**, an image or a `math` goes inside the sentence that holds its point, by how many characters of that sentence come before it. Between two sentences it goes at the start of the next one. After the last one it goes at the end of that one.
 - **Anywhere else** it goes between two blocks.
-- **In a `figure`**, every image goes between blocks, whatever text is beside it, before that text when it is written before all of it, and after it otherwise. The caption (`figcaption`) goes with the last thing that the figure shows between blocks: an image, a table or a `math`. What is inside the caption does not take it. When the last one of a figure already has the caption of a figure inside it, the two captions are joined.
-- **A data table** goes between blocks, with its `caption`. Images in its cells go between blocks too, after it. A table inside a cell is shown as the text of that cell. A table that only places text on the page is read as text.
+- **In a `figure`**, every image goes between blocks, whatever text is beside it, before that text when it is written before all of it, and after it otherwise. The caption (`figcaption`) goes with the last thing that the figure shows between blocks: an image, a table or a `math`. What is inside the caption does not take it. When the last one of a figure already has the caption of a figure inside it, the two captions are joined. When the figure has nothing between blocks, as one with only a code listing, its caption has nothing to go with. It is left out, and [generating](generate.md#the-report) says so.
+- **A data table** goes between blocks, with its `caption`. Images in its cells go between blocks too, after it. A table inside a cell is part of the text of that cell. A table that only places text on the page is read as text.
 - **Raised and lowered text** (`sup`, `sub`) keeps its characters in the text and says which they are. One inside another counts as part of the outer one.
 
-These are not shown: images with `role="presentation"`, images in an `object`, the numbers of printed pages, and anything in a footnote or in the mark that calls it. An empty `alt` does not mean that an image is decoration, because many books leave all of them empty.
+These are not carried: images with `role="presentation"`, images in an `object`, the numbers of printed pages, and anything in a footnote or in the mark that calls it. An empty `alt` does not mean that an image is decoration, because many books leave all of them empty.
 
 An image is a **formula** when it is not in a `figure` or a data table, and any of these is true:
 
@@ -94,9 +94,9 @@ An image is a **formula** when it is not in a `figure` or a data table, and any 
 - its class, or that of its block, has "math", "formula", "equation" or a word that starts with "equ", other than "equal"
 - its block has something else written in it, other than silent text
 
-A `math` element is shown with the image it names (`altimg`), if any. Otherwise it is written as a line of text, when it only has identifiers, numbers, operators, text, rows, subscripts, superscripts, fractions and roots, and no subscript or superscript inside another. In a caption or a cell it goes where it is in the text. A fraction is written as a/b, and a root as √, both with brackets where they would be read as something else without them. Things that would be read as one are written with a space between them. Any other, such as a matrix or a sum with limits above and below, is left out.
+A `math` element is carried as the image it names (`altimg`), if any. Otherwise it is written as a line of text, when it only has identifiers, numbers, operators, text, rows, subscripts, superscripts, fractions and roots, and no subscript or superscript inside another. In a caption or a cell it goes where it is in the text. A fraction is written as a/b, and a root as √, both with brackets where they would be read as something else without them. Things that would be read as one are written with a space between them. Any other, such as a matrix or a sum with limits above and below, is left out.
 
-An SVG drawing that only holds a JPEG, PNG, GIF or WebP image is shown as that image. Any other is left out, because an EPUB is not trusted and an SVG can carry programs and links.
+An SVG drawing that only holds a JPEG, PNG, GIF or WebP image is carried as that image. Any other is left out, because an EPUB is not trusted and an SVG can carry programs and links.
 
 Known mistakes: a picture that shares its paragraph with text, such as one that the text flows around, is taken for a formula.
 

@@ -18,7 +18,7 @@ export type Section = {
   illustrations: Illustrations;
 };
 export type Illustrations = {
-  /** What is shown inside each sentence, by its position. Only for those that have something. */
+  /** What is shown inside each sentence, by its position. Only for those that have something, which can be `scripts` alone, with nothing in `shown`. */
   inside: ReadonlyMap<number, Inside>;
   /** What is shown outside them, in order, with the index of the block that each one comes before. */
   between: { before: number; shown: Illustration }[];

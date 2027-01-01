@@ -5,13 +5,13 @@ import { test } from "node:test";
 import { toBook, type Section } from "../src/book.ts";
 import { chapterKeys } from "../src/chapter.ts";
 import { epubReader } from "../src/epub/reader.ts";
-import { illustrating } from "../src/illustrations.ts";
-import type { Illustration, Picture, Progress } from "../src/ports.ts";
+import { expectImages, illustrating } from "../src/illustrations.ts";
+import { UnusableImage, type Illustration, type Picture, type Progress } from "../src/ports.ts";
 import { installVoice } from "./fake-voice.ts";
 import { epub, type EpubOptions, type Files } from "./make-epub.ts";
 import { BLACK, CLEAR, FORMATS, inked, photo, png } from "./make-image.ts";
 import { openPackage, type ImageInFile } from "./packages.ts";
-import { inspect, run, save, savedBook, tempFolder, type Options } from "./run.ts";
+import { inspect, run, save, savedBook, tempFolder, withClaude, type Options } from "./run.ts";
 
 const INLINE = inked(78, 60, { left: 10, top: 12, width: 50, height: 30 }, BLACK, CLEAR);
 const WIDE = inked(600, 90, { left: 200, top: 20, width: 240, height: 48 }, BLACK, CLEAR);
@@ -28,7 +28,7 @@ const sectionOf = async (body: string): Promise<Section> => {
   return sections[0]!;
 };
 const nameOf = ({ source }: Picture) => source?.replace(/^.*\//, "").replace(/\..*$/, "");
-const named = (shown: Illustration) => (shown.type === "image" ? `${shown.formula ? "formula" : "image"} ${nameOf(shown)}` : shown.type === "formula" ? (shown.line?.text ?? `(${shown.unsupported})`) : "table");
+const named = (shown: Illustration) => (shown.type === "image" ? `${shown.formula ? "formula" : "image"} ${nameOf(shown)}` : shown.type === "formula" ? (shown.line?.text ?? `(${shown.unsupported})`) : shown.type === "caption" ? `caption ${shown.caption.text}` : "table");
 /** The text of a section with what it shows in its place: `[…]` inside a sentence, or on a line of its own. */
 function layoutOf({ blocks, illustrations: { inside, between } }: Section): string[] {
   const at = (index: number) => between.filter(({ before }) => before === index).map(({ shown }) => `[${named(shown)}]`);
@@ -94,6 +94,23 @@ test("what a figure shows stays in order with its text, and a formula takes its 
     const { illustrations } = await sectionOf(`<p>One.</p><figure>${math}<figcaption>Why</figcaption></figure>`);
     assert.deepEqual(illustrations.between.map(({ shown }) => shown.caption), [{ text: "Why" }]);
   }
+});
+
+test("a caption whose figure shows nothing that takes it is not lost in silence", async () => {
+  const figures: [string, string[]][] = [
+    ["<pre>x = 1</pre>", ["x = 1", "[caption Listing 1]"]],
+    ["<table><tr><td>a</td></tr></table>", ["a", "[caption Listing 1]"]],
+    ["<p>Let <math><mi>x</mi></math> be.</p>", ["Let [x]be.", "[caption Listing 1]"]],
+    [`<figure>${img("a")}</figure>`, ["[image a]"]],
+  ];
+  for (const [inside, layout] of figures) {
+    const section = await sectionOf(`<p>One.</p><figure>${inside}<figcaption>Listing 1</figcaption></figure><p>Two.</p>`);
+    assert.deepEqual(layoutOf(section), ["One.", ...layout, "Two."]);
+  }
+  const { code, out, chapters } = await packaged({ pages: { "1.xhtml": "<p>One.</p><figure><pre>x = 1</pre><figcaption>Listing 1</figcaption></figure>" } });
+  assert.equal(code, 0);
+  assert.match(out, /One thing that the book shows is not in the package:\n  Chapter 1  a caption, "Listing 1": its figure has no image, table or formula apart from its text\n/);
+  assert.deepEqual(chapters[0]!.blocks.map(({ type }) => type), ["text", "text"]);
 });
 
 test("the number of a printed page is not in a caption or a cell", async () => {
@@ -319,6 +336,70 @@ test("without images inside sentences, the size of the text comes from how wide 
   };
   assert.deepEqual(await sizes(1_200), [50, undefined]);
   assert.deepEqual(await sizes(120), [16, undefined]);
+});
+
+test("a few pictures beside text do not decide the size of many formulas", async () => {
+  const sizes = async (formulas: number, logo: number) => {
+    const files = images({ "wide.png": inked(1_200, 60, { left: 5, top: 20, width: 20, height: 10 }, BLACK, CLEAR), "logo.png": inked(300, logo, { left: 0, top: 0, width: 300, height: logo }, BLACK, CLEAR) });
+    const { chapters } = await packaged({ pages: { "1.xhtml": `<p>Published by ${img("logo")} Press.</p>${`<div class="equation">${img("wide")}</div>`.repeat(formulas)}` }, files });
+    return chapters[0]!.blocks[1]!.pixelsPerEm;
+  };
+  assert.equal(await sizes(3, 300), 50);
+  // Too small is as wrong as too large.
+  assert.equal(await sizes(3, 24), 50);
+  // When they are about the same, the height says it better.
+  assert.equal(await sizes(3, 90), 75);
+  // As many pictures as formulas may well be formulas.
+  assert.equal(await sizes(1, 300), 250);
+});
+
+test("an image that ffmpeg was stopped with is something left to do", async () => {
+  const tools = await tempFolder();
+  // It dies with any image larger than the small ones it is tried with.
+  await writeFile(join(tools, "ffmpeg"), `#!/bin/sh\nPATH='${process.env.PATH}'\ncase "$*" in *image2pipe*) f=$(mktemp '${tools}/XXXXXX'); cat > "$f"; [ $(wc -c < "$f") -gt 2000 ] && kill -9 $$; exec ffmpeg "$@" < "$f";; esac\nexec ffmpeg "$@"\n`, { mode: 0o755 });
+  const first = await packaged({ pages: { "1.xhtml": `<p>One.</p>${img("photo")}` }, files: images({ "photo.png": photo(200, 100) }) }, {});
+  const kept = join(first.data, "books", (await readdir(join(first.data, "books")))[0]!, "images");
+  await rm(kept, { recursive: true });
+  const cut = await first.again({ env: { PATH: withClaude(`${tools}:${process.env.PATH}`) } });
+  assert.equal(cut.code, 1);
+  assert.match(cut.out, /photo\.png: ffmpeg was stopped by something else \(SIGKILL\)\n/);
+  assert.match(cut.out, /To do what is left, run:\n {2}awen generate /);
+  assert.equal(cut.chapters[0]!.blocks.length, 1);
+  const whole = await first.again();
+  assert.deepEqual([whole.code, whole.chapters[0]!.blocks.length], [0, 2]);
+});
+
+test("does not start when ffmpeg cannot prepare the images that are left", async () => {
+  const tools = await tempFolder();
+  await writeFile(join(tools, "ffmpeg"), `#!/bin/sh\ncase "$*" in *image2pipe*) echo 'Unknown decoder' >&2; exit 1;; esac\nPATH='${process.env.PATH}' exec ffmpeg "$@"\n`, { mode: 0o755 });
+  const file = await save(epub(BOOK));
+  const { data } = await run(["inspect", file], { keys: ["\r"] });
+  await installVoice(data);
+  await run(["narrator", file, "--choose", "savannah"], { data });
+  const result = await run(["generate", file, "--translate-to", "es", "--chapters", "all", "--output", join(await tempFolder(), "out.awen")], { data, env: { PATH: withClaude(`${tools}:${process.env.PATH}`) } });
+  assert.deepEqual([result.code, result.err], [1, "The images cannot be prepared: ffmpeg cannot read JPG: Unknown decoder\n"]);
+});
+
+test("knows the room that images take before preparing them", async () => {
+  const book = await bookOf({ pages: { "1.xhtml": `<h1>One</h1>${img("a")}${img("a")}${img("b")}${img("gone")}`, "2.xhtml": `<h1>Two</h1>${img("a")}<p>As ${img("a")}.</p>` } });
+  const expect = (kept: boolean) =>
+    expectImages({
+      book,
+      chapters: book.sections,
+      image: async (source) => {
+        if (source.includes("gone")) throw new UnusableImage("it is not in the file");
+        return { data: Buffer.alloc(source.endsWith("/a.png") ? 10 : 100), type: source.endsWith("/a.png") ? "png" : "gif" };
+      },
+      progress: { loadImage: async () => (kept ? { bytes: 7 } : undefined) } as unknown as Progress,
+    });
+  // In the second chapter the same file is there as a formula too, and is prepared apart.
+  assert.deepEqual(await expect(false), { types: new Set(["png", "gif"]), room: { toKeep: 120, inPackage: 130 } });
+  assert.deepEqual(await expect(true), { types: new Set(), room: { toKeep: 0, inPackage: 28 } });
+});
+
+test("what the EPUB says of a formula is not printed whole", async () => {
+  const { out } = await packaged({ pages: { "1.xhtml": `<p>One.</p><math><m${"x".repeat(9_000)}/></math>` } });
+  assert.match(out, /a formula written as text: it has mx{100,200}…\n/);
 });
 
 test("every kind of image goes in with its own name", async () => {

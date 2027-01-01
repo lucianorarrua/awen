@@ -136,14 +136,14 @@ The rest is optional. [Generating](generate.md#translating) writes `translation`
 
 ### What is shown and not read
 
-None of this has a time, and none of it changes `at`, `text` or `words`.
+What a chapter shows and does not say is its Illustrations: images, tables and formulas. They come with the raised and lowered pieces of its text. None of this has a time, and none of it changes `at`, `text` or `words`.
 
 **Raised and lowered text.** `scripts` says which pieces of a text are superscripts (`sup`) or subscripts (`sub`). `from` and `to` count characters of that text, as in `words`. The text has those characters too, so without `scripts` a power looks like one more digit. A sentence, a cell of a table and a formula can have `scripts`, and a caption has `captionScripts`.
 
 **Images.** `image` is the path of the file. One between two paragraphs is a block of type `image`, and can have a `caption`. One inside a sentence, such as a formula, is in the sentence's `images`, in order, and `offset` is how many characters of `text` come before it. Everything else is optional:
 
 - `description` is for who cannot see it.
-- `width` and `height` are those of the file, in pixels, so that a reader knows how much room an image takes before opening it.
+- `width` and `height` are those of the file, in pixels, and the file is upright as it is, so that a reader knows how much room an image takes before opening it.
 - `formula` is there, and `true`, when the image is a formula.
 - `drawing` is there, and `true`, when it is ink on a plain or transparent ground, and so can take the colors of the page. Without it, it is a photograph or something like one, and its colors are its own.
 - `pixelsPerEm` is how many of its pixels are as tall as the size of the text, so that it can be shown at the size that goes with the words: its height in em is `height / pixelsPerEm`. It is there for formulas and for images inside a sentence. It is [worked out from the whole Book](generate.md#images-tables-and-formulas), not said by it.

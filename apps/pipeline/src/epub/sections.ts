@@ -3,7 +3,7 @@ import { countWords, joinLines, lineOf, readableText, visibleCharacters } from "
 import { isOpening, leavesOutNested, narrateByName, plain } from "../names.ts";
 import { UNREAD_KINDS, type Formula, type Illustration, type Picture, type Run, type SectionContent } from "../ports.ts";
 import { formulaOf, isFormulaImage, mathRuns, pictureOf, scriptOf, shownText, tableOf } from "./illustrations.ts";
-import { blockOf, childElements, cleanText, elements, holds, holdsBlocks, holdsText, isBlock, nameOf, rowsOf, textOf, typesOf } from "./markup.ts";
+import { blockOf, childElements, cleanText, elements, hasScheme, holds, holdsBlocks, holdsText, isBlock, nameOf, rowsOf, textOf, typesOf } from "./markup.ts";
 import { findNotes, isSingleNote } from "./notes.ts";
 import type { ContentsEntry, Package, Page } from "./package.ts";
 
@@ -267,7 +267,7 @@ function draftSections(book: Package): Draft[] {
         waiting.set(shown, { figure });
         runs.push({ text: "", silent: false, shown });
       }
-      const link = name === "a" && Boolean(node.attribs.href) && !/^[a-z]+:/i.test(node.attribs.href!);
+      const link = name === "a" && Boolean(node.attribs.href) && !hasScheme(node.attribs.href!);
       if (link) {
         current().links.count++;
         // Links often have nothing between them, and would count as one word.
@@ -277,11 +277,13 @@ function draftSections(book: Package): Draft[] {
       if (rank) heading = true;
       for (const child of node.children) walk(child, { silent, declared, link: inherited.link || link, script: inherited.script ?? scriptOf(node), figure, within, hidden });
       if (block) flush();
-      if (name === "figure" && figure?.last) {
+      if (name === "figure" && figure) {
         const { last } = figure;
         const caption = lineOf(figure.caption);
-        if (caption) last.caption = last.caption ? joinLines(last.caption, caption) : caption;
-        if (inherited.figure) inherited.figure.last = last;
+        if (last) {
+          if (caption) last.caption = last.caption ? joinLines(last.caption, caption) : caption;
+          if (inherited.figure) inherited.figure.last = last;
+        } else if (caption) show({ type: "caption", caption });
       }
       if (rank) heading = false;
       if (gutenberg) open(page, { apart: true });

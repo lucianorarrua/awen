@@ -9,7 +9,8 @@ import { savedAnswer } from "./choice.ts";
 import { CANCELLED, choose, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { ROOM, stopwatch, USUAL, type Work } from "./estimate.ts";
-import { illustrating } from "./illustrations.ts";
+import { expectImages, illustrating, type Expected } from "./illustrations.ts";
+import { checkPreparer } from "./images.ts";
 import { languageTag } from "./language.ts";
 import { heading, printable, rowsOf } from "./listing.ts";
 import { checkEncoder } from "./opus.ts";
@@ -108,7 +109,12 @@ export async function generate(path: string, options: GenerateOptions, { reader,
 
   const { toSay, work } = await maker.expect([...toNarrate], finished);
   if (translation.left.length) await cleaningUp(() => translator.close(), () => translator.check());
-  // Before the chapters, so that how much room their images take is known.
+  const expected = await expectImages({ book, chapters, image: content.image, progress });
+  const words = chapters.reduce((sum, chapter) => sum + chapter.words, 0);
+  // Before preparing any image, with what is known by then.
+  const checkRoom = (images: Expected["room"]) => progress.checkSpace(toSay * ROOM.passages + images.toKeep, { folder: dirname(output), bytes: words * ROOM.packages + images.inPackage });
+  await checkRoom(expected.room);
+  if (expected.types.size) await checkPreparer(prepare, expected.types);
   const illustrated = await illustrating({
     book,
     chapters,
@@ -120,7 +126,8 @@ export async function generate(path: string, options: GenerateOptions, { reader,
     },
   });
   const asking: Work = { by: translator.id, usual: USUAL.translating };
-  await progress.checkSpace(toSay * ROOM.passages, { folder: dirname(output), bytes: chapters.reduce((sum, { words }) => sum + words, 0) * ROOM.packages + illustrated.bytes });
+  // Again, now that what they take is known, and those to keep are kept.
+  await checkRoom({ toKeep: 0, inPackage: illustrated.bytes });
 
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
   warnAboutOthers(chosen, narrated, chapters, stdout);

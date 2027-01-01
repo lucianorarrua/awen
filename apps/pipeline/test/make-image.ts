@@ -31,6 +31,22 @@ export function png(width: number, height: number, colorAt: (x: number, y: numbe
 export const inked = (width: number, height: number, box: { left: number; top: number; width: number; height: number }, ink: Color, ground: Color): Buffer =>
   png(width, height, (x, y) => (x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height ? ink : ground));
 
+/** A JPEG as a camera leaves it, which says how it has to be turned to be upright. */
+export function turned(jpeg: Buffer, orientation: number, order: "II" | "MM" = "MM"): Buffer {
+  const little = order === "II";
+  const number = (size: 2 | 4, value: number) => {
+    const bytes = Buffer.alloc(size);
+    if (little) bytes.writeUIntLE(value, 0, size);
+    else bytes.writeUIntBE(value, 0, size);
+    return bytes;
+  };
+  const entry = (tag: number, value: number) => [number(2, tag), number(2, 3), number(4, 1), number(2, value), number(2, 0)];
+  const exif = Buffer.concat([Buffer.from(`Exif\0\0${order}`, "latin1"), number(2, 42), number(4, 8), number(2, 2), ...entry(0x0100, 7), ...entry(0x0112, orientation), number(4, 0)]);
+  const length = Buffer.alloc(2);
+  length.writeUInt16BE(exif.length + 2);
+  return Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xe1]), length, exif, jpeg.subarray(2)]);
+}
+
 /** Every tone from dark to light, as a photograph has. */
 export const photo = (width: number, height: number): Buffer => png(width, height, (x, y) => [(255 * x) / width, (255 * y) / height, 128]);
 

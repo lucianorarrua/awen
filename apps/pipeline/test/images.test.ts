@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
-import { imagePreparer } from "../src/images.ts";
-import { UnusableImage, type Image, type PreparedImage } from "../src/ports.ts";
-import { BLACK, CLEAR, FORMATS, inked, photo, png, RED, WHITE } from "./make-image.ts";
+import { checkPreparer, imagePreparer, sizeOf } from "../src/images.ts";
+import { Refusal, UnpreparedImage, UnusableImage, type Image, type PreparedImage } from "../src/ports.ts";
+import { BLACK, CLEAR, FORMATS, inked, photo, png, RED, turned, WHITE } from "./make-image.ts";
 import { tempFolder } from "./run.ts";
 
 const prepare = imagePreparer(process.env);
@@ -81,4 +84,123 @@ test("refuses what is damaged, blank or not what it says", async () => {
     await assert.rejects(prepare({ type, data: FORMATS[type].subarray(0, Math.min(length, 14)) }, false), unusable(/damaged/), type);
   }
   for (const blank of [WHITE, CLEAR]) await assert.rejects(prepare(asPng(png(8, 8, () => blank)), false), unusable(/blank/));
+});
+
+/** What ffmpeg makes of some input. */
+const ffmpeg = (args: string[], input: Buffer) =>
+  new Promise<Buffer>((resolve, reject) => void execFile("ffmpeg", ["-v", "error", ...args, "pipe:1"], { encoding: "buffer", maxBuffer: 1e9 }, (error, output) => (error ? reject(error) : resolve(output))).stdin!.end(input));
+const asJpeg = async (data: Buffer, quality = 2): Promise<Image> => ({ type: "jpg", data: await ffmpeg(["-f", "png_pipe", "-i", "pipe:0", "-c:v", "mjpeg", "-q:v", `${quality}`, "-pix_fmt", "yuvj444p", "-f", "image2pipe"], data) });
+/** The light of each pixel, as an image viewer that knows nothing of cameras sees it. */
+const lightOf = ({ data, type }: Image) => ffmpeg(["-noautorotate", "-f", type === "jpg" ? "jpeg_pipe" : `${type}_pipe`, "-i", "pipe:0", "-pix_fmt", "gray", "-f", "rawvideo"], data);
+
+test("a JPEG that a camera says how to turn is carried upright, and says it no more", async () => {
+  // Dark at the upper left, middle at the upper right and light below, which no turn leaves as it was.
+  const [width, height] = [48, 32];
+  const upright = (x: number, y: number) => (y >= height / 2 ? 200 : x < width / 2 ? 70 : 130);
+  /** Where each pixel of the file goes, by the Exif standard. */
+  const stored: Record<number, (x: number, y: number) => [number, number]> = {
+    2: (x, y) => [width - 1 - x, y],
+    3: (x, y) => [width - 1 - x, height - 1 - y],
+    4: (x, y) => [x, height - 1 - y],
+    5: (x, y) => [y, x],
+    6: (x, y) => [width - 1 - y, x],
+    7: (x, y) => [width - 1 - y, height - 1 - x],
+    8: (x, y) => [y, height - 1 - x],
+  };
+  for (const [orientation, place] of Object.entries(stored)) {
+    const size = Number(orientation) >= 5 ? ([height, width] as const) : ([width, height] as const);
+    const file = await asJpeg(png(...size, (x, y) => Array(3).fill(upright(...place(x, y))) as [number, number, number]));
+    for (const order of ["II", "MM"] as const) {
+      const image: Image = { type: "jpg", data: turned(file.data, Number(orientation), order) };
+      assert.deepEqual(sizeOf(image), { width, height });
+      const prepared = await prepare(image, false);
+      assert.deepEqual(described(prepared), { type: "jpg", width, height, drawing: false, scale: 1 }, orientation);
+      assert.equal(prepared.data.includes("Exif"), false);
+      const light = await lightOf(prepared);
+      for (const [x, y] of [[8, 8], [40, 8], [8, 24], [40, 24]] as const) assert.ok(Math.abs(light[y * width + x]! - upright(x, y)) < 8, `${orientation} at ${x}, ${y}`);
+    }
+  }
+});
+
+test("a JPEG that is upright, or does not say it well, is carried byte by byte", async () => {
+  const { data } = await asJpeg(photo(60, 40));
+  const cut = turned(data, 6);
+  // Where its list starts, far past its end.
+  cut.writeUInt32BE(0xffffff00, 2 + 4 + 6 + 4);
+  for (const file of [turned(data, 1), turned(data, 0), turned(data, 9, "II"), cut]) {
+    const prepared = await prepare({ type: "jpg", data: file }, false);
+    assert.deepEqual([prepared.width, prepared.height], [60, 40]);
+    assert.equal(prepared.data, file);
+  }
+});
+
+test("a turned JPEG that is too large is made smaller upright", async () => {
+  const { data } = await asJpeg(png(5_000, 16, (x) => [x % 256, 128, 128]));
+  const { width, height, scale } = await prepare({ type: "jpg", data: turned(data, 6) }, false);
+  assert.deepEqual([width, height], [13, 4_096]);
+  assert.ok(Math.abs(scale - 0.8192) < 0.01);
+});
+
+/** Thin lines in every direction, with soft edges, and white margins. */
+const lines = png(640, 480, (x, y) => {
+  if (x < 64 || x >= 576 || y < 64 || y >= 416) return WHITE;
+  const light = Math.min(255, 110 * Math.abs(((x * 0.37 + y) % 34) - 3), 110 * Math.abs((Math.hypot(x - 300, y - 200) % 41) - 3));
+  return [light, light, light];
+});
+
+test("a JPEG drawing does not grow because it lost its margins, and keeps its lines", async () => {
+  for (const formula of [true, false]) {
+    const original = await asJpeg(lines, 5);
+    const prepared = await prepare(original, formula);
+    assert.deepEqual([prepared.type, prepared.drawing], ["jpg", true]);
+    assert.ok(prepared.width < 540);
+    assert.ok(prepared.data.length < 1.5 * original.data.length, `${original.data.length} to ${prepared.data.length}`);
+    // The same piece of the original, whose ink may start a little before the lines.
+    const [before, after] = await Promise.all([lightOf(original), lightOf(prepared)]);
+    let best = { mean: Infinity, most: Infinity };
+    for (let top = 48; top <= 64; top++) for (let left = 48; left <= 64; left++) {
+      let [sum, most] = [0, 0];
+      for (let i = 0; i < after.length && sum < best.mean * after.length; i++) {
+        const apart = Math.abs(after[i]! - before[(top + Math.floor(i / prepared.width)) * 640 + left + (i % prepared.width)]!);
+        sum += apart;
+        most = Math.max(most, apart);
+      }
+      if (sum / after.length < best.mean) best = { mean: sum / after.length, most };
+    }
+    assert.ok(best.mean < 1.5 && best.most < 24, JSON.stringify(best));
+  }
+  // What had no loss does not get any.
+  assert.equal((await prepare(asPng(lines), true)).type, "png");
+  // Ink that JPEG leaves no noise around is smaller as a PNG.
+  assert.equal((await prepare({ type: "jpg", data: FORMATS.jpg }, true)).type, "png");
+});
+
+/** An `ffmpeg` that does something else. */
+async function fake(script: string, mode = 0o755, timeLimit?: number) {
+  const folder = await tempFolder();
+  await writeFile(join(folder, "ffmpeg"), `#!/bin/sh\n${script}\n`, { mode });
+  return imagePreparer({ PATH: `${folder}:${process.env.PATH}` }, timeLimit);
+}
+const unprepared = (message: RegExp) => (error: unknown) => error instanceof UnpreparedImage && message.test(error.message);
+const real = `PATH='${process.env.PATH}' exec ffmpeg "$@"`;
+
+test("when ffmpeg fails and the image does not, it says so", async () => {
+  const image = asPng(inked(100, 40, box, BLACK, WHITE));
+  await assert.rejects((await fake("kill -9 $$"))(image, true), unprepared(/ffmpeg was stopped by something else \(SIGKILL\)/));
+  await assert.rejects((await fake("exec sleep 30", 0o755, 200))(image, true), unprepared(/ffmpeg took over 0\.2 seconds/));
+  await assert.rejects((await fake(`case "$*" in *rawvideo*) echo 'no memory' >&2; exit 1;; esac\n${real}`))(image, true), unprepared(/ffmpeg could not write it: no memory/));
+  const folder = await tempFolder();
+  await writeFile(join(folder, "ffmpeg"), "", { mode: 0o644 });
+  await assert.rejects(imagePreparer({ PATH: folder })(image, true), unprepared(/ffmpeg could not start: .*EACCES/));
+  await assert.rejects((await fake("echo 'bad data' >&2; exit 1"))(image, true), unusable(/^it is damaged, or ffmpeg cannot read it$/));
+});
+
+test("finds out beforehand that ffmpeg cannot prepare images", async () => {
+  const refuses = (message: RegExp) => (error: unknown) => error instanceof Refusal && message.test(error.message);
+  await checkPreparer(prepare, ["png", "gif", "webp", "jpg"]);
+  const without = (what: string) => fake(`case "$*" in *${what}*) echo 'Unknown ${what}' >&2; exit 1;; esac\n${real}`);
+  await assert.rejects(checkPreparer(await without("webp_pipe"), ["png", "webp"]), refuses(/^The images cannot be prepared: ffmpeg cannot read WEBP: Unknown webp_pipe$/));
+  await checkPreparer(await without("webp_pipe"), ["png"]);
+  for (const encoder of ["mjpeg", "rgb24"]) await assert.rejects(checkPreparer(await without(encoder), ["png"]), refuses(new RegExp(`^The images cannot be prepared: ffmpeg could not write it: Unknown ${encoder}$`)));
+  await assert.rejects(checkPreparer(imagePreparer({ PATH: await tempFolder() }), []), refuses(/ffmpeg to prepare the images, and it is not installed/));
 });

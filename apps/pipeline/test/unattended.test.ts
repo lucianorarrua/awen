@@ -20,6 +20,7 @@ import { zonos3 } from "../src/zonos3/model.ts";
 import { fakeClaude, type Reply } from "./fake-claude.ts";
 import { alignments, breakTranscriber, installVoice, listened, mishear, requests, scriptAligner } from "./fake-voice.ts";
 import { epub } from "./make-epub.ts";
+import { photo as photoOf } from "./make-image.ts";
 import { openPackage } from "./packages.ts";
 import { run, save, tempFolder, type Options, type Result } from "./run.ts";
 
@@ -308,9 +309,32 @@ test("asks for room for what is left before it starts anything", async () => {
   const options = { translationLanguage: "es", language: undefined, chapters: "all", output, binding: undefined, decoder: undefined } as const;
   const stream = () => Object.assign(new PassThrough(), { isTTY: false, columns: 100, rows: 30, setRawMode() {} });
   await assert.rejects(generate(file, options, tools, { stdin: stream(), stdout: stream(), stderr: stream() }), /^Error: no room$/);
-  // Twelve words, with the titles.
+  // Twelve words, with the titles, and no images.
   assert.deepEqual(asked, [[12 * 45_000, { folder: dirname(output), bytes: 12 * 4_000 }]]);
   assert.deepEqual([await requests(data), await claude.calls()], [{ starts: [], asked: [] }, []]);
+});
+
+test("asks for the room of the images before preparing them, and again with what they take", async () => {
+  const photo = photoOf(200, 100);
+  const { data, output, env } = await prepared();
+  const file = await save(epub({ pages: { "1.xhtml": '<h1>One</h1><p>Alice sat down.</p><img src="a.png"/>' }, files: { "OEBPS/a.png": photo } }));
+  await run(["inspect", file], { data, keys: ["\r"] });
+  await run(["narrator", file, "--choose", "rupert"], { data });
+  const asked: unknown[] = [];
+  const happened: string[] = [];
+  const checkSpace: Progress["checkSpace"] = async (...needs) => {
+    asked.push(needs);
+    happened.push("room");
+    if (asked.length === 2) throw new Refusal("no room");
+  };
+  const real = imagePreparer(env);
+  const tools = { reader: epubReader, progress: { ...progressIn(data), checkSpace }, model: zonos3(data, env), transcriber: parakeet(data, env), aligner: fusealign(data, env), encode: opusEncoder(env), translator: translatorWith(claudeCode(env)), prepare: ((image, formula) => (image.data.equals(photo) && happened.push("prepared"), real(image, formula))) as typeof real };
+  const options = { translationLanguage: "es", language: undefined, chapters: "all", output, binding: undefined, decoder: undefined } as const;
+  const stream = () => Object.assign(new PassThrough(), { isTTY: false, columns: 100, rows: 30, setRawMode() {} });
+  await assert.rejects(generate(file, options, tools, { stdin: stream(), stdout: stream(), stderr: stream() }), /^Error: no room$/);
+  assert.deepEqual(happened, ["room", "prepared", "room"]);
+  const inPackage = { folder: dirname(output), bytes: 4 * 4_000 + photo.length };
+  assert.deepEqual(asked, [[4 * 45_000 + photo.length, inPackage], [4 * 45_000, inPackage]]);
 });
 
 test("passages that only have to be listened to again are not taken for words to say", async () => {

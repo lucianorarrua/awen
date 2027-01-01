@@ -1,5 +1,5 @@
 import { type Element } from "domhandler";
-import { blockOf, childElements, cleanText, elements, findAll, holdsBlocks, isBlock, nameOf, textNodes, textOf, typesOf } from "./markup.ts";
+import { blockOf, childElements, cleanText, elements, findAll, hasScheme, holdsBlocks, isBlock, nameOf, textNodes, textOf, typesOf } from "./markup.ts";
 import { resolve, type Package, type Page } from "./package.ts";
 
 export type Notes = {
@@ -25,7 +25,7 @@ export function findNotes({ pages, contents }: Package): Notes {
 
   const follow = (page: Page, link: Element): { page: Page; element: Element } | undefined => {
     const href = link.attribs.href;
-    if (nameOf(link) !== "a" || !href || /^[a-z]+:/i.test(href)) return undefined;
+    if (nameOf(link) !== "a" || !href || hasScheme(href)) return undefined;
     const target = resolve(page.path, href);
     const found = pages.find((candidate) => candidate.path === target.page);
     const element = found?.ids.get(target.id);

@@ -53,7 +53,7 @@ export function report({ output, asked, numberOf, made, failures, translation, u
   for (const { chapter, reason } of untranslated) say(`The translating of chapter ${numberOf(chapter)} was cut short: ${reason}\n`);
   if (translationStopped) say(`Translating stopped: ${translationStopped}\n`);
   if (incomplete.length) say(`Made without full translation: ${named(incomplete)}.\n`);
-  const left = failures.length > 0 || unreached.length > 0 || unpackaged.length > 0 || incomplete.length > 0 || translationStopped !== undefined;
+  const left = failures.length > 0 || unreached.length > 0 || unpackaged.length > 0 || incomplete.length > 0 || translationStopped !== undefined || leftOut.some(({ again }) => again);
   if (left) say(`To do what is left, run:\n  ${printable(command)}\n`);
 
   reportTranslation(translation, numberOf, say);
@@ -81,12 +81,12 @@ function reportTranslation({ requests, tokens, incomplete }: TranslationRun, num
   }
 }
 
-/** What could not be shown. Another run would not do better, so it does not count as something left to do. */
+/** What could not be shown. Another run would do no better with most of it, and then it does not count as something left to do. */
 function reportLeftOut(leftOut: LeftOut[], numberOf: Outcome["numberOf"], say: Say): void {
   if (!leftOut.length) return;
   const times = new Map<string, number>();
   for (const { chapter, what, reason } of leftOut) {
-    const line = `Chapter ${numberOf(chapter)}  ${printable(clipped(what, SHOWN.text))}: ${printable(reason)}`;
+    const line = `Chapter ${numberOf(chapter)}  ${printable(clipped(what, SHOWN.text))}: ${printable(clipped(reason, SHOWN.text))}`;
     times.set(line, (times.get(line) ?? 0) + 1);
   }
   say(`\n${leftOut.length === 1 ? "One thing that the book shows is" : `${count(leftOut.length)} things that the book shows are`} not in the package:\n`);

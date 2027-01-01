@@ -77,10 +77,14 @@ function partOf(element: Element): Part {
 
 const SPACE: Part = { pieces: [{ text: " " }], kind: "space" };
 
+/** A text that nothing in it can take apart. */
+const ONE_WORD = /^(?:[\p{L}\p{M}\p{N}]+|\p{N}+[.,]\p{N}+)$/u;
+
 /** With brackets, unless it is one thing already. */
 function enclosed(part: Part, always = false): Piece[] {
   if (!part.pieces.length || part.kind === "space") throw new UnsupportedMath("a part of it is empty");
-  if (!always && part.kind !== "row" && part.kind !== "fraction") return part.pieces;
+  const isOne = part.kind === "text" ? part.pieces.every(({ text }) => ONE_WORD.test(text)) : part.kind !== "row" && part.kind !== "fraction";
+  if (!always && isOne) return part.pieces;
   return [{ text: "(" }, ...part.pieces, { text: ")" }];
 }
 

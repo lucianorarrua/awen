@@ -25,6 +25,9 @@ export type Image = { data: Buffer; type: "jpg" | "png" | "gif" | "webp" };
 /** One image cannot be shown, which is no reason to stop. The message says why, to follow its name. */
 export class UnusableImage extends Error {}
 
+/** What prepares images failed, and not the image, so another run may do better. The message says what happened. */
+export class UnpreparedImage extends Error {}
+
 export type SectionContent = {
   title: string;
   /** Whether to propose narrating it. */
@@ -51,7 +54,7 @@ export type Script = Range & { type: "sub" | "sup" };
 export type Line = { text: string; scripts?: Script[] };
 
 /** What a Book shows and does not say. */
-export type Illustration = Picture | Table | Formula;
+export type Illustration = Picture | Table | Formula | LoneCaption;
 export type Picture = {
   type: "image";
   /** Where the image is, for `BookContent.image`. Undefined for a drawing that is not in a file that can be shown. */
@@ -61,6 +64,8 @@ export type Picture = {
   description?: string;
   caption?: Line;
 };
+/** The caption of a figure that shows nothing that could take it, such as one with only text. No package has it. */
+export type LoneCaption = { type: "caption"; caption: Line };
 export type Table = { type: "table"; rows: { cells: Cell[] }[]; caption?: Line };
 /** `columns` and `rows` are how many it takes, when more than one. */
 export type Cell = Line & { header?: true; columns?: number; rows?: number };
@@ -209,7 +214,7 @@ export type ImageDetails = {
 };
 /** An image that was prepared before. */
 export type SavedImage = ImageDetails & { type: Image["type"]; bytes: number; /** Of what is in it, so that two that came out the same are known. */ hash: string; read(): Promise<Buffer> };
-/** Makes an image ready to be shown on the phone. Rejects with `UnusableImage` when it cannot be. */
+/** Makes an image ready to be shown on the phone. Rejects with `UnusableImage` when it cannot be, and with `UnpreparedImage` when that is not its fault. */
 export type PrepareImage = (image: Image, formula: boolean) => Promise<PreparedImage>;
 
 /** How many bytes will be written in a folder. */
