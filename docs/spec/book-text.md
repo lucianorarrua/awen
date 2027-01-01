@@ -27,12 +27,12 @@ The encoding of a page is the first of these that can decode all of it: the byte
 
 The names of encodings are those of the [WHATWG Encoding Standard](https://encoding.spec.whatwg.org/#names-and-labels), where some do not mean what they say: "iso-8859-1" and "us-ascii" are Windows-1252. A name that is not there is ignored. Both declarations are only looked for in the first 1,024 bytes of the page, so a `<meta>` after them is ignored.
 
-Some text is **silent**: it belongs to the Book, and counts for everything below, but is never read aloud. That is:
+Some text is **silent**: it belongs to the Book, and counts for everything below, but is never read aloud as it is written. That is:
 
 - footnotes, and the marks that call them
 - tables, except those that only place text on the page
 - captions of figures
-- formulas written as text (`math`)
+- formulas written as text (`math`), which are only said in words, [once a person has checked how](formulas.md)
 - page numbers of the printed edition
 
 ## Canonical text
@@ -106,10 +106,10 @@ Known mistakes: a picture that shares its paragraph with text, such as one that 
 
 `cases` go from blocks of text to sentences:
 
-- `blocks`: the text of each block, divided into pieces. A piece with `silent` belongs to the Book and is not read aloud.
+- `blocks`: the text of each block, divided into pieces. A piece with `silent` belongs to the Book and is not read aloud as it is written.
 - `canonical`: the canonical text of all of it.
 - `fingerprint`: the fingerprint of that text.
-- `sentences`: every sentence in order, with `at`, its position, and `text`, what is read aloud.
+- `sentences`: every sentence in order, with `at`, its position, and `text`, what is shown, and what is read aloud except for its [formulas](formulas.md).
 
 `pages` go from the pages of an EPUB to canonical text:
 

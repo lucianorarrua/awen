@@ -178,8 +178,10 @@ export type BookNarration = {
   narrator: string;
   decoder: Decoder;
   /** Chapters are known by where they start in the Book. */
-  chapters: { start: number; narrator: string; decoder: Decoder }[];
+  chapters: ChapterRecord[];
 };
+/** Who read a chapter, and what it was last saved as, which older versions of awen did not keep. */
+export type ChapterRecord = { start: number; narrator: string; decoder: Decoder; key?: string };
 
 /** A chapter read aloud, as a Book Package carries it, except for its Contextual Translations. */
 export type NarratedChapter = {

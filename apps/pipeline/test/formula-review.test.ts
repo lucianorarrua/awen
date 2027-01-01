@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fakeClaude } from "./fake-claude.ts";
@@ -8,6 +8,7 @@ import { epub, type EpubOptions } from "./make-epub.ts";
 import { BLACK, CLEAR, inked } from "./make-image.ts";
 import { openPackage, problems } from "./packages.ts";
 import { run, save, tempFolder, withClaude, type Options } from "./run.ts";
+import { layout } from "../src/zonos3/layout.ts";
 
 const ink = (width: number) => inked(60, 40, { left: 5, top: 5, width, height: 20 }, BLACK, CLEAR);
 const files = { "OEBPS/a.png": ink(10), "OEBPS/b.png": ink(20), "OEBPS/blank.png": inked(60, 40, { left: 0, top: 0, width: 0, height: 0 }, BLACK, CLEAR) };
@@ -169,6 +170,43 @@ test("a chapter that was made before its formulas were read stays as it was", as
   assert.deepEqual((await sentences()).map(({ text }) => text), ["One", "Here y1 is small."]);
 });
 
+test("a chapter made before stays in the package until it is made again, also once its formulas are accepted", async () => {
+  const { data, folder, formulas, generate, sentences, output } = await prepared({ One: "<p>She has y<sub>1</sub> now.</p>", Two: "<p>Here z<sub>1</sub> is small.</p>" });
+  const nothing: Typed[] = [asked("1"), [/formula 1\?/, [DOWN, DOWN, DOWN, ENTER]], ACCEPT];
+  await formulas("all", [...nothing, ...nothing]);
+  assert.equal((await generate()).code, 0);
+  const inPackage = async () => (await openPackage(output)).index.contents.map(({ chapter }) => chapter?.durationMs);
+  const before = await inPackage();
+  const broken = join(layout(data).folder, "broken");
+
+  // As when it was made before awen kept what each chapter was saved as.
+  const narration = join(folder, "narration.json");
+  const { chapters, ...rest } = JSON.parse(await readFile(narration, "utf8"));
+  await writeFile(narration, JSON.stringify({ ...rest, chapters: chapters.map(({ key: _, ...chapter }: { key: string }) => chapter) }));
+  await formulas("all", [1, 2].flatMap((): Typed[] => [asked("1"), [/formula 1\?/, ENTER], ACCEPT]));
+  await writeFile(broken, "");
+  const failed = await generate();
+  assert.equal(failed.code, 1);
+  assert.match(failed.out, /The formulas of chapters 1-2 are read otherwise now\. They stay as they were until they are made again\./);
+  assert.match(failed.out, /Made 1 of 2 chapters: 2\.[^]*Chapter 1 {2}One[^]*It stays as an earlier run made it[^]*The package still has chapter 1 as it was made before, until it is made again\./);
+  const after = await inPackage();
+  assert.equal(after[0], before[0]);
+  assert.notEqual(after[1], before[1]);
+  await rm(broken);
+  const last = await generate();
+  assert.equal(last.code, 0, last.out);
+  assert.doesNotMatch(last.out, /made before/);
+  assert.notEqual((await inPackage())[0], before[0]);
+  assert.equal((await sentences()).length, 4);
+
+  // One that was made with a reading stays too, when the reading changes.
+  const made = await inPackage();
+  await formulas("1", [asked("1"), [/formula 1\?/, [DOWN, DOWN, ENTER]], ACCEPT]);
+  await writeFile(broken, "");
+  assert.equal((await generate()).code, 1);
+  assert.deepEqual(await inPackage(), made);
+});
+
 test("a chapter that waits stays with the voice that read it, when there is another Narrator now", async () => {
   const { file, data, folder, generate, sentences } = await prepared({ One: "<p>Here y<sub>1</sub> is small.</p>", Two: "<p>She slept.</p>" });
   // What is accepted as no formula is said as it was before formulas were read.
@@ -211,6 +249,62 @@ test("one that is refused is found by halves", async () => {
   const result = await formulas("1");
   assert.match(result.out, /1 formula got no reading/);
   assert.deepEqual((await claude.calls()).map(({ input }) => input.formulas.length), [3, 2, 1, 1, 1]);
+});
+
+/** So many formulas as text, each one different. */
+const many = (amount: number, letter: string) => `<p>${Array.from({ length: amount }, (_, i) => `${letter}<sub>${i}</sub>`).join(" and ")}.</p>`;
+
+test("after many requests without a usable answer it stops and says so, and only chapters answered whole can be accepted", async () => {
+  const { claude, folder, formulas } = await prepared({ Zero: "<p>Here z<sub>1</sub> is small.</p>", One: many(14, "x"), Two: "<p>Here y<sub>1</sub> is small.</p>" });
+  await claude.plan({ flagged: "x[01]\\b" });
+  const result = await formulas("all", [ACCEPT]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /^12 requests in a row got no answer that can be used, so no more is asked in this run\. Run the same command again/);
+  const calls = await claude.calls();
+  assert.equal(calls.length, 13);
+  const [, without, left] = /\n(\d+) formulas got no reading that can be used\.\n(\d+) formulas are still to be asked for\./.exec(result.out)!;
+  // The one of the first chapter is the only one with a reading.
+  assert.equal(Number(without) + Number(left), 15);
+  assert.ok(Number(left) > 1);
+  assert.match(result.out, /Accepted the formulas of chapter 1\./);
+  assert.doesNotMatch(result.out, /Chapter [23]/);
+  const saved = async () => Object.keys(JSON.parse(await readFile(join(folder, "formulas.json"), "utf8")).formulas).length;
+  assert.equal(await saved(), 1);
+  assert.match(await readFile(join(folder, "formulas.html"), "utf8"), /Its reading was not asked for yet/);
+
+  // The same command goes on with those that are left, and with no other.
+  await claude.plan({});
+  const again = await formulas("all", [ACCEPT, ACCEPT, ACCEPT]);
+  assert.equal(again.code, 0, again.err);
+  const asked = (await claude.calls()).slice(calls.length).flatMap(({ input }) => input.formulas);
+  assert.equal(asked.length, Number(left));
+  assert.equal(await saved(), 16);
+});
+
+test("without a terminal it also fails when it gave up, and does not when nothing was left to ask", async () => {
+  const one = await prepared({ One: many(14, "x"), Two: "<p>Here y<sub>1</sub> is small.</p>" });
+  await one.claude.plan({ flagged: "x[01]\\b" });
+  const stopped = await one.formulas();
+  assert.equal(stopped.code, 1);
+  assert.match(stopped.out, /Nothing was accepted/);
+  // Seven and five requests, and the last one is for the last formula.
+  const other = await prepared({ One: many(4, "x"), Two: many(3, "y") });
+  await other.claude.plan({ flagged: "[xy]\\d" });
+  const whole = await other.formulas();
+  assert.deepEqual([whole.code, whole.err, (await other.claude.calls()).length], [0, "", 12]);
+  assert.match(whole.out, /7 formulas got no reading/);
+});
+
+test("images are prepared only to ask about them, and the page shows the others as they are in the book", async () => {
+  const { claude, formulas, page } = await prepared();
+  const first = await formulas("all", [ACCEPT, ACCEPT]);
+  assert.match(first.out, /0 of 2 images prepared/);
+  assert.equal((await page()).match(/<img /g)!.length, 2);
+  await writeFile(join(claude.folder, "ffmpeg"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const again = await formulas("all", [ACCEPT, ACCEPT]);
+  assert.deepEqual([again.code, again.err], [0, ""]);
+  assert.doesNotMatch(again.out, /images prepared/);
+  assert.ok((await page()).includes(files["OEBPS/a.png"].toString("base64")));
 });
 
 test("at the plan's limit it keeps what came, and the same command goes on", async () => {

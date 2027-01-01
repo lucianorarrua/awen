@@ -27,7 +27,7 @@ Then it prepares the [images](#images-tables-and-formulas) of the chapters. How 
 1. What is left of the chapter is [translated](#translating).
 2. The Narrator reads it, [sentence by sentence](narration.md#passages), and each passage is [checked against its text](narration.md#checking-what-was-said).
 3. When all its passages are said, [each word is placed](narration.md#placing-the-words) in its audio.
-4. The finished chapter is kept in the data folder, and in `narration.json` who read it.
+4. The finished chapter is kept in the data folder, and in `narration.json` who read it and what it was kept as.
 5. The package is written again with every chapter of this command that is finished, whichever run made it. So each one can be taken to the phone while the rest is being made: importing the package again adds the new ones.
 
 A chapter with formulas is only made once a person has [checked how they are read](formulas.md). Until then it [waits](formulas.md#generating), and the others go on.
@@ -60,7 +60,7 @@ At the end it says, about the chapters that were asked for and not only those of
 
 - how many are made, and where the package is, with its size
 - which [wait](formulas.md#generating) for their formulas to be checked, and the command for it
-- which failed and why, and, when the run ended early, which were not reached and which are finished but not in a package that it wrote
+- which failed and why, which are in the package as they were made [before their formulas were read as now](formulas.md#generating), and, when the run ended early, which were not reached and which are finished but not in a package that it wrote
 - the chapters whose translating was cut short and why, why translating stopped for good, if it did, and which chapters were made without full translation, because of any of those or because their requests ran out before some sentences had their turn
 - when any of those left something to do, or an image that [another run could prepare](#images-tables-and-formulas), the command that does it
 - how many requests the translation took and how many tokens they read and wrote, and the sentences that are not fully translated

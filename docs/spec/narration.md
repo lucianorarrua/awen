@@ -89,11 +89,11 @@ Any other word that is added, left out or changed is a difference.
 A transcriber may write a formula where the voice read it in words. So inside a [reading](formulas.md), and nowhere else, these are also the same. In the cases, `readings` has them, with each reading between ⟦ and ⟧:
 
 - Powers in any way of writing them, such as "x²", "x^2" and "x squared", or "x⁵" and "x to the fifth".
-- `/` and "over" or "divided by", and a minus sign between two terms, such as "n-1" or "2^-k", and "minus". When nothing separates them, one of the two is a single letter or a number.
+- `/` and "over" or "divided by", `*` or `·` and "times", and a minus sign, such as the one of "n-1", "2^-k" or "x = -y", and "minus". When nothing separates the two terms around it, one of them is a single letter or a number.
 - Greek letters and their names, and the signs `∞ ± ≈ ≠` and the words that say them.
 - A letter and a word that sounds like its name, such as "C" and "see", or "r" and "are".
 
-Between two words of a reading, a `/` or a `^` that was not read is a difference.
+A sign that was heard and is not in the reading is always a difference, since a wrong sign is the mistake that matters most in a formula: between two of its words, joined to them or apart, such as "x-y", "x - y" or "2/3" for "x y" or "two three", and just before the first one, such as "-x" for "x". So a reading that was said well and written with a hyphen is said again. Only a hyphen that the reading has too, as in "n-dimensional", is not a sign.
 
 ## Placing the words
 

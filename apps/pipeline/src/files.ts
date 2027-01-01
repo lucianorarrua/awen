@@ -138,7 +138,7 @@ async function readIfThere(path: string): Promise<Buffer | undefined> {
 function parseNarration(text: string): BookNarration | undefined {
   try {
     const { version, narrator, decoder, chapters } = JSON.parse(text);
-    const valid = (one: BookNarration["chapters"][number] | BookNarration) => typeof one.narrator === "string" && DECODERS.includes(one.decoder);
+    const valid = (one: BookNarration["chapters"][number] | BookNarration) => typeof one.narrator === "string" && DECODERS.includes(one.decoder) && (!("key" in one) || typeof one.key === "string");
     const all = version === NARRATION_VERSION && valid({ narrator, decoder, chapters }) && chapters.every(valid);
     return all ? { narrator, decoder, chapters } : undefined;
   } catch {

@@ -1,5 +1,5 @@
 import { type Book, type Section } from "./book.ts";
-import { numbersIn, type Chapters } from "./chapter-numbers.ts";
+import { asRanges, numbersIn, type Chapters } from "./chapter-numbers.ts";
 import { savedAnswer } from "./choice.ts";
 import { choose, type Terminal } from "./choose.ts";
 import { languageTag } from "./language.ts";
@@ -44,3 +44,8 @@ export async function chosenBefore({ fingerprint, sections }: Book, progress: Pr
 
 /** A path as it can be pasted in a shell. */
 export const quoted = (path: string): string => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
+
+/** The command to check the formulas of some chapters. */
+export function commandToReview(path: string, numbers: number[], count: number, language: string | undefined): string {
+  return `awen formulas ${quoted(path)} --chapters ${numbers.length === count ? "all" : asRanges(numbers)}${language ? ` --language ${quoted(language)}` : ""}`;
+}

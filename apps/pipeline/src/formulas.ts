@@ -3,7 +3,7 @@ import { countWords, type Section } from "./book.ts";
 import type { SpokenForms } from "./chapter.ts";
 import { unlessUnusable } from "./illustrations.ts";
 import { type BookContent, type FormulaDecision, type FormulaDecisions, type Illustration, type Image, type Line, type Picture, type Range, type Script } from "./ports.ts";
-import { NOTICE, spokenForm, type Spoken } from "./spoken-form.ts";
+import { NOTICE, spokenForm, type Sayings, type Spoken } from "./spoken-form.ts";
 
 /** A reading with more words than this is hard to follow by ear, so the notice is proposed instead. It is about nine seconds. */
 const LONG = 25;
@@ -159,7 +159,7 @@ function pieceAround(script: Range, characters: string[], pairs: ReadonlyMap<num
 /** Two letters that are more often a word with the mark of a note than two variables. */
 const SHORT_WORDS = new Set("am an as at be by do go he if in is it me my no of oh on or so to up us we".split(" "));
 /** They are raised to a power like a variable. */
-const NAMES = new Set("sin cos tan cot sec csc sinh cosh tanh log ln lg exp det dim ker max min km cm mm nm in ft yd mi min sec kg".split(" "));
+const NAMES = new Set("sin cos tan cot sec csc sinh cosh tanh log ln lg exp det dim ker max min km cm mm nm ft yd mi sec kg".split(" "));
 
 /** Whether something raised is the mark of a note, the end of an ordinal or of an abbreviation, or a trademark, and not part of a formula. */
 function isMark(characters: string[], { from, to, type }: Script, previous: Script | undefined): boolean {
@@ -176,13 +176,14 @@ function isMark(characters: string[], { from, to, type }: Script, previous: Scri
   if (/\s/.test(before)) return !/^[a-z]$/.test(raised) && !/[\p{L}\p{N}]/u.test(characters[to] ?? " ");
   if (/[.,;:!?…"'”’»]/u.test(before)) return true;
   const plain = word.toLowerCase();
+  // A unit after a number, and a word anywhere else.
+  if (plain === "in" && /\d\s?$/.test(characters.slice(Math.max(start - 2, 0), start).join(""))) return false;
   return !NAMES.has(plain) && ([...plain].length > 2 || SHORT_WORDS.has(plain));
 }
 
 /** How the sentences of a chapter are said, by their position. Only those where a formula is said are here. */
 export function spokenForms({ blocks }: Section, formulas: FoundFormula[], decisions: FormulaDecisions): SpokenForms {
-  type Saying = { before: string[]; inside: (Range & { say: string })[]; after: string[] };
-  const sayings = new Map<number, Saying>();
+  const sayings = new Map<number, Required<Sayings>>();
   for (const { at, where, say } of sayingsIn(formulas, decisions)) {
     const own = sayings.get(at) ?? { before: [], inside: [], after: [] };
     sayings.set(at, own);

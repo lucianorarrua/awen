@@ -148,9 +148,13 @@ function matcher(written: SpokenWord[], heard: SpokenWord[]) {
       if (one.long) for (const count of longRuns(one, said, j)) found(1, count);
     }
     if (one?.optional) found(1, 0);
-    // Between two words of a reading, a sign such as "/" is something that was said.
-    if (other?.optional && !(other.formula && inReading && written[i]?.reading)) found(0, 1);
+    if (other?.optional && !isSignOf(other, written[i], inReading)) found(0, 1);
   };
+}
+
+/** Whether something heard before a word is a sign that belongs to its reading, and so was said: between two of its words, or just before the first. A hyphen that the reading has too is not one. */
+function isSignOf({ formula, leads }: SpokenWord, next: SpokenWord | undefined, inReading: boolean): boolean {
+  return !!formula && !!next?.reading && (inReading || !!leads) && !(next.joined && formula.forms.includes("minus"));
 }
 
 function meet(some: Set<string>, others: Set<string>): boolean {

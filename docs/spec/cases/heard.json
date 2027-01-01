@@ -183,7 +183,13 @@
       ["Take ⟦r squared⟧ of them.", "Take are squared of them."],
       ["Take ⟦y sub t⟧ of them.", "Take why sub tea of them."],
       ["It is and/or, ⟦x squared⟧.", "It is and/or, x squared."],
-      ["Sum ⟦x sub i⟧ over an x-axis.", "Sum x sub I over an x-axis."]
+      ["Sum ⟦x sub i⟧ over an x-axis.", "Sum x sub I over an x-axis."],
+      ["Take ⟦x minus y⟧ or ⟦x to y⟧.", "Take x-y or x-y."],
+      ["Take ⟦x equals minus y⟧ of them.", "Take x = -y of them."],
+      ["Take ⟦minus x⟧ of them.", "Take -x of them."],
+      ["Take ⟦x times y⟧ of them.", "Take x*y of them."],
+      ["Take ⟦two over three⟧ or ⟦two thirds⟧.", "Take 2/3 or 2/3."],
+      ["Take ⟦n-dimensional x⟧ of them.", "Take n-dimensional x of them."]
     ],
     "differ": [
       { "text": "Then ⟦x squared⟧ is small.", "heard": "Then x cubed is small.", "differs": [["squared", "cubed"]] },
@@ -193,7 +199,16 @@
       { "text": "Take ⟦C sub n⟧ of them.", "heard": "Take be sub n of them.", "differs": [["C", "be"]] },
       { "text": "We r here, and ⟦x squared⟧ too.", "heard": "We are here, and x squared too.", "differs": [["r", "are"]] },
       { "text": "The x2 is big, and ⟦x squared⟧ too.", "heard": "The x squared is big, and x squared too.", "differs": [["2", "squared"]] },
-      { "text": "The pi is big, and ⟦pi⟧ too.", "heard": "The π is big, and π too.", "differs": [["pi", "π"]] }
+      { "text": "The pi is big, and ⟦pi⟧ too.", "heard": "The π is big, and π too.", "differs": [["pi", "π"]] },
+      { "text": "Take ⟦x y⟧ of them.", "heard": "Take x-y of them.", "differs": [["", "-"]] },
+      { "text": "Take ⟦x y⟧ of them.", "heard": "Take x - y of them.", "differs": [["", "-"]] },
+      { "text": "Take ⟦x two⟧ of them.", "heard": "Take x-2 of them.", "differs": [["", "-"]] },
+      { "text": "Take ⟦A B⟧ of them.", "heard": "Take A-B of them.", "differs": [["", "-"]] },
+      { "text": "Take ⟦x equals y⟧ of them.", "heard": "Take x = -y of them.", "differs": [["", "-"]] },
+      { "text": "Take ⟦x⟧ of them.", "heard": "Take -x of them.", "differs": [["", "-"]] },
+      { "text": "Take ⟦one⟧ of them.", "heard": "Take ±1 of them.", "differs": [["", "±"]] },
+      { "text": "Take ⟦two three⟧ of them.", "heard": "Take 2/3 of them.", "differs": [["two three", "2/3"]] },
+      { "text": "Take ⟦x y⟧ of them.", "heard": "Take x*y of them.", "differs": [["", "*"]] }
     ]
   }
 }

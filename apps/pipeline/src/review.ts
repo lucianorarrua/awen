@@ -10,8 +10,9 @@ import { formulaPage, heardAs, type Reviewed, type ReviewedChapter } from "./for
 import { aroundIn, checkedReading, readingsOf, type Proposals, type ShownFormula } from "./formula-readings.ts";
 import { formulaFinder, sayingFor, type FoundFormula } from "./formulas.ts";
 import { unlessUnusable } from "./illustrations.ts";
-import { chaptersAsked, chosenBefore, languageOf, quoted } from "./chapters.ts";
+import { chaptersAsked, chosenBefore, commandToReview, languageOf } from "./chapters.ts";
 import { printable } from "./listing.ts";
+import { usage } from "./report.ts";
 import { Refusal, UnpreparedImage, type BookReader, type FlattenImage, type FormulaDecision, type FormulaDecisions, type FormulaReader, type Image, type Progress } from "./ports.ts";
 import { NOTICE } from "./spoken-form.ts";
 
@@ -52,7 +53,7 @@ export async function reviewFormulas(path: string, options: FormulasOptions, { r
   // Before looking at any image, which takes longer.
   if (pending.size) await cleaningUp(() => formulaReader.close(), () => formulaReader.check());
 
-  const found = await withImages(inText, flatten);
+  const found = await withImages(inText, pending, { flatten, stdout });
   if (!found.length) {
     stdout.write(`${numbers.length === 1 ? "This chapter has" : "These chapters have"} no formulas.\n`);
     return 0;
@@ -100,26 +101,38 @@ export async function reviewFormulas(path: string, options: FormulasOptions, { r
   return failure ? 1 : 0;
 }
 
-/** The command to check the formulas of some chapters. */
-export function commandToReview(path: string, numbers: number[], count: number, language: string | undefined): string {
-  return `awen formulas ${quoted(path)} --chapters ${numbers.length === count ? "all" : asRanges(numbers)}${language ? ` --language ${quoted(language)}` : ""}`;
+/** How many images are prepared at once. */
+const AT_ONCE = 4;
+
+/** The chapters with formulas that can be seen, and each image as it will be sent. Those that are not pending were seen before, when they were asked for, and take long to prepare. */
+async function withImages(chapters: { number: number; chapter: Section; formulas: FoundFormula[] }[], pending: ReadonlySet<string>, { flatten, stdout }: { flatten: FlattenImage; stdout: Terminal["stdout"] }) {
+  const images = new Map(chapters.flatMap(({ formulas }) => formulas.flatMap(({ key, image }): [string, Image][] => (image && pending.has(key) ? [[key, image]] : []))));
+  const flattened = new Map<string, Image | undefined>();
+  const left = [...images];
+  try {
+    while (left.length) {
+      if (stdout.isTTY) stdout.write(`\r\x1b[K  ${flattened.size} of ${images.size} images prepared`);
+      await Promise.all(left.splice(0, AT_ONCE).map(async ([key, image]) => flattened.set(key, await flatten(image).catch(notPrepared))));
+    }
+  } finally {
+    if (images.size) clearLine(stdout);
+  }
+  // One that is blank or damaged is not shown, so it is not read.
+  const isSeen = ({ key }: FoundFormula) => !images.has(key) || flattened.get(key) !== undefined;
+  return chapters
+    .map(({ number, chapter, formulas }) => ({
+      number,
+      chapter,
+      formulas: formulas.filter(isSeen).map((formula): ShownFormula => {
+        const flat = flattened.get(formula.key);
+        return { ...formula, ...(flat && { flat }) };
+      }),
+    }))
+    .filter(({ formulas }) => formulas.length);
 }
 
-/** The chapters with formulas that can be seen, and how each image is seen. */
-async function withImages(chapters: { number: number; chapter: Section; formulas: FoundFormula[] }[], flatten: FlattenImage) {
-  const flattened = new Map<string, Image | undefined>();
-  const found: { number: number; chapter: Section; formulas: ShownFormula[] }[] = [];
-  for (const { number, chapter, formulas } of chapters) {
-    const shown: ShownFormula[] = [];
-    for (const formula of formulas) {
-      if (formula.image && !flattened.has(formula.key)) flattened.set(formula.key, await flatten(formula.image).catch(notPrepared));
-      const flat = flattened.get(formula.key);
-      // One that is blank or damaged is not shown, so it is not read.
-      if (formula.line || flat) shown.push({ ...formula, ...(flat && { flat }) });
-    }
-    if (shown.length) found.push({ number, chapter, formulas: shown });
-  }
-  return found;
+function clearLine(stdout: Terminal["stdout"]): void {
+  if (stdout.isTTY) stdout.write("\r\x1b[K");
 }
 
 function notPrepared(error: unknown): undefined {
@@ -142,15 +155,12 @@ async function ask(found: { chapter: Section; formulas: ShownFormula[] }[], pend
   })).filter(({ formulas }) => formulas.length);
   if (!toAsk.length) return undefined;
   const images = toAsk.flatMap(({ formulas }) => formulas.filter(({ flat }) => flat)).length;
-  const clearLine = () => {
-    if (stdout.isTTY) stdout.write("\r\x1b[K");
-  };
   stdout.write(`${formulaReader.notice}\nAsking how to read ${asked.size} ${asked.size === 1 ? "formula" : "formulas"}, ${images} of them as ${images === 1 ? "an image" : "images"}.\n`);
   let failure: { error: unknown } | undefined;
   await cleaningUp(
     () => {
       formulaReader.close();
-      clearLine();
+      clearLine(stdout);
     },
     async () => {
       for (const { chapter, formulas } of toAsk) {
@@ -161,9 +171,12 @@ async function ask(found: { chapter: Section; formulas: ShownFormula[] }[], pend
     },
   ).catch((error: unknown) => (failure = { error }));
   const { requests, tokens } = readings.used();
-  stdout.write(`Made ${requests} ${requests === 1 ? "request" : "requests"}, which read ${tokens.input.toLocaleString("en")} tokens and wrote ${tokens.output.toLocaleString("en")}.\n`);
-  const without = [...asked].filter((key) => readings.proposals.get(key)?.isFormula === undefined).length;
+  stdout.write(`Made ${usage(requests, tokens)}.\n`);
+  const answers = [...asked].map((key) => readings.proposals.get(key));
+  const without = answers.filter((answer) => answer && answer.isFormula === undefined).length;
   if (without) stdout.write(`${without} ${without === 1 ? "formula" : "formulas"} got no reading that can be used.\n`);
+  const left = answers.filter((answer) => !answer).length;
+  if (left) stdout.write(`${left} ${left === 1 ? "formula is" : "formulas are"} still to be asked for.\n`);
   return failure;
 }
 
@@ -172,7 +185,8 @@ function reviewed(number: number, chapter: Section, formulas: ShownFormula[], de
   const around = aroundIn(chapter);
   const all = formulas.map((formula, i): Reviewed => {
     const decided = decisions[formula.key];
-    return { number: i + 1, formula, ...around(formula), decision: decided ?? decisionFrom(proposals.get(formula.key)), accepted: decided !== undefined };
+    const proposed = proposals.get(formula.key);
+    return { number: i + 1, formula, ...around(formula), decision: decided ?? decisionFrom(proposed), accepted: decided !== undefined, asked: decided !== undefined || proposed !== undefined };
   });
   const lacks = ({ decision, accepted }: Reviewed) => !accepted && !decision.reading && decision.say !== "nothing";
   return { number, title: chapter.title, formulas: [...all.filter(lacks), ...all.filter((one) => !lacks(one))] };

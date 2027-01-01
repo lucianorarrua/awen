@@ -4,7 +4,7 @@ import { chapterKeys, findingsOf, narrateChapter, type SpokenForms } from "./cha
 import type { Terminal } from "./choose.ts";
 import { USUAL, type stopwatch, type Work } from "./estimate.ts";
 import { FIRST_SEED, narrationWith, passageKey, type ReadBy, type Told } from "./narration.ts";
-import type { Aligner, Encode, FinishedChapter, NarrationModel, Progress, Transcriber } from "./ports.ts";
+import type { Aligner, ChapterRecord, Encode, FinishedChapter, NarrationModel, Progress, Transcriber } from "./ports.ts";
 import { estimator } from "./progress-line.ts";
 
 type Tools = { model: NarrationModel; transcriber: Transcriber; aligner: Aligner; encode: Encode; progress: Progress; watch: Awaited<ReturnType<typeof stopwatch>> };
@@ -13,8 +13,8 @@ type Tools = { model: NarrationModel; transcriber: Transcriber; aligner: Aligner
  * Makes finished chapters of one Book, read in one way, and finds those that were made before.
  * @param names the words that the Book uses as names
  */
-export function chapterMaker({ model, transcriber, aligner, encode, progress, watch }: Tools, reading: ReadBy, { names, spoken }: { names: ReadonlySet<string>; spoken: SpokenForms }, stdout: Terminal["stdout"]) {
-  const { fingerprint, voice, decoder } = reading;
+export function chapterMaker({ model, transcriber, aligner, encode, progress, watch }: Tools, readBy: ReadBy, { names, spoken }: { names: ReadonlySet<string>; spoken: SpokenForms }, stdout: Terminal["stdout"]) {
+  const { fingerprint, voice, decoder } = readBy;
   const keysFor = (by: Pick<ReadBy, "voice" | "decoder">) => chapterKeys({ ...by, model, transcriber, aligner, names });
   const keyOf = keysFor({ voice, decoder });
   const narrating: Work = { by: `${model.id} ${decoder} ${transcriber.id}`, usual: USUAL.narrating[decoder] };
@@ -23,8 +23,28 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
   const took = { aligning: 0, checking: 0 };
   let line = estimator([], stdout);
 
-  /** Read as this one is made for, unless it says another way. */
-  const saved = (chapter: Section, by?: Pick<ReadBy, "voice" | "decoder">): Promise<FinishedChapter | undefined> => progress.loadChapter(fingerprint, (by ? keysFor(by) : keyOf)(chapter, spoken));
+  const savedAs = (chapter: Section) => keyOf(chapter, spoken);
+  const saved = (chapter: Section): Promise<FinishedChapter | undefined> => progress.loadChapter(fingerprint, savedAs(chapter));
+  /**
+   * What was made of a chapter before its formulas were read as they are now, whoever read it.
+   * @param last what is kept about the last time that it was made
+   */
+  const savedBefore = async (chapter: Section, last: ChapterRecord | undefined): Promise<{ made: FinishedChapter; record: ChapterRecord } | undefined> => {
+    const { start } = chapter;
+    const now = { start, narrator: voice, decoder };
+    const records: ChapterRecord[] = [
+      ...(last?.key ? [last] : []),
+      // Without any reading, as it was made before there were any.
+      { ...now, key: keyOf(chapter) },
+      ...(last ? [{ ...last, key: keysFor({ voice: last.narrator, decoder: last.decoder })(chapter) }] : []),
+    ];
+    for (const record of records) {
+      const made = await progress.loadChapter(fingerprint, record.key!);
+      // Another copy of the book may have been divided differently.
+      if (made && hasSentencesOf(made, chapter)) return { made, record };
+    }
+    return undefined;
+  };
   /** What the voice says of some chapters, sentence by sentence. */
   const saidIn = (chapters: Section[]) => chapters.flatMap(({ blocks }) => blocks.flat()).map((sentence) => ({ text: spoken.get(sentence.at)?.text ?? sentence.text }));
   const closeSpeech = () => {
@@ -35,7 +55,9 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
 
   return {
     took,
+    savedAs,
     saved,
+    savedBefore,
     /**
      * Says which chapters `make` will be asked for, and returns how many words of them have to be said, and all the work they
      * need. Of those that were finished before, that is only the words of what the aligner could not work with.
@@ -56,7 +78,7 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
     async make(chapter: Section): Promise<FinishedChapter> {
       const told: Told[] = [];
       let aligned: AlignedChapter | undefined;
-      const said = narrationWith(model, progress, reading, {
+      const said = narrationWith(model, progress, readBy, {
         transcriber,
         names,
         onPassage(passage) {
@@ -79,7 +101,7 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
       });
       try {
         const narrated = await narrateChapter(chapter, narration, encode, spoken);
-        await progress.saveChapter(fingerprint, keyOf(chapter, spoken), { ...narrated, findings: findingsOf(narrated, told, aligned!) });
+        await progress.saveChapter(fingerprint, savedAs(chapter), { ...narrated, findings: findingsOf(narrated, told, aligned!) });
       } catch (error) {
         line.skip(saidIn([chapter]).slice(told.length));
         // A server that stopped is only started again once it is closed.
@@ -103,4 +125,10 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
       aligner.close();
     },
   };
+}
+
+/** Whether a finished chapter says the same sentences, in the same blocks. */
+function hasSentencesOf({ blocks }: FinishedChapter, chapter: Section): boolean {
+  const listed = (all: { at: number; text: string }[][]) => JSON.stringify(all.map((block) => block.map(({ at, text }) => [at, text])));
+  return listed(blocks.map(({ sentences }) => sentences)) === listed(chapter.blocks);
 }

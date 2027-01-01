@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { countWords, type Section } from "./book.ts";
 import type { FoundFormula } from "./formulas.ts";
-import { UnusableAnswer, type FormulaReader, type Image, type Progress, type ProposedReading, type Tokens } from "./ports.ts";
+import { Refusal, UnusableAnswer, type FormulaReader, type Image, type Progress, type ProposedReading, type Tokens } from "./ports.ts";
 
 /** Goes up when the same formula would be asked for otherwise, or its answer checked otherwise. What was proposed before is then asked again. */
 const VERSION = 1;
@@ -17,7 +17,7 @@ const MOST_WORDS = 60;
 /** In UTF-16 units. Longer than any reading, and looked at before anything else. */
 const MOST_LENGTH = 2_000;
 
-/** A formula of a chapter, with its image as it can be sent and shown. */
+/** A formula of a chapter, with its image as it is sent when it is asked for. */
 export type ShownFormula = FoundFormula & { flat?: Image };
 export type Proposals = Map<string, ProposedReading>;
 
@@ -64,11 +64,12 @@ export function readingsOf({ fingerprint, title, reader, progress }: Job) {
       if (saved) proposals.set(formula.key, saved);
       return saved !== undefined;
     },
-    /** What each formula of a chapter is proposed to be read as. One that is not there got no turn. Rejects as `LanguageModel.ask` does, except for an answer that cannot be used. */
+    /** What each formula of a chapter is proposed to be read as. One that is not there has not been answered for good. Rejects as `LanguageModel.ask` does, except for an answer that cannot be used: after many of those in a row, in any chapters, it rejects with a `Refusal` if there is something left to ask. */
     async ask(chapter: Section, formulas: ShownFormula[], onAnswer: (done: number) => void): Promise<void> {
       const around = aroundIn(chapter);
       const groups = batchesOf(formulas).map((group) => ({ group, tries: 0 }));
-      while (groups.length && wasted < WASTED) {
+      while (groups.length) {
+        if (wasted >= WASTED) throw new Refusal(`${WASTED} requests in a row got no answer that can be used, so no more is asked in this run. Run the same command again to ask for the formulas that are left.`);
         const { group, tries } = groups.shift()!;
         const answers = await ask(chapter, group, around);
         const again: ShownFormula[] = [];
