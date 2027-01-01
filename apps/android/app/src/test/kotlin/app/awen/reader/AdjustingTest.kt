@@ -2,6 +2,7 @@ package app.awen.reader
 
 import android.content.ComponentName
 import android.os.Looper
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -467,5 +468,23 @@ class AdjustingTest {
         val back = compose.onNode(hasText("Back to where you set it")).getUnclippedBoundsInRoot()
         val speed = control("Speed: 1x").getUnclippedBoundsInRoot()
         assertTrue("$told $back $speed", told.top.value >= 0 && told.bottom <= back.top && back.bottom <= speed.top)
+    }
+
+    private fun statusBarShown() = compose.runOnIdle { compose.activity.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.statusBars()) }
+
+    @Test
+    fun `the status bar is there while the voice is paused`() {
+        show()
+
+        assertTrue(statusBarShown())
+    }
+
+    /** It would be over the page and over the dock at once, and no color of its icons can be seen on both. */
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side there is no status bar`() {
+        show()
+
+        assertFalse(statusBarShown())
     }
 }

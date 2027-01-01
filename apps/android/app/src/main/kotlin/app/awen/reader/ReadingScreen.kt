@@ -806,10 +806,12 @@ private fun Following(
         // request of a window still being made, as after a rotation, so it asks again on the focus and while it shows.
         val focused = LocalWindowInfo.current.isWindowFocused
         val barShows = WindowInsets.areStatusBarsVisible
-        LaunchedEffect(barShown, focused, barShows) {
+        // On its side it would be over the page and the dock at once, and no color of its icons can be seen on both.
+        val statusShown = barShown && !sideways
+        LaunchedEffect(statusShown, focused, barShows) {
             val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
             val bars = WindowCompat.getInsetsController(window, view)
-            if (barShown) bars.show(ViewInsets.Type.statusBars()) else bars.hide(ViewInsets.Type.statusBars())
+            if (statusShown) bars.show(ViewInsets.Type.statusBars()) else bars.hide(ViewInsets.Type.statusBars())
         }
         DisposableEffect(Unit) {
             onDispose {

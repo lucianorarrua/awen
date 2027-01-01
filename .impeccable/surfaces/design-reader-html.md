@@ -41,7 +41,7 @@ related_targets: ["design/index.html"]
 - **Small and large.** The panel's type stops growing where the dock's does, and it never takes more than 62% of the height, so the page stays in sight at any font scale; what does not fit scrolls inside. On its side the panel stands on the right and the page reflows into the width left.
 - **Library and back.** The control on the left of the top bar and Back lead to the Library, which then offers to continue this Book. At a missing chapter, the link leads to the Book's chapters, where it can be imported.
 - **Top bar.** The way to the Library, the title, the share heard, the minutes left and the settings appear only while the voice is not leading: paused, or scrolled away. Looking something up while the voice leads does not bring it, because it could fall on what was touched.
-- **System bars.** The status bar hides while the voice leads and comes back with the top bar, so no clock sits over the moving text. The page, the top bar and the dock keep clear of the camera and the navigation bar. `?bars` draws them.
+- **System bars.** The status bar hides while the voice leads and comes back with the top bar, so no clock sits over the moving text. On its side it stays hidden: it would lie over the page and the dock at once, and no color of its icons can be seen on both. The page, the top bar and the dock keep clear of the camera and the navigation bar. `?bars` draws them.
 - **Back** closes the settings, then the choices, then the card of a word, then an open translation, and only then leaves the Book.
 - **Chapters** follow one another, and a new one comes in with its title. At a missing one the voice stops and the page says which it is.
 - One notice at a time, on top of the dock, never over the text's controls.
