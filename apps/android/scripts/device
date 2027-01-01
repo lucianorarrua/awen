@@ -809,7 +809,7 @@ def tap_word(number, word=0):
     """Touch a word of a sentence on screen. Only the first ones, which are always in its first line."""
     left, top, *_ = bounds(find(dump_screen(), sentence_text(number)))
     opens_paragraph = number % 3 == 1 and number > 1
-    tap_at((left + dp(95 if word == 0 else 145), top + dp(26 + (12 if opens_paragraph else 0))))
+    tap_at((left + dp(95 if word == 0 else 154), top + dp(26 + (12 if opens_paragraph else 0))))
 
 
 def dp(size):
