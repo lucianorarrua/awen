@@ -169,4 +169,12 @@ class IllustrationsTest {
         assertEquals("¹".repeat(many * 5), readOf("1".repeat(many * 5), List(many * 5) { Script(it, it + 1, "sup") }))
         assertTrue(started.elapsedNow() < 5.seconds)
     }
+
+    @Test
+    fun `an image does not touch a sign of mathematics, and does a full stop`() {
+        fun shown(text: String, offset: Int) = Shown(Sentence(0, text, 0, 1, images = listOf(SentenceImage(offset, "root.png")))).text
+
+        assertEquals("is ${Shown.IMAGE}${Shown.GAP}= 2", shown("is = 2", 3))
+        assertEquals("is ${Shown.IMAGE}.", shown("is .", 3))
+    }
 }

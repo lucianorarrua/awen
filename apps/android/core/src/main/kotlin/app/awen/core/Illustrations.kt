@@ -127,7 +127,7 @@ data class ShownScript(val from: Int, val to: Int, val raised: Boolean)
 
 /**
  * A sentence as it is laid out: its text, with its images and formulas in their place. An image takes one character, and
- * there is a thin gap where one of them touches a letter or a digit. Offsets are in UTF-16 units of [text], and code
+ * there is a thin gap where one of them touches a letter, a digit or a sign of mathematics. Offsets are in UTF-16 units of [text], and code
  * points are those of the sentence, which the package counts in.
  */
 class Shown(sentence: Sentence) {
@@ -162,7 +162,7 @@ class Shown(sentence: Sentence) {
                 ends[point] = this.length
                 val here = inside[point].orEmpty()
                 for (thing in here) {
-                    val touched = isNotEmpty() && Character.isLetterOrDigit(codePointBefore(this.length))
+                    val touched = isNotEmpty() && codePointBefore(this.length).runsTogether()
                     when (thing) {
                         is SentenceImage -> {
                             if (touched) gap()
@@ -170,7 +170,7 @@ class Shown(sentence: Sentence) {
                             append(IMAGE)
                         }
                         is SentenceFormula -> {
-                            val follows = thing !== here.first() && thing.text.startsWithLetter()
+                            val follows = thing !== here.first() && thing.text.runsTogether()
                             if (touched || follows) gap()
                             val from = this.length
                             append(thing.text)
@@ -178,7 +178,7 @@ class Shown(sentence: Sentence) {
                         }
                     }
                 }
-                if (here.isNotEmpty() && point < length && Character.isLetterOrDigit(said.codePointAt(at))) gap()
+                if (here.isNotEmpty() && point < length && said.codePointAt(at).runsTogether()) gap()
                 starts[point] = this.length
                 if (point < length) {
                     val next = said.codePointAt(at)
@@ -208,7 +208,10 @@ class Shown(sentence: Sentence) {
     }
 }
 
-private fun String.startsWithLetter() = isNotEmpty() && Character.isLetterOrDigit(codePointAt(0))
+private fun String.runsTogether() = isNotEmpty() && codePointAt(0).runsTogether()
+
+/** Whether this character would run together with an image beside it: a letter, a digit or a sign such as "=". */
+private fun Int.runsTogether() = Character.isLetterOrDigit(this) || Character.getType(this) == Character.MATH_SYMBOL.toInt()
 
 private fun Script.shown(length: Int, start: (Int) -> Int, end: (Int) -> Int): ShownScript? {
     val from = from.coerceIn(0, length)

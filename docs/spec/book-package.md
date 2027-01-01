@@ -152,7 +152,7 @@ What a chapter shows and does not say is its Illustrations: images, tables and f
 
 **Tables.** A block of type `table` has `rows`, and each row its `cells`, in the order they are seen: the head first and the foot last. It can have a `caption`. A cell has its `text`, which can be empty, and `header` when it names its row or column. `columns` and `rows` are how many it takes when it takes more than one. A row can have no cells of its own, when those above it reach down to it.
 
-**The space around what is inside a sentence.** `text` has its spaces collapsed, so it may have none where an image or a formula touches it: "Let be" with an image at 4 is "Let [image] be". A reader leaves a thin gap between an image or a formula and a letter or digit that touches it, and none before a punctuation mark.
+**The space around what is inside a sentence.** `text` has its spaces collapsed, so it may have none where an image or a formula touches it: "Let be" with an image at 4 is "Let [image] be". A reader leaves a thin gap between an image or a formula and a letter, a digit or a sign of mathematics such as "=" that touches it, and none before a punctuation mark.
 
 ## Audio
 

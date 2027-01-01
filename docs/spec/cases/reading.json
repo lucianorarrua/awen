@@ -46,6 +46,7 @@
   ],
   "inside": [
     { "name": "an image goes where the text has it, with a thin gap before the letter that touches it", "text": "Let be positive.", "images": [4], "shown": "Let ◊·be positive.", "piece": [4, 6], "expect": [6, 8] },
+    { "name": "there is a thin gap beside a sign of mathematics, and none before a full stop", "text": "It is = 2, or .", "images": [6, 14], "shown": "It is ◊·= 2, or ◊.", "piece": [6, 7], "expect": [8, 9] },
     { "name": "an image at the start", "text": "is even.", "images": [0], "shown": "◊·is even.", "piece": [0, 2], "expect": [2, 4] },
     { "name": "an image at the end, after what is said", "text": "Take it from", "images": [12], "shown": "Take it from·◊", "piece": [8, 12], "expect": [8, 12] },
     { "name": "no gap before a punctuation mark", "text": "It equals .", "images": [10], "shown": "It equals ◊.", "piece": [3, 9], "expect": [3, 9] },
