@@ -42,6 +42,21 @@ test("forgives how a formula is written only inside its reading", () => {
   }
 });
 
+test("a reading changes nothing in how the rest of its sentence is compared", () => {
+  const end = " Then x squared.";
+  const all = [...cases.same, ...cases.differ.map(({ text, heard, book }) => [text, heard, book] as const)];
+  for (const [text, heard, book = []] of all) {
+    for (const [one, other] of [[text, heard], [heard, text]] as const) {
+      const from = [...one].length + " Then ".length;
+      const found = (readings?: Range[]) => differences(one + end, other + end, namesIn(book), readings).map(({ written, heard }) => `${written} ${heard}`).join(" ");
+      assert.equal(found([{ from, to: from + 9 }]), found(), `${one} / ${other}`);
+    }
+  }
+  const minus = (written: string) => differences(`It was ${written} when x squared.`, "It was -5 when x squared.", undefined, [{ from: `It was ${written} when `.length, to: `It was ${written} when x squared`.length }]);
+  assert.deepEqual(minus("minus five"), []);
+  assert.deepEqual(minus("five").map(({ heard }) => heard), ["-"]);
+});
+
 test("finds where a reading is after characters that are compared as several", () => {
   const text = "😀 Take 1½ ﬁne cups of x squared.";
   const from = [...text].length - "x squared.".length;

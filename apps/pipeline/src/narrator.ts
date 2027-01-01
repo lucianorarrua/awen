@@ -4,7 +4,7 @@ import { toBook, type Sentence } from "./book.ts";
 import { CANCELLED, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { saveFile } from "./files.ts";
-import { chosenBefore, languageOf } from "./generate.ts";
+import { chosenBefore, languageOf } from "./chapters.ts";
 import { printable } from "./listing.ts";
 import { narrationWith, toNarrate } from "./narration.ts";
 import { checkEncoder } from "./opus.ts";

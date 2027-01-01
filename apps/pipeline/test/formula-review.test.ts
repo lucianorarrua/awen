@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fakeClaude } from "./fake-claude.ts";
@@ -7,7 +7,7 @@ import { installVoice, requests } from "./fake-voice.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
 import { BLACK, CLEAR, inked } from "./make-image.ts";
 import { openPackage, problems } from "./packages.ts";
-import { run, save, tempFolder, type Options } from "./run.ts";
+import { run, save, tempFolder, withClaude, type Options } from "./run.ts";
 
 const ink = (width: number) => inked(60, 40, { left: 5, top: 5, width, height: 20 }, BLACK, CLEAR);
 const files = { "OEBPS/a.png": ink(10), "OEBPS/b.png": ink(20), "OEBPS/blank.png": inked(60, 40, { left: 0, top: 0, width: 0, height: 0 }, BLACK, CLEAR) };
@@ -35,6 +35,7 @@ async function prepared(pages: Record<string, string> = PAGES) {
   const output = join(await tempFolder(), "out.awen");
   const folder = join(data, "books", (await readdir(join(data, "books")))[0]!);
   return {
+    file,
     claude,
     data,
     output,
@@ -157,6 +158,8 @@ test("a chapter that was made before its formulas were read stays as it was", as
   // As earlier versions made it: said as it is written, which is also how it is when its formulas are not ones.
   await formulas("1", [asked("1"), [/formula 1\?/, [DOWN, DOWN, DOWN, ENTER]], ACCEPT]);
   assert.equal((await generate()).code, 0);
+  // The reading stays, so that it can be taken back.
+  assert.deepEqual(Object.values(JSON.parse(await readFile(join(folder, "formulas.json"), "utf8")).formulas), [{ reading: "formula one", say: "nothing" }]);
   const before = (await said()).length;
   await writeFile(join(folder, "formulas.json"), '{"version":1,"formulas":{}}');
   const result = await generate();
@@ -164,6 +167,20 @@ test("a chapter that was made before its formulas were read stays as it was", as
   assert.match(result.out, /Made 1 of 1 chapter: 1\.[^]*chapter 1 stays as it was made before, and its formulas are not read yet\./);
   assert.equal((await said()).length, before);
   assert.deepEqual((await sentences()).map(({ text }) => text), ["One", "Here y1 is small."]);
+});
+
+test("a chapter that waits stays with the voice that read it, when there is another Narrator now", async () => {
+  const { file, data, folder, generate, sentences } = await prepared({ One: "<p>Here y<sub>1</sub> is small.</p>", Two: "<p>She slept.</p>" });
+  // What is accepted as no formula is said as it was before formulas were read.
+  await run(["formulas", file, "--chapters", "1"], { data, env: { PATH: withClaude() }, answers: [asked("1"), [/formula 1\?/, [DOWN, DOWN, DOWN, ENTER]], ACCEPT] });
+  assert.equal((await generate()).code, 0);
+  await writeFile(join(folder, "formulas.json"), JSON.stringify({ version: 1, formulas: {} }));
+  await run(["narrator", file, "--choose", "rupert", "--language", "en"], { data });
+  const result = await generate();
+  assert.match(result.out, /chapter 1 stays as it was made before/);
+  assert.deepEqual((await sentences()).map(({ text }) => text), ["One", "Here y1 is small.", "Two", "She slept."]);
+  const { chapters } = JSON.parse(await readFile(join(folder, "narration.json"), "utf8"));
+  assert.deepEqual(chapters.map(({ narrator }: { narrator: string }) => narrator).sort(), ["Rupert", "Savannah"]);
 });
 
 test("decisions that cannot be read are never replaced", async () => {
@@ -180,7 +197,7 @@ test("decisions that cannot be read are never replaced", async () => {
 
 test("an answer that is not words is asked for once more, and then left for the person, who sees it first", async () => {
   const { claude, formulas } = await prepared({ One: PAGES.One });
-  await claude.plan({ replies: [{ formulas: { 2: { reading: "x^2" }, 3: null } }, { formulas: { 1: { reading: "x² done" } } }] });
+  await claude.plan({ replies: [{ formulas: { 2: { reading: "x^2" }, 3: null } }, { formulas: { 1: { reading: "two to the ⁿ" } } }] });
   const result = await formulas("1", [ACCEPT]);
   assert.deepEqual((await claude.calls()).map(({ input }) => input.formulas.length), [3, 2]);
   assert.match(result.out, /1 formula got no reading that can be used\.[^]*\n {3}2 {2}x2: “see the formula on screen”\n {3}1 {2}“formula one”\n {3}3 {2}“formula two”/);
@@ -196,17 +213,29 @@ test("one that is refused is found by halves", async () => {
   assert.deepEqual((await claude.calls()).map(({ input }) => input.formulas.length), [3, 2, 1, 1, 1]);
 });
 
-test("at the plan's limit it keeps what came, accepts nothing, and the same command goes on", async () => {
+test("at the plan's limit it keeps what came, and the same command goes on", async () => {
   const { claude, formulas } = await prepared();
   const limit = { is_error: true, api_error_status: 429, result: "You've hit your session limit · resets 3:45pm", structured_output: null };
   await claude.plan({ replies: [{}, { result: limit }] });
   const result = await formulas("all", [ACCEPT, ACCEPT]);
   assert.equal(result.code, 1);
   assert.match(result.err, /resets 3:45pm.*Run the same command again/);
-  assert.doesNotMatch(result.out, /Enter to accept/);
+  // The chapter that was answered whole can be checked already.
+  assert.match(result.out, /Accepted the formulas of chapter 1\./);
+  assert.doesNotMatch(result.out, /Chapter 2/);
   const again = await formulas("all", [ACCEPT, ACCEPT]);
   assert.equal(again.code, 0);
   assert.deepEqual((await claude.calls()).map(({ input }) => input.chapter), ["One", "Two", "Two"]);
+});
+
+test("everything that can be wrong is said before anything is asked", async () => {
+  const { claude, folder, formulas } = await prepared();
+  await claude.plan({ auth: { loggedIn: false, authMethod: "none" } });
+  assert.match((await formulas()).err, /not logged in/);
+  await claude.plan({});
+  await mkdir(join(folder, "formulas.html"));
+  assert.equal((await formulas()).code, 1);
+  assert.deepEqual(await claude.calls(), []);
 });
 
 test("leaving keeps what was changed and accepts nothing else", async () => {

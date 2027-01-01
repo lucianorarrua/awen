@@ -28,8 +28,9 @@ type Token = { text: string; lower: string; capital: boolean; /** First in the s
 const TOKEN =
   /(?<!\d)(?:\d[\d,]{0,11}[ -])?\d{1,6}\/\d{1,6}(?!\d)|\d{1,2}:\d\d|(?<![\p{L}\p{N}])-(?=[$£€]?\.?\d)|(?<=\d(?:%|'?s|st|nd|rd|th)?)[-‐‒–](?=[$£€]?\d)|°[CF]\b|[$£€]\s?\d+(?:,\d{3})*(?:\.\d+)?(?:\s(?:thousand|million|billion|trillion)\b)?|(?:\d+(?:,\d{3})*(?:\.\d+)?|(?<![\p{L}\p{N}.])\.\d+)(?:'?s\b|st\b|nd\b|rd\b|th\b)?%?|\p{L}+(?:'\p{L}+)*|&c\b|[=+×÷−%&°<>≤≥√#]/gu;
 
-/** The same, with the signs that a formula is written with. A small power is one word, and so is a minus that touches what it takes away. */
-const FORMULA_TOKEN = new RegExp(String.raw`\^[23](?![\d\p{L}])|[/^∞±≈≠]|(?<=[\p{L}\p{N})\]])\s?[-‐‒–](?=\s?[\p{L}\p{N}(])|${TOKEN.source}`, "gu");
+/** The same, with the signs that a formula is written with. A small power is one word, and so is a minus between two terms, one of them a single letter or a number when nothing separates them. One before a number alone is a sign in any text. */
+const TERMS = String.raw`(?:(?<=[\p{N})\]]|(?<!\p{L})\p{L})[-‐‒–](?=\s?[\p{L}\p{N}(])|(?<=\p{L})[-‐‒–](?=[\p{N}(]|\p{L}(?!\p{L}))|(?<=[\p{L}\p{N})\]])\s[-‐‒–](?=\s[\p{L}\p{N}(]|[\p{L}(])|(?<=\^\(?)[-‐‒–](?=\p{L}))`;
+const FORMULA_TOKEN = new RegExp(String.raw`\^[23](?![\d\p{L}])|[/^∞±≈≠]|${TERMS}|${TOKEN.source}`, "gu");
 /** Raised digits, letters and signs, which become a "^" and what they are. */
 const RAISED = /[²³¹⁰ⁱ⁴-⁹⁺⁻ⁿᵃ-ᵏᵐᵒᵖᵗᵘᵛʰʲʳˡˢʷˣʸᶻ]+/gu;
 

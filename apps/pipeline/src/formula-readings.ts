@@ -14,6 +14,8 @@ const WASTED = 12;
 /** How much goes with a formula on each side, of its sentence and of the one beside it, in characters. */
 const CONTEXT = 600;
 const MOST_WORDS = 60;
+/** In UTF-16 units. Longer than any reading, and looked at before anything else. */
+const MOST_LENGTH = 2_000;
 
 /** A formula of a chapter, with its image as it can be sent and shown. */
 export type ShownFormula = FoundFormula & { flat?: Image };
@@ -21,23 +23,25 @@ export type Proposals = Map<string, ProposedReading>;
 
 /** A reading as the voice can say it. Undefined when it has anything but words, or too many of them. */
 export function checkedReading(reading: string): string | undefined {
+  if (reading.length > MOST_LENGTH) return undefined;
   const text = reading.normalize("NFC").replace(/\s+/g, " ").trim().replace(/[\s.,]+$/, "");
-  return /^[\p{Script=Latin} ,'’-]+$/u.test(text) && /\p{L}/u.test(text) && countWords(text) <= MOST_WORDS ? text : undefined;
+  // A small raised letter is a letter too, and the voice would not know what to do with it.
+  return text === text.normalize("NFKC") && /^[\p{Script=Latin} ,'’-]+$/u.test(text) && /\p{L}/u.test(text) && countWords(text) <= MOST_WORDS ? text : undefined;
 }
 
-type Job = { fingerprint: string; title: string; reader: FormulaReader; progress: Progress; /** Told as formulas get their answer. */ onProgress(done: number): void };
+type Job = { fingerprint: string; title: string; reader: FormulaReader; progress: Progress };
 
 /** Asks how formulas are read, and keeps every answer as soon as it comes, so that none is asked for twice. */
-export function readingsOf({ fingerprint, title, reader, progress, onProgress }: Job) {
+export function readingsOf({ fingerprint, title, reader, progress }: Job) {
   const keyOf = (formula: FoundFormula) => createHash("sha256").update(JSON.stringify([VERSION, reader.id, formula.key])).digest("hex");
   const proposals: Proposals = new Map();
   const tokens: Tokens = { input: 0, output: 0 };
-  let [requests, wasted] = [0, 0];
+  let [requests, wasted, answered] = [0, 0, 0];
 
   const save = async (formula: ShownFormula, proposed: ProposedReading) => {
     await progress.saveReading(fingerprint, keyOf(formula), proposed);
     proposals.set(formula.key, proposed);
-    onProgress(proposals.size);
+    answered++;
   };
   /** Undefined when the request got no answer that can be used. */
   const ask = async (chapter: Section, formulas: ShownFormula[], around: ReturnType<typeof aroundIn>) => {
@@ -54,10 +58,14 @@ export function readingsOf({ fingerprint, title, reader, progress, onProgress }:
   };
 
   return {
-    /** What was proposed by earlier runs. */
-    load: async (formula: FoundFormula): Promise<ProposedReading | undefined> => progress.loadReading(fingerprint, keyOf(formula)),
+    /** Takes what an earlier run was told about a formula, and says whether there was anything. */
+    async load(formula: FoundFormula): Promise<boolean> {
+      const saved = await progress.loadReading(fingerprint, keyOf(formula));
+      if (saved) proposals.set(formula.key, saved);
+      return saved !== undefined;
+    },
     /** What each formula of a chapter is proposed to be read as. One that is not there got no turn. Rejects as `LanguageModel.ask` does, except for an answer that cannot be used. */
-    async ask(chapter: Section, formulas: ShownFormula[]): Promise<void> {
+    async ask(chapter: Section, formulas: ShownFormula[], onAnswer: (done: number) => void): Promise<void> {
       const around = aroundIn(chapter);
       const groups = batchesOf(formulas).map((group) => ({ group, tries: 0 }));
       while (groups.length && wasted < WASTED) {
@@ -70,6 +78,7 @@ export function readingsOf({ fingerprint, title, reader, progress, onProgress }:
           if (answer && reading !== undefined) await save(formula, { isFormula: answer.isFormula, reading });
           else again.push(formula);
         }
+        onAnswer(answered);
         wasted = again.length < group.length ? 0 : wasted + 1;
         if (!again.length) continue;
         // What was refused would be again, but not always for all of them.

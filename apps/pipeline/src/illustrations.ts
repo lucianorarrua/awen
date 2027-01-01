@@ -84,8 +84,9 @@ export async function expectImages({ book, chapters, image, progress, decisionOf
 async function decidedFor(picture: Picture, decisionOf: Job["decisionOf"]): Promise<Picture> {
   const decision = picture.formula && picture.source !== undefined ? await decisionOf?.(picture.source) : undefined;
   if (!decision) return picture;
-  const description = picture.description ?? decision.reading;
-  return { ...picture, formula: decision.say !== "nothing", ...(description && { description }) };
+  const formula = decision.say !== "nothing";
+  const description = picture.description ?? (formula ? decision.reading : undefined);
+  return { ...picture, formula, ...(description && { description }) };
 }
 
 /** The same file can be a formula in one place and not in another, and is prepared for each. */
@@ -198,7 +199,7 @@ async function eachInOrder(chapter: Section, onBetween: (before: number, shown: 
 const allShown = ({ illustrations: { inside, between } }: Section): Illustration[] => [...between.map(({ shown }) => shown), ...inside.values().flatMap(({ shown }) => shown.map((one) => one.shown))];
 
 /** An image as it goes in a package, from an earlier run when there is one. What went wrong is an answer too, so that it is not tried again in this run. */
-export async function prepareOnce(fingerprint: string, source: string, formula: boolean, { image, prepare, progress }: Pick<Job, "image" | "prepare" | "progress">): Promise<SavedImage | UnusableImage | UnpreparedImage> {
+async function prepareOnce(fingerprint: string, source: string, formula: boolean, { image, prepare, progress }: Pick<Job, "image" | "prepare" | "progress">): Promise<SavedImage | UnusableImage | UnpreparedImage> {
   try {
     const { original, key, saved } = await look(fingerprint, source, formula, { image, progress });
     if (saved) return saved;
@@ -247,7 +248,7 @@ async function textSize(sections: Section[], image: BookContent["image"]): Promi
   return disagree && formulas.length > inside.length ? byWidth : byHeight;
 }
 
-function unlessUnusable(error: unknown): undefined {
+export function unlessUnusable(error: unknown): undefined {
   if (error instanceof UnusableImage) return undefined;
   throw error;
 }

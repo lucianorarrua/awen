@@ -34,12 +34,13 @@ test("a piece of a text with something raised or lowered is a formula, without t
     ["An L<sub>2</sub>-norm—x<sup>2</sup>—is it.", ["L2-norm", "x2"]],
     ["It is 10<sup>3</sup> cm<sup>2</sup>, or sin<sup>2</sup>x.", ["103", "cm2", "sin2x"]],
     ["It is a + b = c.", []],
+    ["Take x<sup>a</sup> and 2<sup>n</sup>.", ["xa", "2n"]],
   ];
   for (const [text, expected] of found) assert.deepEqual(await pieces(text), expected, text);
 });
 
 test("the marks of notes, ordinals and abbreviations are not formulas", async () => {
-  for (const text of ["She slept.<sup>3</sup>", "The river<sup>12</sup> ran.", "He said it<sup>*</sup> then.", "The 22<sup>nd</sup> of May.", "M<sup>rs</sup> Smith.", "Awen<sup>TM</sup> reads.", "She slept <sup>4</sup> then."]) {
+  for (const text of ["She slept.<sup>3</sup>", "The river<sup>12</sup> ran.", "The river<sup>a</sup> ran, and so<sup>[b]</sup> it was.<sup>c</sup>", "M<sup>c</sup>Gregor and C<sup>o</sup> came.", "The k<sup>th</sup> one.", "He said it<sup>*</sup> then.", "The 22<sup>nd</sup> of May.", "M<sup>rs</sup> Smith.", "Awen<sup>TM</sup> reads.", "She slept <sup>4</sup> then."]) {
     assert.deepEqual(await pieces(text), [], text);
   }
 });

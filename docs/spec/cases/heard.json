@@ -171,6 +171,8 @@
       ["Take ⟦two to the k⟧ of them.", "Take 2^k of them."],
       ["Take ⟦two to the k⟧ of them.", "Take 2ᵏ of them."],
       ["Take ⟦x to the minus one⟧ of them.", "Take x⁻¹ of them."],
+      ["Take ⟦two to the minus k⟧ of them.", "Take 2^-k of them."],
+      ["Take ⟦two to the minus k⟧ of them.", "Take 2^(-k) of them."],
       ["Take ⟦two pi r⟧ of them.", "Take 2πr of them."],
       ["Take ⟦epsilon⟧ or ⟦capital delta⟧.", "Take ε or capital Δ."],
       ["Take ⟦two over n⟧ of them.", "Take 2/n of them."],

@@ -25,7 +25,7 @@ export type Spoken = {
   placesOf(places: (Range | undefined)[]): (Range | undefined)[];
 };
 
-const SPEAKS = /[\p{L}\p{N}]/u;
+const SPEAKS_OR_BRACKETS = /[\p{L}\p{N}()[\]{}]/u;
 /** Nothing goes between a reading and these. */
 const CLOSES = /[\s.,;:!?…)\]}”’"'-]/u;
 const OPENS = /[\s([{“‘"'—–/-]/u;
@@ -64,7 +64,8 @@ export function spokenForm(written: string, { before = [], inside = [], after = 
     for (; word < writtenWords.length && writtenWords[word]!.from < end; word++) starts[word] = said.length + writtenWords[word]!.from - copied;
     // Not all at once: a very long sentence would be too many arguments.
     for (const character of piece) said.push(character);
-    if (SPEAKS.test(piece.join(""))) noticed = false;
+    // A bracket would be left without its pair.
+    if (SPEAKS_OR_BRACKETS.test(piece.join(""))) noticed = false;
     [copied, justRead] = [end, false];
   };
 
@@ -76,7 +77,7 @@ export function spokenForm(written: string, { before = [], inside = [], after = 
   for (const { from, to, say } of placedOutside(inside, writtenWords)) {
     copyUntil(from);
     // Without the punctuation between two notices, when the second is left out.
-    if (say === NOTICE && noticed) said.length = readings.at(-1)!.to;
+    if (say === NOTICE && noticed) [said.length, justRead] = [readings.at(-1)!.to, true];
     const range = read(say, justRead ? "," : "");
     if (word < writtenWords.length && writtenWords[word]!.from < to) starts[word++] = range;
     while (word < writtenWords.length && writtenWords[word]!.from < to) word++;

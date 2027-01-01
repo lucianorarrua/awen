@@ -18,7 +18,7 @@ export const toNarrate = (blocks: Sentence[][]): (Sentence & ToNarrate)[] =>
   blocks.flatMap((block) => block.map((sentence, i) => ({ ...sentence, words: wordsIn(sentence.text), endsBlock: i === block.length - 1 })));
 
 /** Which Book is being read, and how. */
-export type Reading = { fingerprint: string; voice: string; decoder: Decoder };
+export type ReadBy = { fingerprint: string; voice: string; decoder: Decoder };
 
 /** How many times a sentence is said, at most, while what is heard does not match it. */
 const TAKES = 3;
@@ -53,7 +53,7 @@ export type OnPassage = (passage: Told) => void;
 export function narrationWith(
   model: NarrationModel,
   progress: Progress,
-  { fingerprint, voice, decoder }: Reading,
+  { fingerprint, voice, decoder }: ReadBy,
   { transcriber, names, onPassage = () => {} }: { transcriber?: Transcriber; /** The words that the Book uses as names. */ names?: ReadonlySet<string>; onPassage?: OnPassage } = {},
 ): Narration {
   const { sampleRate } = model;

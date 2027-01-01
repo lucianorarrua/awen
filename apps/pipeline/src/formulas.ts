@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { countWords, type Section } from "./book.ts";
 import type { SpokenForms } from "./chapter.ts";
-import { UnusableImage, type BookContent, type FormulaDecision, type FormulaDecisions, type Illustration, type Image, type Line, type Picture, type Range, type Script } from "./ports.ts";
+import { unlessUnusable } from "./illustrations.ts";
+import { type BookContent, type FormulaDecision, type FormulaDecisions, type Illustration, type Image, type Line, type Picture, type Range, type Script } from "./ports.ts";
 import { NOTICE, spokenForm, type Spoken } from "./spoken-form.ts";
 
 /** A reading with more words than this is hard to follow by ear, so the notice is proposed instead. It is about nine seconds. */
@@ -52,11 +53,6 @@ export function formulaFinder(image: BookContent["image"]): FormulaFinder {
 }
 
 const lineKey = ({ text, scripts = [] }: Line): string => `text-${createHash("sha256").update(JSON.stringify([text, scripts.map(({ from, to, type }) => [from, to, type])])).digest("hex")}`;
-
-function unlessUnusable(error: unknown): undefined {
-  if (error instanceof UnusableImage) return undefined;
-  throw error;
-}
 
 /** Every place of a chapter that shows a formula, in the order they are seen. */
 function placesIn({ blocks, illustrations: { inside, between } }: Section): { place: Place; shown: Picture | Line }[] {
@@ -170,14 +166,14 @@ function isMark(characters: string[], { from, to, type }: Script, previous: Scri
   if (type !== "sup" || (previous && previous.to === from)) return false;
   const raised = characters.slice(from, to).join("").toLowerCase();
   const before = characters[from - 1] ?? " ";
-  if (/^(st|nd|rd|th)$/.test(raised)) return /\d/.test(before);
+  if (/^(st|nd|rd|th)$/.test(raised)) return true;
   if (/^(tm|sm|®|©|™)$/.test(raised)) return true;
   let start = from;
   while (start > 0 && from - start <= LONGEST_PIECE && /\p{L}/u.test(characters[start - 1]!)) start--;
   const word = characters.slice(start, from).join("");
-  if (/^(Mr|Mrs|Mme|Mlle|Dr|St|No)$/.test(word + raised)) return true;
-  if (!/^[[(]?(\d{1,3}[a-z]?|[*†‡§¶]+)[\])]?([,–-]\d{1,3})*$/.test(raised)) return false;
-  if (/\s/.test(before)) return !/[\p{L}\p{N}]/u.test(characters[to] ?? " ");
+  if (/^(Mr|Mrs|Mme|Mlle|Dr|St|No|Co|Mc)$/.test(word + raised)) return true;
+  if (!/^[[(]?(\d{1,3}[a-z]?|[a-z]|[*†‡§¶]+)[\])]?([,–-]\d{1,3})*$/.test(raised)) return false;
+  if (/\s/.test(before)) return !/^[a-z]$/.test(raised) && !/[\p{L}\p{N}]/u.test(characters[to] ?? " ");
   if (/[.,;:!?…"'”’»]/u.test(before)) return true;
   const plain = word.toLowerCase();
   return !NAMES.has(plain) && ([...plain].length > 2 || SHORT_WORDS.has(plain));

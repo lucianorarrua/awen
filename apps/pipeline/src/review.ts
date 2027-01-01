@@ -1,16 +1,18 @@
 import { isCancel, select, text } from "@clack/prompts";
+import type { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { toBook, type Section } from "./book.ts";
 import { asRanges, type Chapters } from "./chapter-numbers.ts";
-import { CANCELLED, type Terminal } from "./choose.ts";
+import { CANCELLED, untilClosed, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { saveFile } from "./files.ts";
 import { formulaPage, heardAs, type Reviewed, type ReviewedChapter } from "./formula-page.ts";
 import { aroundIn, checkedReading, readingsOf, type Proposals, type ShownFormula } from "./formula-readings.ts";
-import { formulaFinder, sayingFor } from "./formulas.ts";
-import { chaptersAsked, chosenBefore, languageOf, quoted } from "./generate.ts";
+import { formulaFinder, sayingFor, type FoundFormula } from "./formulas.ts";
+import { unlessUnusable } from "./illustrations.ts";
+import { chaptersAsked, chosenBefore, languageOf, quoted } from "./chapters.ts";
 import { printable } from "./listing.ts";
-import { Refusal, UnpreparedImage, UnusableImage, type BookReader, type FlattenImage, type FormulaDecision, type FormulaDecisions, type FormulaReader, type Image, type Progress } from "./ports.ts";
+import { Refusal, UnpreparedImage, type BookReader, type FlattenImage, type FormulaDecision, type FormulaDecisions, type FormulaReader, type Image, type Progress } from "./ports.ts";
 import { NOTICE } from "./spoken-form.ts";
 
 export type FormulasOptions = { chapters: Chapters | undefined; language: string | undefined };
@@ -21,8 +23,8 @@ type Tools = { reader: BookReader; progress: Progress; formulaReader: FormulaRea
  * Proposes how the formulas of some chapters are read, and lets the person check and change each one. Only what they accept is
  * ever read aloud. Without a terminal it leaves the proposals in a page, and accepts nothing.
  */
-export async function formulas(path: string, options: FormulasOptions, { reader, progress, formulaReader, flatten, pageOf }: Tools, terminal: Terminal): Promise<number> {
-  const { stdin, stdout } = terminal;
+export async function reviewFormulas(path: string, options: FormulasOptions, { reader, progress, formulaReader, flatten, pageOf }: Tools, terminal: Terminal & { stderr: Writable }): Promise<number> {
+  const { stdin, stdout, stderr } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
   const narrated = await chosenBefore(book, progress, path);
@@ -36,32 +38,33 @@ export async function formulas(path: string, options: FormulasOptions, { reader,
   }
   if (numbers === "listed") return 0;
 
+  const decisions = await progress.loadFormulas(book.fingerprint);
+  const readings = readingsOf({ fingerprint: book.fingerprint, title: book.title, reader: formulaReader, progress });
   const finder = formulaFinder(content.image);
-  const flattened = new Map<string, Image | undefined>();
-  const found: { number: number; chapter: Section; formulas: ShownFormula[] }[] = [];
+  const inText: { number: number; chapter: Section; formulas: FoundFormula[] }[] = [];
+  const pending = new Set<string>();
   for (const number of numbers) {
     const chapter = narrated[number - 1]!;
-    const shown: ShownFormula[] = [];
-    for (const formula of await finder.formulasIn(chapter)) {
-      if (formula.image && !flattened.has(formula.key)) flattened.set(formula.key, await flatten(formula.image).catch(unlessUnusable));
-      const flat = flattened.get(formula.key);
-      // One that is blank or damaged is not shown, so it is not read.
-      if (formula.line || flat) shown.push({ ...formula, ...(flat && { flat }) });
-    }
-    if (shown.length) found.push({ number, chapter, formulas: shown });
+    const formulas = await finder.formulasIn(chapter);
+    inText.push({ number, chapter, formulas });
+    for (const formula of formulas) if (!decisions[formula.key] && !pending.has(formula.key) && !(await readings.load(formula))) pending.add(formula.key);
   }
+  // Before looking at any image, which takes longer.
+  if (pending.size) await cleaningUp(() => formulaReader.close(), () => formulaReader.check());
+
+  const found = await withImages(inText, flatten);
   if (!found.length) {
     stdout.write(`${numbers.length === 1 ? "This chapter has" : "These chapters have"} no formulas.\n`);
     return 0;
   }
-
-  const decisions = await progress.loadFormulas(book.fingerprint);
-  const proposals = await propose({ book, found, decisions, progress, formulaReader, stdout });
-
   const page = pageOf(book.fingerprint);
-  const chaptersWith = (decisions: FormulaDecisions) => found.map(({ number, chapter, formulas }) => reviewed(number, chapter, formulas, decisions, proposals));
+  const chaptersWith = (decisions: FormulaDecisions) => found.map(({ number, chapter, formulas }) => reviewed(number, chapter, formulas, decisions, readings.proposals));
   const savePage = async (decisions: FormulaDecisions) => saveFile(page, formulaPage(book.title, chaptersWith(decisions)));
+  // Also before asking, so that a place where it cannot be written does not waste what was answered.
   await savePage(decisions);
+  const failure = await ask(found, pending, { readings, formulaReader, stdout });
+  await savePage(decisions);
+  if (failure) stderr.write(`${explained(failure.error)}\n`);
   stdout.write(`See each formula beside its reading in this page:\n  ${printable(pathToFileURL(page).href)}\n`);
 
   if (!stdin.isTTY || !stdout.isTTY) {
@@ -71,8 +74,11 @@ export async function formulas(path: string, options: FormulasOptions, { reader,
         ? `\nNothing was accepted. Change or accept them in a terminal, with:\n  ${printable(commandToReview(path, waiting.map(({ number }) => number), narrated.length, options.language))}\n`
         : "\nAll of them were accepted already. Run this in a terminal to change any.\n",
     );
-    return 0;
+    return failure ? 1 : 0;
   }
+  // After a failure, those that were answered whole can still be checked.
+  const ready = failure ? found.filter(({ formulas }) => formulas.every(({ key }) => decisions[key] || readings.proposals.has(key))) : found;
+  if (!ready.length) return 1;
 
   const decide = async (made: FormulaDecisions, { onlyNew = false } = {}) => {
     // Read again, so that what another command decided meanwhile is not lost.
@@ -80,8 +86,8 @@ export async function formulas(path: string, options: FormulasOptions, { reader,
     await progress.saveFormulas(book.fingerprint, onlyNew ? { ...made, ...latest } : { ...latest, ...made });
   };
   let accepted = true;
-  for (const { number, chapter, formulas } of found) {
-    const now = async () => reviewed(number, chapter, formulas, await progress.loadFormulas(book.fingerprint), proposals);
+  for (const { number, chapter, formulas } of ready) {
+    const now = async () => reviewed(number, chapter, formulas, await progress.loadFormulas(book.fingerprint), readings.proposals);
     accepted = await reviewChapter(now, decide, terminal);
     if (!accepted) break;
   }
@@ -90,8 +96,8 @@ export async function formulas(path: string, options: FormulasOptions, { reader,
     stdout.write("The chapters that you did not accept still wait. What you accepted or changed is kept.\n");
     return CANCELLED;
   }
-  stdout.write(`Accepted the formulas of ${found.length === 1 ? "chapter" : "chapters"} ${asRanges(found.map(({ number }) => number))}. They are read the next time that awen generate makes ${found.length === 1 ? "it" : "them"}.\n`);
-  return 0;
+  stdout.write(`Accepted the formulas of ${ready.length === 1 ? "chapter" : "chapters"} ${asRanges(ready.map(({ number }) => number))}. They are read the next time that awen generate makes ${ready.length === 1 ? "it" : "them"}.\n`);
+  return failure ? 1 : 0;
 }
 
 /** The command to check the formulas of some chapters. */
@@ -99,66 +105,66 @@ export function commandToReview(path: string, numbers: number[], count: number, 
   return `awen formulas ${quoted(path)} --chapters ${numbers.length === count ? "all" : asRanges(numbers)}${language ? ` --language ${quoted(language)}` : ""}`;
 }
 
-function unlessUnusable(error: unknown): undefined {
-  if (error instanceof UnusableImage) return undefined;
-  throw error instanceof UnpreparedImage ? new Refusal(`An image of a formula cannot be prepared: ${error.message}.`) : error;
+/** The chapters with formulas that can be seen, and how each image is seen. */
+async function withImages(chapters: { number: number; chapter: Section; formulas: FoundFormula[] }[], flatten: FlattenImage) {
+  const flattened = new Map<string, Image | undefined>();
+  const found: { number: number; chapter: Section; formulas: ShownFormula[] }[] = [];
+  for (const { number, chapter, formulas } of chapters) {
+    const shown: ShownFormula[] = [];
+    for (const formula of formulas) {
+      if (formula.image && !flattened.has(formula.key)) flattened.set(formula.key, await flatten(formula.image).catch(notPrepared));
+      const flat = flattened.get(formula.key);
+      // One that is blank or damaged is not shown, so it is not read.
+      if (formula.line || flat) shown.push({ ...formula, ...(flat && { flat }) });
+    }
+    if (shown.length) found.push({ number, chapter, formulas: shown });
+  }
+  return found;
 }
 
-type Proposing = { book: { fingerprint: string; title: string }; found: { chapter: Section; formulas: ShownFormula[] }[]; decisions: FormulaDecisions; progress: Progress; formulaReader: FormulaReader; stdout: Terminal["stdout"] };
+function notPrepared(error: unknown): undefined {
+  if (error instanceof UnpreparedImage) throw new Refusal(`An image of a formula cannot be prepared: ${error.message}.`);
+  return unlessUnusable(error);
+}
 
-/** What earlier runs were told, and what this one asks for. */
-async function propose({ book, found, decisions, progress, formulaReader, stdout }: Proposing): Promise<Proposals> {
-  const known: Proposals = new Map();
-  const pending = new Map<string, ShownFormula>();
-  const toAsk: { chapter: Section; formulas: ShownFormula[] }[] = [];
+/** What ended the asking. Something that nobody expected goes on as it is. */
+function explained(error: unknown): string {
+  if (error instanceof Refusal) return printable(error.message);
+  throw error;
+}
+
+/** Asks for the formulas that have no proposal. What made it stop, if anything, leaves what was answered before. */
+async function ask(found: { chapter: Section; formulas: ShownFormula[] }[], pending: ReadonlySet<string>, { readings, formulaReader, stdout }: { readings: ReturnType<typeof readingsOf>; formulaReader: FormulaReader; stdout: Terminal["stdout"] }): Promise<{ error: unknown } | undefined> {
+  const asked = new Set<string>();
+  const toAsk = found.map(({ chapter, formulas }) => ({
+    chapter,
+    formulas: formulas.filter(({ key }) => pending.has(key) && !asked.has(key) && asked.add(key)),
+  })).filter(({ formulas }) => formulas.length);
+  if (!toAsk.length) return undefined;
+  const images = toAsk.flatMap(({ formulas }) => formulas.filter(({ flat }) => flat)).length;
   const clearLine = () => {
     if (stdout.isTTY) stdout.write("\r\x1b[K");
   };
-  const readings = readingsOf({
-    fingerprint: book.fingerprint,
-    title: book.title,
-    reader: formulaReader,
-    progress,
-    onProgress(done) {
-      if (stdout.isTTY) stdout.write(`\r\x1b[K  ${done} of ${pending.size} formulas answered`);
-    },
-  });
-  for (const { chapter, formulas } of found) {
-    const own: ShownFormula[] = [];
-    for (const formula of formulas) {
-      if (decisions[formula.key] || known.has(formula.key) || pending.has(formula.key)) continue;
-      const proposed = await readings.load(formula);
-      if (proposed) known.set(formula.key, proposed);
-      else {
-        pending.set(formula.key, formula);
-        own.push(formula);
-      }
-    }
-    if (own.length) toAsk.push({ chapter, formulas: own });
-  }
-  if (!pending.size) return known;
-
-  const images = [...pending.values()].filter(({ flat }) => flat).length;
+  stdout.write(`${formulaReader.notice}\nAsking how to read ${asked.size} ${asked.size === 1 ? "formula" : "formulas"}, ${images} of them as ${images === 1 ? "an image" : "images"}.\n`);
+  let failure: { error: unknown } | undefined;
   await cleaningUp(
     () => {
       formulaReader.close();
       clearLine();
     },
     async () => {
-      await formulaReader.check();
-      stdout.write(`${formulaReader.notice}\nAsking how to read ${pending.size} ${pending.size === 1 ? "formula" : "formulas"}, ${images} of them as ${images === 1 ? "an image" : "images"}.\n`);
-      try {
-        for (const { chapter, formulas } of toAsk) await readings.ask(chapter, formulas);
-      } finally {
-        clearLine();
-        const { requests, tokens } = readings.used();
-        if (requests) stdout.write(`Made ${requests} ${requests === 1 ? "request" : "requests"}, which read ${tokens.input.toLocaleString("en")} tokens and wrote ${tokens.output.toLocaleString("en")}.\n`);
+      for (const { chapter, formulas } of toAsk) {
+        await readings.ask(chapter, formulas, (done) => {
+          if (stdout.isTTY) stdout.write(`\r\x1b[K  ${done} of ${asked.size} formulas answered`);
+        });
       }
     },
-  );
-  const without = [...pending.keys()].filter((key) => readings.proposals.get(key)?.isFormula === undefined).length;
+  ).catch((error: unknown) => (failure = { error }));
+  const { requests, tokens } = readings.used();
+  stdout.write(`Made ${requests} ${requests === 1 ? "request" : "requests"}, which read ${tokens.input.toLocaleString("en")} tokens and wrote ${tokens.output.toLocaleString("en")}.\n`);
+  const without = [...asked].filter((key) => readings.proposals.get(key)?.isFormula === undefined).length;
   if (without) stdout.write(`${without} ${without === 1 ? "formula" : "formulas"} got no reading that can be used.\n`);
-  return new Map([...known, ...readings.proposals]);
+  return failure;
 }
 
 /** The formulas of a chapter, in the order they are seen, with those that have no reading first. */
@@ -226,7 +232,7 @@ async function changed({ number, decision: { reading } }: Reviewed, terminal: Te
     }),
   );
   if (say === undefined) return undefined;
-  if (say !== "write") return { reading: say === "nothing" ? "" : reading, say };
+  if (say !== "write") return { reading, say };
   const written = await asking(terminal, (common) =>
     text({
       ...common,
@@ -243,12 +249,6 @@ async function changed({ number, decision: { reading } }: Reviewed, terminal: Te
 /** Undefined when the person leaves it. */
 async function asking<Value>({ stdin, stdout }: Terminal, prompt: (common: { input: Terminal["stdin"]; output: Terminal["stdout"]; signal: AbortSignal }) => Promise<Value>): Promise<Exclude<Value, symbol> | undefined> {
   const cancel = new AbortController();
-  // Ctrl-D closes the input without telling the prompt, which would then wait forever.
-  const onKey = (_: string, key?: { ctrl?: boolean; name?: string }) => {
-    if (key?.ctrl && key.name === "d") cancel.abort();
-  };
-  stdin.on("keypress", onKey);
-  const answer = await prompt({ input: stdin, output: stdout, signal: cancel.signal });
-  stdin.off("keypress", onKey);
+  const answer = await untilClosed(stdin, cancel, () => prompt({ input: stdin, output: stdout, signal: cancel.signal }));
   return isCancel(answer) ? undefined : (answer as Exclude<Value, symbol>);
 }

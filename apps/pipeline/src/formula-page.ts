@@ -14,6 +14,15 @@ img{max-width:100%;height:auto}.line{font-size:1.25rem}.around{color:#555}.aroun
 
 /** A page to see the formulas of some chapters beside how they are read, which a terminal cannot show. Everything in it is escaped, and it opens nothing else. */
 export function formulaPage(title: string, chapters: ReviewedChapter[]): string {
+  /** Where each image is. Once in the page, since one in every chapter would make it as large as the book many times over. */
+  const shown = new Map<string, string>();
+  const imageOf = (chapter: number, { number, formula }: Reviewed): string => {
+    const before = shown.get(formula.key);
+    if (before) return `<p>The same image as ${before}.</p>`;
+    shown.set(formula.key, `formula ${number} of chapter ${chapter}`);
+    return `<p><img alt="" src="data:image/${formula.flat!.type};base64,${formula.flat!.data.toString("base64")}"></p>`;
+  };
+  const sections = chapters.map(({ number, title, formulas }) => `<h2>Chapter ${number}: ${escaped(title)}</h2>\n${formulas.map((one) => articleOf(one, one.formula.line ? `<p class="line">${markedUp(one.formula.line)}</p>` : imageOf(number, one))).join("\n")}`);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -26,7 +35,7 @@ export function formulaPage(title: string, chapters: ReviewedChapter[]): string 
 <body>
 <h1>Formulas of ${escaped(title)}</h1>
 <p>Change or accept them in the terminal, by their number.</p>
-${chapters.map(({ number, title, formulas }) => `<h2>Chapter ${number}: ${escaped(title)}</h2>\n${formulas.map(articleOf).join("\n")}`).join("\n")}
+${sections.join("\n")}
 </body>
 </html>
 `;
@@ -39,8 +48,7 @@ export function heardAs({ reading, say }: FormulaDecision): string {
   return `“${NOTICE}”${reading ? ` instead of “${reading}”` : ""}`;
 }
 
-function articleOf({ number, formula, before, after, decision, accepted }: Reviewed): string {
-  const shown = formula.line ? `<p class="line">${markedUp(formula.line)}</p>` : `<p><img alt="" src="data:image/${formula.flat!.type};base64,${formula.flat!.data.toString("base64")}"></p>`;
+function articleOf({ number, before, after, decision, accepted }: Reviewed, shown: string): string {
   const missing = !decision.reading && decision.say !== "nothing";
   return `<article>
 <p class="number">${number}</p>

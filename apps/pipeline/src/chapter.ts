@@ -3,7 +3,7 @@ import { FORMULA_RULES, type Spoken } from "./spoken-form.ts";
 import type { AlignedChapter } from "./alignment.ts";
 import type { Section } from "./book.ts";
 import { COMPARISON } from "./comparison.ts";
-import { toNarrate, type Reading, type Told } from "./narration.ts";
+import { toNarrate, type ReadBy, type Told } from "./narration.ts";
 import type { Aligner, Encode, Findings, NarratedChapter, NarratedSentence, Narration, NarrationModel, Range, ToNarrate, Transcriber } from "./ports.ts";
 
 /**
@@ -47,7 +47,7 @@ export async function narrateChapter({ start, blocks }: Section, narration: Narr
   };
 }
 
-type Made = Omit<Reading, "fingerprint"> & { model: NarrationModel; transcriber: Transcriber; aligner: Aligner; names: ReadonlySet<string> };
+type Made = Omit<ReadBy, "fingerprint"> & { model: NarrationModel; transcriber: Transcriber; aligner: Aligner; names: ReadonlySet<string> };
 
 /**
  * What identifies each finished chapter of a Book: everything that changes how it sounds or what is known about it. Without

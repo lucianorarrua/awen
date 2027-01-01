@@ -3,7 +3,7 @@ import { countWords, type Section } from "./book.ts";
 import { chapterKeys, findingsOf, narrateChapter, type SpokenForms } from "./chapter.ts";
 import type { Terminal } from "./choose.ts";
 import { USUAL, type stopwatch, type Work } from "./estimate.ts";
-import { FIRST_SEED, narrationWith, passageKey, type Reading, type Told } from "./narration.ts";
+import { FIRST_SEED, narrationWith, passageKey, type ReadBy, type Told } from "./narration.ts";
 import type { Aligner, Encode, FinishedChapter, NarrationModel, Progress, Transcriber } from "./ports.ts";
 import { estimator } from "./progress-line.ts";
 
@@ -13,16 +13,18 @@ type Tools = { model: NarrationModel; transcriber: Transcriber; aligner: Aligner
  * Makes finished chapters of one Book, read in one way, and finds those that were made before.
  * @param names the words that the Book uses as names
  */
-export function chapterMaker({ model, transcriber, aligner, encode, progress, watch }: Tools, reading: Reading, { names, spoken }: { names: ReadonlySet<string>; spoken: SpokenForms }, stdout: Terminal["stdout"]) {
+export function chapterMaker({ model, transcriber, aligner, encode, progress, watch }: Tools, reading: ReadBy, { names, spoken }: { names: ReadonlySet<string>; spoken: SpokenForms }, stdout: Terminal["stdout"]) {
   const { fingerprint, voice, decoder } = reading;
-  const keyOf = chapterKeys({ voice, decoder, model, transcriber, aligner, names });
+  const keysFor = (by: Pick<ReadBy, "voice" | "decoder">) => chapterKeys({ ...by, model, transcriber, aligner, names });
+  const keyOf = keysFor({ voice, decoder });
   const narrating: Work = { by: `${model.id} ${decoder} ${transcriber.id}`, usual: USUAL.narrating[decoder] };
   const aligning: Work = { by: aligner.id, usual: USUAL.aligning };
   /** How long this run spent on it, also in chapters that failed later, in milliseconds. */
   const took = { aligning: 0, checking: 0 };
   let line = estimator([], stdout);
 
-  const saved = (chapter: Section): Promise<FinishedChapter | undefined> => progress.loadChapter(fingerprint, keyOf(chapter, spoken));
+  /** Read as this one is made for, unless it says another way. */
+  const saved = (chapter: Section, by?: Pick<ReadBy, "voice" | "decoder">): Promise<FinishedChapter | undefined> => progress.loadChapter(fingerprint, (by ? keysFor(by) : keyOf)(chapter, spoken));
   /** What the voice says of some chapters, sentence by sentence. */
   const saidIn = (chapters: Section[]) => chapters.flatMap(({ blocks }) => blocks.flat()).map((sentence) => ({ text: spoken.get(sentence.at)?.text ?? sentence.text }));
   const closeSpeech = () => {

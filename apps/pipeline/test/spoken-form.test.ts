@@ -82,3 +82,12 @@ test("a sentence where nothing is said otherwise is as it is written", () => {
   assert.deepEqual(spoken.words, wordsIn("Alice sat."));
   assert.deepEqual(spoken.readings, []);
 });
+
+test("what comes after notices that became one is not joined to them", () => {
+  const both = (text: string, a: number, b: number, before: string[] = []) => spokenForm(text, { before, inside: [at(a, NOTICE), at(b, NOTICE)] }).text;
+  assert.equal(both("Take , and go.", 5, 7), `Take ${NOTICE} and go.`);
+  assert.equal(both("= and go.", 0, 2), `${NOTICE} and go.`);
+  assert.equal(spokenForm("is small.", { before: [NOTICE], inside: [at(0, NOTICE)] }).text, `${NOTICE} is small.`);
+  // A bracket is not left without its pair.
+  assert.equal(both("A () goes", 2, 3), `A ${NOTICE} (${NOTICE}) goes`);
+});

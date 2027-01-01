@@ -136,7 +136,7 @@ The rest is optional. [Generating](generate.md#translating) writes `translation`
 
 ### What is shown and not read
 
-What a chapter shows and its text does not say is its Illustrations: images, tables and formulas. Formulas are [read aloud](formulas.md), and nothing here says what was said. They come with the raised and lowered pieces of its text. None of this has a time, and none of it changes `at`, `text` or `words`.
+What a chapter shows apart from its text is its Illustrations: images, tables and formulas. Formulas are [read aloud](formulas.md), and nothing here says what was said. They come with the raised and lowered pieces of its text. None of this has a time, and none of it changes `at`, `text` or `words`.
 
 **Raised and lowered text.** `scripts` says which pieces of a text are superscripts (`sup`) or subscripts (`sub`). `from` and `to` count characters of that text, as in `words`. The text has those characters too, so without `scripts` a power looks like one more digit. A sentence, a cell of a table and a formula can have `scripts`, and a caption has `captionScripts`.
 

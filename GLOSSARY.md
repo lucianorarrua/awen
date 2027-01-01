@@ -17,7 +17,7 @@ A **Section** that is narrated.
 _Avoid_: Track, episode
 
 **Illustration**:
-What a **Book** shows and does not say: a figure or another image, a table or a formula.
+What a **Book** shows apart from its text: a figure or another image, a table or a formula.
 _Avoid_: Media, asset, attachment
 
 **Reading**:

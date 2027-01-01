@@ -378,7 +378,7 @@ export type ProposedReading = ReadFormula | { isFormula?: undefined };
 
 /**
  * What a person decided about a formula. `reading` is how it is read in full, and is empty when nobody knows. What is said is
- * that, the notice that it is on screen, or nothing because it is not a formula.
+ * that, the notice that it is on screen, or nothing because it is not a formula. The reading stays, in case they change it back.
  */
 export type FormulaDecision = { reading: string; say: "reading" | "notice" | "nothing" };
 /** By what identifies each formula in its Book. */

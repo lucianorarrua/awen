@@ -18,7 +18,7 @@ import { zonos3 } from "./zonos3/model.ts";
 import { fusealign } from "./fusealign/model.ts";
 import { parakeet } from "./parakeet/model.ts";
 import { formulaReaderWith } from "./formula-reader.ts";
-import { formulas, type FormulasOptions } from "./review.ts";
+import { reviewFormulas, type FormulasOptions } from "./review.ts";
 import { translatorWith } from "./translator.ts";
 import { RELEASE } from "./release.ts";
 import { setup, type Release } from "./setup.ts";
@@ -190,9 +190,9 @@ export async function main(args: string[], io: Io, release: Release = RELEASE): 
       case "narrator":
         return await narrator(command.path, command.options, { ...tools, encode: mp3Encoder(io.env), samplesFolder }, io);
       case "formulas":
-        return await formulas(command.path, command.options, { ...tools, formulaReader: formulaReaderWith(claudeCode(io.env)), flatten: imageFlattener(io.env), pageOf }, io);
+        return await reviewFormulas(command.path, command.options, { ...tools, formulaReader: formulaReaderWith(claudeCode(io.env)), flatten: imageFlattener(io.env), pageOf }, io);
       case "generate":
-        return await generate(command.path, command.options, { ...tools, translator: translatorWith(claudeCode(io.env)), prepare: imagePreparer(io.env) }, io);
+        return await generate(command.path, command.options, { ...tools, translator: translatorWith(claudeCode(io.env)), prepare: imagePreparer(io.env), flatten: imageFlattener(io.env) }, io);
     }
   } catch (error) {
     io.stderr.write(`${explain(error, command.path)}\n`);

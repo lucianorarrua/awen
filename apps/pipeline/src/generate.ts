@@ -2,18 +2,17 @@ import { stat } from "node:fs/promises";
 import { basename, dirname, extname, resolve } from "node:path";
 import type { Writable } from "node:stream";
 import { checkDestination, writePackage } from "./book-package.ts";
-import { countWords, toBook, visibleCharacters, type Book, type Section } from "./book.ts";
-import { asRanges, numbersIn, type Chapters } from "./chapter-numbers.ts";
+import { countWords, toBook, visibleCharacters, type Section } from "./book.ts";
+import { asRanges, type Chapters } from "./chapter-numbers.ts";
+import { chaptersAsked, chosenBefore, languageOf, quoted } from "./chapters.ts";
 import { chapterMaker } from "./chapter-maker.ts";
-import { savedAnswer } from "./choice.ts";
-import { CANCELLED, choose, type Terminal } from "./choose.ts";
+import { CANCELLED, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { ROOM, stopwatch, USUAL, type Work } from "./estimate.ts";
-import { formulaFinder, spokenForms } from "./formulas.ts";
-import { expectImages, illustrating, prepareOnce, type Expected } from "./illustrations.ts";
+import { formulaFinder, spokenForms, type FoundFormula } from "./formulas.ts";
+import { expectImages, illustrating, type Expected } from "./illustrations.ts";
 import { checkPreparer } from "./images.ts";
-import { languageTag } from "./language.ts";
-import { heading, printable, rowsOf } from "./listing.ts";
+import { printable } from "./listing.ts";
 import { checkEncoder } from "./opus.ts";
 import { duration } from "./progress-line.ts";
 import { clock, report, type Failure } from "./report.ts";
@@ -21,7 +20,7 @@ import { commandToReview } from "./review.ts";
 import { namesIn } from "./spoken-words.ts";
 import { translating } from "./translation.ts";
 import type { Spoken } from "./spoken-form.ts";
-import { nowhereToSave, Refusal, UnusableImage, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type FinishedChapter, type Translator, type NarrationModel, type PrepareImage, type Progress, type Transcriber } from "./ports.ts";
+import { nowhereToSave, Refusal, UnpreparedImage, UnusableImage, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type FinishedChapter, type FlattenImage, type Translator, type NarrationModel, type PrepareImage, type Progress, type Transcriber } from "./ports.ts";
 
 export type GenerateOptions = {
   translationLanguage: string;
@@ -33,14 +32,14 @@ export type GenerateOptions = {
   decoder: Decoder | undefined;
 };
 
-type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode; prepare: PrepareImage };
+type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode; prepare: PrepareImage; flatten: FlattenImage };
 type Io = Terminal & { stderr: Writable };
 
 /**
  * Translates and narrates chapters of an inspected book into a Book Package, which has each one as soon as it is done. Without
  * a terminal or numbers, it only lists them. What belongs to one chapter fails only that one, since nobody may be watching.
  */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode, prepare }: Tools, terminal: Io): Promise<number> {
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode, prepare, flatten }: Tools, terminal: Io): Promise<number> {
   const { stdout, stderr } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
@@ -72,17 +71,26 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   const numbered = new Map(narrated.map((chapter, i) => [chapter, i + 1]));
   const numberOf = (chapter: Section) => numbered.get(chapter)!;
 
-  const { waiting, spoken, decisionOf } = await readingFormulas(asked, { fingerprint: book.fingerprint, image: content.image, prepare, progress });
+  const { waiting, spoken, decisionOf } = await readingFormulas(asked, { fingerprint: book.fingerprint, image: content.image, flatten, progress });
   const watch = await stopwatch(progress);
   // From the whole Book, so that which chapters are generated changes nothing.
   const names = namesIn(book.sections.flatMap(({ blocks }) => blocks.flat().map(({ text }) => text)));
   const maker = chapterMaker({ model, transcriber, aligner, encode, progress, watch }, { fingerprint: book.fingerprint, voice: narrator, decoder }, { names, spoken }, stdout);
+  /** Who read those that wait, when it was not who reads now. They stay as they were. */
+  const readBefore = new Map<Section, { narrator: string; decoder: Decoder }>();
   /** Made by this run or by an earlier one. */
   const finished = new Map<Section, FinishedChapter>();
   for (const chapter of asked) {
     // One that waits has no readings here, so this finds what was made of it before its formulas were read.
     const saved = await maker.saved(chapter);
     if (saved) finished.set(chapter, saved);
+    else if (waiting.has(chapter)) {
+      const before = chosen.chapters.find(({ start }) => start === chapter.start);
+      const older = before && (await maker.saved(chapter, { voice: before.narrator, decoder: before.decoder }));
+      if (!older) continue;
+      finished.set(chapter, older);
+      readBefore.set(chapter, { narrator: before.narrator, decoder: before.decoder });
+    }
   }
   const waitingOnes = { chapters: waiting, command: commandToReview(path, [...waiting].map(numberOf), narrated.length, options.language) };
   const chapters = asked.filter((chapter) => !waiting.has(chapter) || finished.has(chapter));
@@ -128,7 +136,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   await checkRoom({ toKeep: 0, inPackage: illustrated.bytes });
 
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
-  warnAboutOthers(chosen, narrated, chapters, stdout);
+  warnAboutOthers(chosen, narrated, chapters.filter((chapter) => !readBefore.has(chapter)), stdout);
   if (waiting.size) {
     const list = asRanges([...waiting].map(numberOf));
     stdout.write(`Warning: ${waiting.size === 1 ? `chapter ${list} has formulas, and is` : `chapters ${list} have formulas, and are`} not narrated until you check how they are read, with:\n  ${printable(waitingOnes.command)}\n`);
@@ -164,7 +172,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   let packaged: { chapters: ReadonlySet<Section>; size: number } | undefined;
   // All of it again each time, which takes seconds after a chapter that took an hour, and leaves a single file.
   const deliver = async () => {
-    await recordChapters([...finished.keys()], { narrator, decoder }, chosen, book.fingerprint, progress);
+    await recordChapters([...finished.keys()].filter((chapter) => !readBefore.has(chapter)), { narrator, decoder }, chosen, book.fingerprint, progress);
     await writePackage(output, {
       book,
       allChapters: narrated,
@@ -236,18 +244,20 @@ export async function generate(path: string, options: GenerateOptions, { reader,
 }
 
 /** What the person decided about the formulas of some chapters: how their sentences are said, and which chapters still wait for it. */
-async function readingFormulas(chapters: Section[], { fingerprint, image, prepare, progress }: { fingerprint: string; image: BookContent["image"]; prepare: PrepareImage; progress: Progress }) {
+async function readingFormulas(chapters: Section[], { fingerprint, image, flatten, progress }: { fingerprint: string; image: BookContent["image"]; flatten: FlattenImage; progress: Progress }) {
   const decisions = await progress.loadFormulas(fingerprint);
   const finder = formulaFinder(image);
   const waiting = new Set<Section>();
   const spoken = new Map<number, Spoken>();
+  /** Those that `awen formulas` would not ask about, since they are blank or damaged and nobody sees them. */
+  const unseen = new Map<string, boolean>();
+  const isSeen = async ({ key, image }: FoundFormula) => {
+    if (image && !unseen.has(key)) unseen.set(key, await flatten(image).then(() => false, unseenOrFailed));
+    return !unseen.get(key);
+  };
   for (const chapter of chapters) {
     const formulas = await finder.formulasIn(chapter);
-    for (const { key, source } of formulas) {
-      if (decisions[key] || waiting.has(chapter)) continue;
-      // One that is blank or damaged is not shown, so nobody is asked about it.
-      if (source === undefined || !((await prepareOnce(fingerprint, source, true, { image, prepare, progress })) instanceof UnusableImage)) waiting.add(chapter);
-    }
+    for (const formula of formulas) if (!waiting.has(chapter) && !decisions[formula.key] && (await isSeen(formula))) waiting.add(chapter);
     if (!waiting.has(chapter)) for (const [at, said] of spokenForms(chapter, formulas, decisions)) spoken.set(at, said);
   }
   const decisionOf = async (source: string) => {
@@ -255,6 +265,12 @@ async function readingFormulas(chapters: Section[], { fingerprint, image, prepar
     return key === undefined ? undefined : decisions[key];
   };
   return { waiting, spoken, decisionOf };
+}
+
+/** An image that could not be looked at may still be seen. */
+function unseenOrFailed(error: unknown): boolean {
+  if (error instanceof UnusableImage || error instanceof UnpreparedImage) return error instanceof UnusableImage;
+  throw error;
 }
 
 /** What went wrong, as a person can read it. Something that nobody expected leaves its trace too. */
@@ -296,45 +312,6 @@ function warnAboutOthers({ narrator, chapters }: BookNarration, narrated: Sectio
     stdout.write(`Warning: ${list.length === 1 ? "chapter" : "chapters"} ${asRanges(list)} of this book ${list.length === 1 ? "was" : "were"} generated with ${other}, not with ${narrator}.\n`);
   }
 }
-
-/** The numbers of the chapters that were asked for, or chosen in the terminal. Without one, they are only listed. */
-export async function chaptersAsked(
-  book: Book,
-  narrated: Section[],
-  asked: Chapters | undefined,
-  { question, enter, command }: { question: string; enter: string; command: string },
-  terminal: Terminal,
-): Promise<number[] | "listed" | "cancelled"> {
-  const { stdin, stdout } = terminal;
-  if (asked) return numbersIn(asked, narrated.length);
-  const rows = rowsOf(narrated, (stdout.columns ?? 140) - 6).map((row, i) => `${`${i + 1}`.padStart(4)}  ${row}`);
-  stdout.write(`${heading(book)}\n\n`);
-  if (!stdin.isTTY || !stdout.isTTY) {
-    stdout.write(`${rows.join("\n")}\n\nSay which chapters to ${command}, such as --chapters 1 or --chapters 1,3-5, or --chapters all.\n`);
-    return "listed";
-  }
-  const answer = await choose(rows.map((row) => ({ row, chosen: false, disabled: false })), { question, enter, one: "chapter" }, terminal);
-  return answer ? answer.flatMap((chosen, i) => (chosen ? [i + 1] : [])) : "cancelled";
-}
-
-export function languageOf(content: BookContent, asked: string | undefined): string {
-  const language = asked ?? languageTag(content.language);
-  if (!language) throw new Refusal("The book does not say what language it is in, or not in a way that awen understands. Say it with --language, such as --language en.");
-  return language;
-}
-
-/** The sections that the person chose to narrate, which are the chapters. */
-export async function chosenBefore({ fingerprint, sections }: Book, progress: Progress, path: string): Promise<Section[]> {
-  const choice = await progress.loadChoice(fingerprint);
-  const answers = sections.map((section) => (section.words ? choice && savedAnswer(section, choice) : false));
-  const chapters = sections.filter((_, i) => answers[i]);
-  if (choice && chapters.length && !answers.includes(undefined)) return chapters;
-  const reason = choice ? "This copy of the book is divided differently than when you chose what to narrate. Check it" : "Choose what to narrate";
-  throw new Refusal(`${reason} first, in a terminal, with: awen inspect ${quoted(path)}`);
-}
-
-/** A path as it can be pasted in a shell. */
-export const quoted = (path: string): string => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
 
 /** Named after the EPUB and the chapters. Most systems take up to 255 bytes, and the draft needs some. */
 function defaultName(path: string, numbers: number[], count: number): string {
