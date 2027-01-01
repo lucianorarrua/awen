@@ -104,7 +104,16 @@ class ReadingScreenTest {
     private fun show(vararg chapters: Reading = arrayOf(reading)) {
         library = chapters.toList()
         compose.setContent {
-            ReadingScreen(current, { id -> library.find { it.id == id } }, library, onLibrary = {}, onBook = { opened = it }, saving = Saving(emptySet(), { Toggled.SAVED }))
+            ReadingScreen(
+                current,
+                { id -> library.find { it.id == id } },
+                library,
+                onLibrary = {},
+                onBook = { opened = it },
+                saving = Saving(emptySet(), { Toggled.SAVED }),
+                settings = SettingsStore(InMemory()),
+                sleep = Sleep(InMemory()),
+            )
         }
         settle()
     }

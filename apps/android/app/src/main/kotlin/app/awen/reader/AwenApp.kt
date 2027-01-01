@@ -13,6 +13,11 @@ class AwenApp : Application() {
     lateinit var saving: Saving
         private set
 
+    lateinit var settings: SettingsStore
+        private set
+    lateinit var sleep: Sleep
+        private set
+
     override fun onCreate() {
         super.onCreate()
         library = Library(File(filesDir, "library"), dimOf = ::coverDim)
@@ -23,5 +28,7 @@ class AwenApp : Application() {
         val words = SavedWords(File(filesDir, "saved-words"), library)
         words.cleanUp()
         saving = Saving(words.all.map { it.id }.toSet(), words::toggle)
+        settings = SettingsStore(PreferencesStorage(this, "settings", "settings"))
+        sleep = Sleep(PreferencesStorage(this, "sleep", "ended"))
     }
 }

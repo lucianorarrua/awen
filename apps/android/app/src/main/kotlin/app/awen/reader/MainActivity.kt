@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -44,6 +45,11 @@ class MainActivity : ComponentActivity() {
     private fun Screens() {
         val app = application as AwenApp
         val importing = app.importer.state
+        val dark = isDark(app.settings.current.theme)
+        // Again after the system changes its own theme, which makes the screen anew.
+        LaunchedEffect(dark) {
+            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !dark
+        }
         var openBook by rememberSaveable { mutableStateOf<String?>(null) }
         var reading by rememberSaveable { mutableStateOf(false) }
         // Read again while on screen, since listening moves the reading position.
@@ -76,6 +82,8 @@ class MainActivity : ComponentActivity() {
                 load = { withContext(Dispatchers.IO) { app.library.reading(it) } },
                 version = result,
                 saving = app.saving,
+                settings = app.settings,
+                sleep = app.sleep,
                 onLibrary = { reading = false },
                 onBook = {
                     openBook = it
@@ -88,6 +96,7 @@ class MainActivity : ComponentActivity() {
             books,
             book,
             importing,
+            app.settings.current,
             LibraryActions(
                 openBook = { openBook = it.fingerprint },
                 openLibrary = { openBook = null },
@@ -152,6 +161,8 @@ class MainActivity : ComponentActivity() {
             // Asked for again, since the Library on screen can be a few seconds old.
             it.seekTo((application as AwenApp).library.resumeAt(chapter.id) ?: positionMs)
         }
+        // Going on is not yet an order from the reading screen: what happened at night is still told there.
+        if (play && !it.playWhenReady) (application as AwenApp).sleep.carryOn()
         if (play) it.play()
     }
 

@@ -149,7 +149,17 @@ class LookingUpTest {
         shown = reading
         restoration.setContent {
             input = LocalInputModeManager.current
-            ReadingScreen(player, { id -> (others + shown).find { it.id == id } }, shown, { left = true }, { left = true }, saving, { wordPlayer })
+            ReadingScreen(
+                player,
+                { id -> (others + shown).find { it.id == id } },
+                shown,
+                { left = true },
+                { left = true },
+                saving,
+                SettingsStore(InMemory()),
+                Sleep(InMemory()),
+                { wordPlayer },
+            )
         }
         settle()
     }
@@ -304,10 +314,23 @@ class LookingUpTest {
         assertEquals(2_400L to 3_500L, piece.startPositionMs to piece.endPositionMs)
         assertEquals("/0.opus", wordPlayer.item!!.localConfiguration!!.uri.path)
         assertTrue(wordPlayer.playing)
+        assertEquals(1f, wordPlayer.speed)
         assertEquals(700L, player.position)
         assertFalse(player.playing)
         back()
         assertFalse(wordPlayer.playing)
+    }
+
+    @Test
+    fun `a word is heard at the speed of the voice`() {
+        player.speed = 0.5f
+        show()
+        touch(1, gave)
+
+        compose.onNode(hasContentDescription("Hear: gave … up")).performClick()
+        settle()
+
+        assertEquals(0.5f, wordPlayer.speed)
     }
 
     @Test

@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import app.awen.core.PaletteName
+import app.awen.core.Theme
 
 /** The sixteen roles of a Palette, as DESIGN.md names them. */
 @Immutable
@@ -67,20 +69,19 @@ private val OXBLOOD_DARK = palette(
     0xd3b7b0, 0x1c0c12, 0xc3a49e, 0x5a3a40, 0x5b867d, 0x9ccabf, 0x2c4a43, 0xb4d6cd,
 )
 
-/** Whether this suggested Binding is woven. Ruled stands for every other. */
-fun isWoven(binding: String?) = binding == "woven"
+/** The words on what opens over the dock, which in a woven Binding is a band of the blanket. */
+fun Palette.bandInk(woven: Boolean) = if (woven) voiceInk else dockInk
 
-/**
- * The Palette of a Book with this suggested Binding. Until the reader can choose, woven wears
- * heather, and ruled and everything else wear oxblood.
- */
+fun paletteOf(name: PaletteName, dark: Boolean): Palette = when (name) {
+    PaletteName.HEATHER -> if (dark) HEATHER_DARK else HEATHER_LIGHT
+    PaletteName.OXBLOOD -> if (dark) OXBLOOD_DARK else OXBLOOD_LIGHT
+}
+
 @Composable
-fun paletteFor(binding: String?): Palette {
-    val dark = isSystemInDarkTheme()
-    return when {
-        isWoven(binding) -> if (dark) HEATHER_DARK else HEATHER_LIGHT
-        else -> if (dark) OXBLOOD_DARK else OXBLOOD_LIGHT
-    }
+fun isDark(theme: Theme): Boolean = when (theme) {
+    Theme.PHONE -> isSystemInDarkTheme()
+    Theme.LIGHT -> false
+    Theme.DARK -> true
 }
 
 val LocalPalette = staticCompositionLocalOf { OXBLOOD_LIGHT }

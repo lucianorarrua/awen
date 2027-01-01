@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -24,6 +25,7 @@ import app.awen.core.After
 import app.awen.core.Library
 import app.awen.core.PlaybackMemory
 import app.awen.core.ResumePoint
+import app.awen.core.Settings
 import app.awen.core.after
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -42,6 +44,8 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var memory: PlaybackMemory
     private lateinit var library: Library
     private lateinit var player: ExoPlayer
+    private lateinit var settings: SettingsStore
+    private lateinit var sleeper: Sleeper
     private lateinit var session: MediaLibrarySession
 
     /** Whether the audio sounded at the position it is in. Only that moves the reading position. */
@@ -49,8 +53,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        memory = PlaybackMemory(PreferencesPlaybackStorage(this))
+        memory = PlaybackMemory(playbackStorage(this))
         library = (application as AwenApp).library
+        settings = (application as AwenApp).settings
         // Without constant bitrate seeking, a plain AAC or MP3 file could not skip or resume.
         val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         player = ExoPlayer.Builder(this, DefaultMediaSourceFactory(this, extractors))
@@ -61,7 +66,10 @@ class PlaybackService : MediaLibraryService() {
             .setSeekForwardIncrementMs(SKIP_MS)
             .build()
         memory.resumePoint?.let { player.setMediaItem(it.toMediaItem(), it.startMs()) }
+        player.setPlaybackSpeed(settings.current.speed)
         player.addListener(PositionSaver())
+        sleeper = Sleeper(player, (application as AwenApp).sleep)
+        sleeper.start()
         session = MediaLibrarySession.Builder(this, SkippingPlayer(player), SessionCallback())
             .setSessionActivity(openApp())
             .setMediaButtonPreferences(
@@ -83,6 +91,7 @@ class PlaybackService : MediaLibraryService() {
         (application as AwenApp).importer.listeners -= reloadReplaced
         handler.removeCallbacksAndMessages(null)
         savePosition()
+        sleeper.release()
         session.release()
         player.release()
         super.onDestroy()
@@ -162,11 +171,17 @@ class PlaybackService : MediaLibraryService() {
      * Skips back when a headset or a car asks for the previous track. With one audio there is no
      * previous track, and Media3 would jump to the beginning and lose the listener's place. A file
      * that does not allow jumping would also restart, so there the button does nothing.
+     *
+     * The speed stays in the range that the app offers, whoever asks for another, and the pitch never changes.
      */
     private class SkippingPlayer(player: Player) : ForwardingPlayer(player) {
         override fun seekToPrevious() {
             if (isCommandAvailable(Player.COMMAND_SEEK_BACK)) seekBack()
         }
+
+        override fun setPlaybackSpeed(speed: Float) = super.setPlaybackSpeed(Settings.offeredSpeed(speed))
+
+        override fun setPlaybackParameters(playbackParameters: PlaybackParameters) = setPlaybackSpeed(playbackParameters.speed)
     }
 
     /** Saves at every pause and jump, and regularly in between in case the process is killed. */
@@ -183,7 +198,13 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) goOn()
+            if (playbackState != Player.STATE_ENDED) return
+            sleeper.chapterEnded()
+            goOn()
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            settings.change { withSpeed(playbackParameters.speed) }
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {

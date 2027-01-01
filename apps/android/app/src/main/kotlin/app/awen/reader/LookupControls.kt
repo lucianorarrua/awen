@@ -121,21 +121,50 @@ internal class LookupControls(
         unseen = card.index
     }
 
-    /** Back: one thing at a time, and the card first. */
+    /** Opens these choices, or closes them. The card goes, and with it the voice goes on. */
+    fun toggle(choices: OnDock.Choices) {
+        val closes = state.choices == choices
+        drop(focusSentence = false)
+        state.onDock = choices.takeUnless { closes }
+        goOn()
+    }
+
+    fun closeChoices() {
+        if (state.choices != null) state.onDock = null
+    }
+
+    /** In place of what is on the dock. An open translation stays, and the voice still waits for it. */
+    fun openSettings() {
+        drop(focusSentence = false)
+        state.onDock = OnDock.Settings
+        goOn()
+    }
+
+    fun closeSettings() {
+        if (state.tuning) state.onDock = null
+    }
+
+    /** Back closes the card, and then the translation. */
     fun back() {
         if (state.card != null) return closeCard()
         shut()
         goOn()
     }
 
+    /** Brings the page to where the voice is, if it has to move for that. */
+    fun settle() {
+        settles++
+    }
+
     /** The reader leaves the screen, which closes it all too. */
     fun leave() {
         drop(focusSentence = false)
+        state.onDock = null
         shut()
         goOn()
     }
 
-    /** Closes it all, since the voice starts for another reason. The sentence [still] stays where it is. */
+    /** Closes what is looked up, since the voice starts for another reason. The sentence [still] stays where it is. */
     fun closeAll(still: Int? = null) {
         drop(focusSentence = false)
         shut(still)

@@ -4,16 +4,22 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import app.awen.core.ChapterState
+import app.awen.core.EndedTimer
 import app.awen.core.PlaybackMemory
+import app.awen.core.SentencePlace
+import app.awen.core.SleepUntil
+import app.awen.core.wholeMinutes
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -97,7 +103,7 @@ class PlaybackServiceTest {
     fun `a jump is remembered at once`() {
         startAndConnect().chooseAt(30_000)
 
-        assertEquals(30_000L, PlaybackMemory(PreferencesPlaybackStorage(app)).resumePoint?.positionMs)
+        assertEquals(30_000L, PlaybackMemory(playbackStorage(app)).resumePoint?.positionMs)
     }
 
     @Test
@@ -219,7 +225,7 @@ class PlaybackServiceTest {
 
     @Test
     fun `a play button does not start the service when the saved position is unreadable`() {
-        PreferencesPlaybackStorage(app).write("not a saved position")
+        playbackStorage(app).write("not a saved position")
 
         pressWithNoService(KeyEvent.KEYCODE_MEDIA_PLAY)
 
@@ -357,6 +363,148 @@ class PlaybackServiceTest {
         assertEquals("only opened", ChapterState.UNHEARD, stateOf(second))
     }
 
+    private val sleep get() = (app as AwenApp).sleep
+
+    /** Time that goes by at once for the timer, on top of what the player takes. */
+    private var skipped = 0L
+
+    private fun pass(ms: Long) {
+        sleep.now = { SystemClock.elapsedRealtime() + skipped }
+        skipped += ms
+    }
+
+    private val place = SentencePlace("awen:a/10", 10)
+
+    @Test
+    fun `a speed is remembered, in the range that is offered and with the same pitch`() {
+        val controller = startAndConnect()
+        controller.choose(aacFile(seconds = 60))
+
+        controller.playbackParameters = PlaybackParameters(3f, 2f)
+        settle()
+        assertEquals(PlaybackParameters(1.5f, 1f), controller.playbackParameters)
+        stopService()
+
+        assertEquals(1.5f, startAndConnect().playbackParameters.speed)
+    }
+
+    @Test
+    fun `the timer fades the voice out and stops it, and the next play is whole`() {
+        val controller = startAndConnect()
+        controller.choose(aacFile(seconds = 60))
+        controller.play()
+        waitUntil { controller.isPlaying }
+        sleep.set(SleepUntil.Minutes(10), place)
+        settle()
+        assertEquals(1f, controller.volume)
+
+        pass(595_000)
+        waitUntil { controller.volume < 0.6f }
+        assertTrue(controller.isPlaying)
+        pass(5_000)
+        waitUntil { !controller.playWhenReady }
+        settle()
+
+        assertEquals(1f, controller.volume)
+        assertNull(sleep.timer)
+        assertEquals(EndedTimer(place), sleep.ended)
+        controller.play()
+        waitUntil { sleep.ended == null }
+    }
+
+    @Test
+    fun `the timer does not count while the voice is paused`() {
+        val controller = startAndConnect()
+        controller.choose(aacFile(seconds = 60))
+        sleep.set(SleepUntil.Minutes(10), place)
+        pass(3_600_000)
+        settle()
+
+        controller.play()
+        waitUntil { controller.isPlaying }
+        settle()
+
+        assertEquals(10, wholeMinutes(sleep.timer!!.leftMs(0)))
+        assertEquals(1f, controller.volume)
+    }
+
+    @Test
+    fun `a timer set before playing outlives the service, which Android ends when the phone is turned`() {
+        startAndConnect().choose(aacFile(seconds = 60))
+        sleep.set(SleepUntil.Minutes(10), place)
+        settle()
+        stopService()
+        pass(120_000)
+
+        val controller = startAndConnect()
+        controller.choose(aacFile(seconds = 60))
+        controller.play()
+        waitUntil { controller.isPlaying }
+        settle()
+        assertEquals(10, wholeMinutes(sleep.timer!!.leftMs(0)))
+
+        pass(600_000)
+        waitUntil { !controller.playWhenReady }
+    }
+
+    @Test
+    fun `at the end of the chapter the voice stops, and the next one waits at its start`() {
+        val (first, second) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 5_000)
+        controller.play()
+        sleep.set(SleepUntil.EndOfChapter, place)
+        waitUntil { controller.volume < 0.6f }
+        assertEquals(first, controller.currentMediaItem?.mediaId)
+        waitUntil { controller.currentMediaItem?.mediaId == second }
+        settle()
+
+        assertFalse(controller.playWhenReady)
+        assertEquals(0L, controller.currentPosition)
+        assertEquals(1f, controller.volume)
+        assertEquals(ChapterState.HEARD, stateOf(first))
+        assertEquals(EndedTimer(place), sleep.ended)
+    }
+
+    @Test
+    fun `a jump back from the last seconds of the chapter brings the voice back whole`() {
+        val (first) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 6_000)
+        controller.play()
+        sleep.set(SleepUntil.EndOfChapter, place)
+        waitUntil { controller.volume < 0.8f }
+
+        controller.seekTo(1_000)
+        waitUntil { controller.volume == 1f && controller.isPlaying }
+        settle()
+
+        assertEquals(1f, controller.volume)
+    }
+
+    @Test
+    fun `that a timer ended is told after the app was closed, until something is played`() {
+        val controller = startAndConnect()
+        controller.choose(aacFile(seconds = 60))
+        controller.play()
+        sleep.set(SleepUntil.Minutes(10), place)
+        settle()
+        pass(600_000)
+        waitUntil { sleep.ended != null }
+        fun saved() = Sleep(PreferencesStorage(app, "sleep", "ended")).ended
+        assertEquals(EndedTimer(place), saved())
+
+        // Going on from the Library does not count, and a skip after it does.
+        sleep.carryOn()
+        controller.play()
+        waitUntil { controller.isPlaying }
+        assertEquals(EndedTimer(place), saved())
+        controller.seekForward()
+        settle()
+
+        assertNull(saved())
+    }
+
     private fun startAndConnect(): MediaController {
         startService()
         return connect()
@@ -440,7 +588,7 @@ class PlaybackServiceTest {
         // Nothing sounded: the one skipped does not count as heard, and the reading position does not get to the next one.
         assertEquals(listOf(ChapterState.UNHEARD, ChapterState.UNHEARD), listOf(first, second).map(::stateOf))
         // What play on the lock screen goes on with once the service was stopped.
-        assertEquals(second, PlaybackMemory(PreferencesPlaybackStorage(app)).resumePoint?.audio)
+        assertEquals(second, PlaybackMemory(playbackStorage(app)).resumePoint?.audio)
 
         press(KeyEvent.KEYCODE_MEDIA_PLAY)
         waitUntil { controller.isPlaying && controller.currentPosition > 0 }

@@ -35,6 +35,10 @@ internal class Icon(data: String, val solid: Boolean = false) {
         val PLAY = Icon("M7 4.8v14.4a.6.6 0 0 0 .92.5l11.1-7.2a.6.6 0 0 0 0-1L7.92 4.3A.6.6 0 0 0 7 4.8Z", solid = true)
         val PAUSE = Icon("M7 5h3v14H7zM14 5h3v14h-3z", solid = true)
 
+        val SETTINGS = Icon(
+            "M4 8h9M19 8h1M4 16h1M11 16h9M18.6 8a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 1 1 5.2 0M10.6 16a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 1 1 5.2 0",
+        )
+
         // The rest come from Lucide (ISC license).
         val REPEAT = Icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5")
         val TRANSLATE = Icon("M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6")

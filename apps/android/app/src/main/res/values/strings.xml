@@ -20,6 +20,7 @@
     <string name="minutes">%1$d min</string>
     <string name="heard_minutes">Heard · %1$d min</string>
     <string name="here_minutes">You are here · %1$d of %2$d min left</string>
+    <string name="here_left">You are here · %1$d min left</string>
     <string name="minutes_left">%1$d min left</string>
     <string name="not_on_phone">Not on this phone</string>
     <string name="carry_on">Continue</string>
@@ -102,5 +103,35 @@
     <string name="voice_stops">The voice stops here</string>
     <string name="chapter_missing">%1$s is not on this phone yet. Import it to go on. Play repeats the last sentence.</string>
     <string name="go_to_library">Go to the Library</string>
+    <string name="speed">Speed</string>
+    <string name="sleep">Sleep</string>
+    <string name="control_value">%1$s: %2$s</string>
+    <string name="speed_value">%1$sx</string>
+    <string name="off">Off</string>
+    <string name="end_of_chapter">End of chapter</string>
+    <string name="sleep_about">Stops the voice by itself</string>
+    <string name="timer_ended">The timer ended</string>
+    <string name="back_to_set">Back to where you set it</string>
+
+    <string name="settings">Settings</string>
+    <string name="done">Done</string>
+    <string name="all_books">All books</string>
+    <string name="text_size">Text size</string>
+    <string name="smaller_text">Smaller text</string>
+    <string name="larger_text">Larger text</string>
+    <string name="text_capped">With your phone’s font size, the words are already as large as they get.</string>
+    <string name="theme">Theme</string>
+    <string name="theme_phone">Phone</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="this_book">This book only</string>
+    <string name="own_look">Book’s own look</string>
+    <string name="binding">Binding</string>
+    <string name="woven">Woven</string>
+    <string name="ruled">Ruled</string>
+    <string name="palette">Palette</string>
+    <string name="heather">Heather</string>
+    <string name="oxblood">Oxblood</string>
+
     <string name="cannot_play">This audio cannot be played. Import the chapter again.</string>
 </resources>

@@ -3,6 +3,7 @@ package app.awen.reader
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import com.google.common.util.concurrent.Futures
@@ -15,6 +16,7 @@ internal class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     var playing = false
     var ended = false
     var failed = false
+    var speed = 1f
 
     /** What it was given last. */
     var item: MediaItem? = null
@@ -39,6 +41,7 @@ internal class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         .setPlaybackSuppressionReason(
             if (interrupted) Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else Player.PLAYBACK_SUPPRESSION_REASON_NONE,
         )
+        .setPlaybackParameters(PlaybackParameters(speed))
         .setContentPositionMs { position.also { asked++ } }
         .build()
 
@@ -61,6 +64,11 @@ internal class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         position = positionMs
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
+        speed = playbackParameters.speed
         return Futures.immediateVoidFuture()
     }
 

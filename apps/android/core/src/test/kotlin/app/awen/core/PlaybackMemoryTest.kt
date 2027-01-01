@@ -23,7 +23,7 @@ class PlaybackMemoryTest {
     @Serializable
     private data class Resume(val audio: String, val title: String, val positionMs: Long)
 
-    private class FakeStorage : PlaybackStorage {
+    private class FakeStorage : TextStorage {
         var saved: String? = null
 
         override fun read() = saved

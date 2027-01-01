@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,7 +106,10 @@ import app.awen.core.Book
 import app.awen.core.Chapter
 import app.awen.core.ChapterState
 import app.awen.core.ImportResult
+import app.awen.core.Look
 import app.awen.core.Next
+import app.awen.core.Settings
+import app.awen.core.wholeMinutes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -192,17 +195,22 @@ private class ImportFocus {
     }
 }
 
+private val LocalDark = staticCompositionLocalOf { false }
+private val LocalSpeed = staticCompositionLocalOf { 1f }
+
 private const val FROM_BAR = "bar"
 private const val FROM_DOCK = "dock"
 
 /** The list of Books, or with [book] its chapters. */
 @Composable
-fun LibraryScreen(books: List<Book>, book: Book?, importing: ImportState?, actions: LibraryActions) {
+fun LibraryScreen(books: List<Book>, book: Book?, importing: ImportState?, settings: Settings, actions: LibraryActions) {
     // The Palette of the last Book read, so that coming back from it does not change the color.
-    val palette = paletteFor(books.firstOrNull()?.takeIf { it.read }?.binding)
+    val look = books.firstOrNull()?.takeIf { it.read }?.let { settings.look(it.fingerprint, it.binding) } ?: Look.suggested(null)
+    val dark = isDark(settings.theme)
+    val palette = paletteOf(look.palette, dark)
     val focus = remember { ImportFocus() }
     LaunchedEffect(importing == null, importing is ImportState.Running) { focus.follow(importing) }
-    CompositionLocalProvider(LocalPalette provides palette) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalDark provides dark, LocalSpeed provides settings.speed) {
         BoxWithConstraints(Modifier.fillMaxSize().background(palette.ground)) {
             val sideways = maxWidth > maxHeight && maxHeight <= 520.dp
             val busy = importing is ImportState.Running
@@ -267,10 +275,10 @@ fun LibraryScreen(books: List<Book>, book: Book?, importing: ImportState?, actio
 
 /** A press without Material's ripple: only keyboard focus draws an outline. */
 @Composable
-internal fun Modifier.press(color: Color, onClick: () -> Unit): Modifier {
+internal fun Modifier.press(color: Color, role: Role = Role.Button, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    return clickable(source, indication = null, role = Role.Button, onClick = onClick)
+    return clickable(source, indication = null, role = role, onClick = onClick)
         .focusOutline(color, focused)
 }
 
@@ -444,8 +452,11 @@ private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, focus: 
             ChapterState.MISSING -> null
             ChapterState.UNHEARD -> stringResource(R.string.minutes, minutes)
             ChapterState.HEARD -> stringResource(R.string.heard_minutes, minutes)
-            ChapterState.CURRENT ->
-                stringResource(R.string.here_minutes, minutes((chapter.durationMs ?: 0) - chapter.positionMs), minutes)
+            ChapterState.CURRENT -> {
+                val left = minutesLeft((chapter.durationMs ?: 0) - chapter.positionMs)
+                // The length of the chapter is that of its audio, and at another speed the two cannot be compared.
+                if (LocalSpeed.current == 1f) stringResource(R.string.here_minutes, left, minutes) else stringResource(R.string.here_left, left)
+            }
         }
         if (note != null) {
             Ink(note, words(14f, 20f), Modifier.padding(top = 2.dp), color = ink)
@@ -519,7 +530,7 @@ private fun Dock(
         }
         val chapter = next.chapter
         val missing = next is Next.Missing
-        val left = stringResource(R.string.minutes_left, minutes((chapter.durationMs ?: 0) - ((next as? Next.Here)?.positionMs ?: 0)))
+        val left = stringResource(R.string.minutes_left, minutesLeft((chapter.durationMs ?: 0) - ((next as? Next.Here)?.positionMs ?: 0)))
         // In the list the author is not in sight, so the edition goes with the title.
         val edition = book.edition?.let { " · " + stringResource(R.string.edition, it) }.orEmpty()
         val (over, main, under) = when {
@@ -805,7 +816,11 @@ private fun status(book: Book): String {
     return "$heard · $here"
 }
 
-private fun minutes(ms: Long): Int = ((ms + 59_999) / 60_000).toInt().coerceAtLeast(1)
+private fun minutes(ms: Long): Int = wholeMinutes(ms).coerceAtLeast(1)
+
+/** How long the voice takes, at the speed it speaks. */
+@Composable
+private fun minutesLeft(ms: Long): Int = minutes((ms / LocalSpeed.current).toLong())
 
 /** The image of a cover once it was looked for. It is null when there is none, or it cannot be decoded. */
 private class Decoded(val image: ImageBitmap?)
@@ -829,7 +844,7 @@ private fun Cover(book: Book, width: Dp) {
             contentDescription = null,
             modifier = shape,
             contentScale = ContentScale.Crop,
-            colorFilter = if (isSystemInDarkTheme()) ColorFilter.tint(Color(dim, dim, dim), BlendMode.Modulate) else null,
+            colorFilter = if (LocalDark.current) ColorFilter.tint(Color(dim, dim, dim), BlendMode.Modulate) else null,
         )
     } else {
         // A plain title page: a double frame and the first letter.
