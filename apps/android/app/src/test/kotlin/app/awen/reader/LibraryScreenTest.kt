@@ -2,6 +2,7 @@ package app.awen.reader
 
 import android.content.ComponentName
 import android.net.Uri
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import app.awen.core.ImportResult
 import app.awen.core.Settings
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -473,6 +475,24 @@ class LibraryScreenTest {
         show(several)
 
         says("is in your Library").assert(hasText("You are still at your place.", substring = true))
+    }
+
+    private fun statusBarShown() = compose.runOnIdle { compose.activity.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.statusBars()) }
+
+    @Test
+    fun `the status bar is there with the phone upright`() {
+        show()
+
+        assertTrue(statusBarShown())
+    }
+
+    /** It would be over the page and over the dock at once, and no color of its icons can be seen on both. */
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi", fontScale = 1f)
+    fun `on its side there is no status bar`() {
+        show()
+
+        assertFalse(statusBarShown())
     }
 
     private fun SemanticsNodeInteraction.layout(): TextLayoutResult {

@@ -1,9 +1,7 @@
 package app.awen.reader
 
-import android.app.Activity
 import android.content.Context
 import android.os.SystemClock
-import android.view.WindowInsets as ViewInsets
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -31,7 +29,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -88,7 +85,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -108,7 +104,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -824,26 +819,8 @@ private fun Following(
             view.keepScreenOn = playing
             onDispose { view.keepScreenOn = false }
         }
-        // The status bar goes while the voice leads, so that no clock sits over the moving text. Android can drop the
-        // request of a window still being made, as after a rotation, so it asks again on the focus and while it shows.
-        val focused = LocalWindowInfo.current.isWindowFocused
-        val barShows = WindowInsets.areStatusBarsVisible
-        // On its side it would be over the page and the dock at once, and no color of its icons can be seen on both.
-        val statusShown = barShown && !sideways
-        LaunchedEffect(statusShown, focused, barShows) {
-            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
-            val bars = WindowCompat.getInsetsController(window, view)
-            if (statusShown) bars.show(ViewInsets.Type.statusBars()) else bars.hide(ViewInsets.Type.statusBars())
-        }
-        DisposableEffect(Unit) {
-            onDispose {
-                val activity = view.context as? Activity
-                // The screen that replaces this one after a rotation decides for itself.
-                if (activity != null && !activity.isChangingConfigurations) {
-                    WindowCompat.getInsetsController(activity.window, view).show(ViewInsets.Type.statusBars())
-                }
-            }
-        }
+        // It goes while the voice leads, so that no clock sits over the moving text.
+        StatusBar(barShown && !sideways)
 
         // The voice turns the page over: the new block comes in as the previous one leaves.
         val turn = remember { Animatable(1f) }

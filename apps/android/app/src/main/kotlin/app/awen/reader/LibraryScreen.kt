@@ -143,6 +143,7 @@ fun LibraryScreen(
     CompositionLocalProvider(LocalPalette provides palette, LocalDark provides dark, LocalSpeed provides settings.speed) {
         BoxWithConstraints(Modifier.fillMaxSize().background(palette.ground)) {
             val sideways = maxWidth > maxHeight && maxHeight <= 520.dp
+            StatusBar(shown = !sideways)
             var panelHeight by remember { mutableStateOf(0.dp) }
             // The last row can be scrolled clear of what is open. In portrait nothing is over the page.
             val covered = if (sideways) {
