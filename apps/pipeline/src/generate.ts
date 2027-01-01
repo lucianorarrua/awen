@@ -9,6 +9,8 @@ import { savedAnswer } from "./choice.ts";
 import { CANCELLED, choose, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { ROOM, stopwatch, USUAL, type Work } from "./estimate.ts";
+import { expectImages, illustrating, type Expected } from "./illustrations.ts";
+import { checkPreparer } from "./images.ts";
 import { languageTag } from "./language.ts";
 import { heading, printable, rowsOf } from "./listing.ts";
 import { checkEncoder } from "./opus.ts";
@@ -16,7 +18,7 @@ import { duration } from "./progress-line.ts";
 import { clock, report, type Failure } from "./report.ts";
 import { namesIn } from "./spoken-words.ts";
 import { translating } from "./translation.ts";
-import { nowhereToSave, Refusal, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type FinishedChapter, type Translator, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
+import { nowhereToSave, Refusal, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type FinishedChapter, type Translator, type NarrationModel, type PrepareImage, type Progress, type Transcriber } from "./ports.ts";
 
 export type GenerateOptions = {
   translationLanguage: string;
@@ -28,14 +30,14 @@ export type GenerateOptions = {
   decoder: Decoder | undefined;
 };
 
-type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode };
+type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode; prepare: PrepareImage };
 type Io = Terminal & { stderr: Writable };
 
 /**
  * Translates and narrates chapters of an inspected book into a Book Package, which has each one as soon as it is done. Without
  * a terminal or numbers, it only lists them. What belongs to one chapter fails only that one, since nobody may be watching.
  */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode }: Tools, terminal: Io): Promise<number> {
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode, prepare }: Tools, terminal: Io): Promise<number> {
   const { stdin, stdout, stderr } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
@@ -106,9 +108,26 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   });
 
   const { toSay, work } = await maker.expect([...toNarrate], finished);
-  const asking: Work = { by: translator.id, usual: USUAL.translating };
-  await progress.checkSpace(toSay * ROOM.passages, { folder: dirname(output), bytes: chapters.reduce((sum, { words }) => sum + words, 0) * ROOM.packages });
   if (translation.left.length) await cleaningUp(() => translator.close(), () => translator.check());
+  const expected = await expectImages({ book, chapters, image: content.image, progress });
+  const words = chapters.reduce((sum, chapter) => sum + chapter.words, 0);
+  // Before preparing any image, with what is known by then.
+  const checkRoom = (images: Expected["room"]) => progress.checkSpace(toSay * ROOM.passages + images.toKeep, { folder: dirname(output), bytes: words * ROOM.packages + images.inPackage });
+  await checkRoom(expected.room);
+  if (expected.types.size) await checkPreparer(prepare, expected.types);
+  const illustrated = await illustrating({
+    book,
+    chapters,
+    image: content.image,
+    prepare,
+    progress,
+    onProgress(done, of) {
+      if (stdout.isTTY) stdout.write(`\r\x1b[K${done < of ? `  ${done} of ${of} images prepared` : ""}`);
+    },
+  });
+  const asking: Work = { by: translator.id, usual: USUAL.translating };
+  // Again, now that what they take is known, and those to keep are kept.
+  await checkRoom({ toKeep: 0, inPackage: illustrated.bytes });
 
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
   warnAboutOthers(chosen, narrated, chapters, stdout);
@@ -150,6 +169,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
       chapters: finished,
       details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
       translationOf: translation.translationOf,
+      illustrationsOf: illustrated.of,
     });
     packaged = { chapters: new Set(finished.keys()), size: (await stat(output)).size };
   };
@@ -202,6 +222,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
       translation: translation.report(),
       untranslated,
       translationStopped,
+      leftOut: illustrated.leftOut,
       took: maker.took,
       command: commandFor(path, numbers, narrated.length, options),
     },

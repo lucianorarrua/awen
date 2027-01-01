@@ -1,8 +1,9 @@
 import { hasChildren, isTag, isText, type ChildNode, type Element } from "domhandler";
-import { countWords, readableText, visibleCharacters } from "../book.ts";
+import { countWords, joinLines, lineOf, readableText, visibleCharacters } from "../book.ts";
 import { isOpening, leavesOutNested, narrateByName, plain } from "../names.ts";
-import { UNREAD_KINDS, type Run, type SectionContent } from "../ports.ts";
-import { blockOf, childElements, elements, holds, holdsBlocks, holdsText, isBlock, nameOf, textOf, typesOf } from "./markup.ts";
+import { UNREAD_KINDS, type Formula, type Illustration, type Picture, type Run, type SectionContent } from "../ports.ts";
+import { formulaOf, isFormulaImage, mathRuns, pictureOf, scriptOf, shownText, tableOf } from "./illustrations.ts";
+import { blockOf, childElements, cleanText, elements, hasScheme, holds, holdsBlocks, holdsText, isBlock, nameOf, rowsOf, textOf, typesOf } from "./markup.ts";
 import { findNotes, isSingleNote } from "./notes.ts";
 import type { ContentsEntry, Package, Page } from "./package.ts";
 
@@ -68,8 +69,24 @@ const rankOf = (element: Element): number | undefined => Number(/^h([1-6])$/.exe
 
 /** Splits the pages into sections: at every contents entry, and where the contents forgot one. */
 export function splitSections(book: Package): SectionContent[] {
-  return joinDrafts(draftSections(book), book).map(({ title, narrate, blocks, unread }) => ({ title, narrate, blocks, unread }));
+  return joinDrafts(draftSections(book), book).map(({ title, narrate, blocks, between, unread }) => ({ title, narrate, blocks, between, unread }));
 }
+
+/** A `figure`, with the last thing shown in it, which takes its caption. */
+type Figure = { last?: Illustration; caption: Run[] };
+
+/** What the walk knows from the elements that hold the one it is at. */
+type Inherited = {
+  silent: boolean;
+  declared: boolean | undefined;
+  link: boolean;
+  script: Run["script"];
+  figure: Figure | undefined;
+  /** What is around it and is shown as one thing. */
+  within: "table" | "caption" | "math" | undefined;
+  /** In a footnote or in what calls it, which are not shown. */
+  hidden: boolean;
+};
 
 function draftSections(book: Package): Draft[] {
   const pageEntries = new Map<string, ContentsEntry>();
@@ -94,8 +111,11 @@ function draftSections(book: Package): Draft[] {
   const notes = findNotes(book);
   const called = new Set(notes.marks.values());
   const counted = new Set<Element>();
+  const isLeftOut = (element: Element): boolean => SKIPPED.has(nameOf(element)) || isPageNumber(element) || notes.marks.has(element) || notes.bodies.has(element);
   const drafts: Draft[] = [];
   let runs: Run[] = [];
+  /** What is shown among the runs. Where it goes, and which images are formulas, is known once their block is complete. */
+  let waiting = new Map<Picture | Formula, { /** Of an image. */ element?: Element; figure: Figure | undefined }>();
   let heading = false;
 
   const current = (): Draft => drafts.at(-1)!;
@@ -108,11 +128,37 @@ function draftSections(book: Package): Draft[] {
     const owner = drafts.findLast(({ entry, apart }) => entry || apart)!;
     return owner.entry ? !isNarrated(owner.entry, book) : (owner.declared ?? owner.named) === false;
   };
+  const show = (shown: Illustration) => current().between.push({ before: current().blocks.length, shown });
   const flush = () => {
+    const after: Illustration[] = [];
+    if (waiting.size) {
+      const isRead = ({ text, silent }: Run) => !silent && cleanText(text) !== "";
+      const hasText = runs.some(isRead);
+      let begun = false;
+      runs = runs.filter((run) => {
+        const { shown } = run;
+        begun ||= isRead(run);
+        if (!shown) return true;
+        const { element, figure } = waiting.get(shown)!;
+        if (shown.type === "image" && element) {
+          shown.formula = isFormulaImage(element, figure ? "figure" : hasText ? "text" : "alone");
+          current().unread[shown.formula ? "formulas" : "images"]++;
+        }
+        // Only what shares its block with text stays in it, and an image of a figure not even then.
+        if (hasText && !(figure && shown.type === "image")) return true;
+        if (figure) figure.last = shown;
+        if (begun) after.push(shown);
+        else show(shown);
+        return false;
+      });
+      waiting = new Map();
+    }
+    // What is only shown never makes a block, or it would change where sections start.
     if (runs.some((run) => run.text.trim())) {
       if (!current().blocks.length) current().startsWithHeading = heading;
       current().blocks.push(runs);
     }
+    after.forEach(show);
     runs = [];
   };
   const open = (page: Page, start: Partial<Draft>) => {
@@ -127,6 +173,7 @@ function draftSections(book: Package): Draft[] {
       title: "",
       narrate: true,
       blocks: [],
+      between: [],
       unread: { footnotes: 0, images: 0, tables: 0, formulas: 0 },
       entry: undefined,
       declared: undefined,
@@ -143,9 +190,9 @@ function draftSections(book: Package): Draft[] {
   };
 
   for (const page of book.pages) {
-    const walk = (node: ChildNode, inherited: { silent: boolean; declared: boolean | undefined; link: boolean }) => {
+    const walk = (node: ChildNode, inherited: Inherited) => {
       if (isText(node)) {
-        runs.push({ text: node.data, silent: inherited.silent });
+        runs.push({ text: node.data, silent: inherited.silent, ...(inherited.script && { script: inherited.script }) });
         if (inherited.link) current().links.text += node.data;
         return;
       }
@@ -174,8 +221,18 @@ function draftSections(book: Package): Draft[] {
       const unread = current().unread;
       const dataTable = name === "table" && isDataTable(node);
       if (dataTable && !inherited.silent) unread.tables++;
-      if (isFormula(node)) unread.formulas++;
-      else if ((name === "img" || name === "svg") && node.attribs.role !== "presentation") unread.images++;
+      if (name === "math") unread.formulas++;
+      else if ((name === "img" || name === "svg") && node.attribs.role !== "presentation") {
+        const picture = pictureOf(node, page.path);
+        if (inherited.hidden) unread[isFormulaImage(node, "alone") ? "formulas" : "images"]++;
+        else if (inherited.within) {
+          unread.images++;
+          if (inherited.within !== "math") show(picture);
+        } else {
+          waiting.set(picture, { element: node, figure: inherited.figure });
+          runs.push({ text: "", silent: false, shown: picture });
+        }
+      }
       const note = notes.marks.get(node);
       if (note && !counted.has(note)) {
         counted.add(note);
@@ -190,22 +247,51 @@ function draftSections(book: Package): Draft[] {
         return;
       }
       const silent = inherited.silent || dataTable || isNote || note !== undefined || isSilent(node);
-      const link = name === "a" && Boolean(node.attribs.href) && !/^[a-z]+:/i.test(node.attribs.href!);
+      const hidden = inherited.hidden || isNote || note !== undefined;
+      const figure: Inherited["figure"] = name === "figure" ? { caption: [] } : inherited.figure;
+      let within = inherited.within;
+      if (!hidden && within) {
+        // What could be written is in the text of the cell or of the caption.
+        if (name === "math" && within !== "math" && !mathRuns(node).length) show(formulaOf(node, page.path));
+      } else if (!hidden && dataTable) {
+        const table = tableOf(node, isLeftOut);
+        show(table);
+        if (figure) figure.last = table;
+        within = "table";
+      } else if (!hidden && name === "figcaption" && figure) {
+        for (const run of shownText(node, isLeftOut)) figure.caption.push(run);
+        figure.caption.push({ text: " ", silent: false });
+        within = "caption";
+      } else if (!hidden && name === "math") {
+        const shown = formulaOf(node, page.path);
+        waiting.set(shown, { figure });
+        runs.push({ text: "", silent: false, shown });
+      }
+      const link = name === "a" && Boolean(node.attribs.href) && !hasScheme(node.attribs.href!);
       if (link) {
         current().links.count++;
         // Links often have nothing between them, and would count as one word.
         current().links.text += " ";
       }
+      if (name === "math") within = "math";
       if (rank) heading = true;
-      for (const child of node.children) walk(child, { silent, declared, link: inherited.link || link });
+      for (const child of node.children) walk(child, { silent, declared, link: inherited.link || link, script: inherited.script ?? scriptOf(node), figure, within, hidden });
       if (block) flush();
+      if (name === "figure" && figure) {
+        const { last } = figure;
+        const caption = lineOf(figure.caption);
+        if (last) {
+          if (caption) last.caption = last.caption ? joinLines(last.caption, caption) : caption;
+          if (inherited.figure) inherited.figure.last = last;
+        } else if (caption) show({ type: "caption", caption });
+      }
       if (rank) heading = false;
       if (gutenberg) open(page, { apart: true });
     };
 
     open(page, { entry: pageEntries.get(page.path), declared: leadingDeclaration(page) });
     const declared = isTag(page.body) ? declaredBy(page.body) : undefined;
-    for (const child of page.body.children) walk(child, { silent: false, declared, link: false });
+    for (const child of page.body.children) walk(child, { silent: false, declared, link: false, script: undefined, figure: undefined, within: undefined, hidden: false });
     flush();
   }
   return drafts;
@@ -213,20 +299,16 @@ function draftSections(book: Package): Draft[] {
 
 /** Text that belongs to the Book but makes no sense read aloud. */
 const isSilent = (element: Element): boolean =>
-  ["math", "figcaption"].includes(nameOf(element)) || typesOf(element).includes("pagebreak") || /(^|\s)pagenum(\s|$)/i.test(element.attribs.class ?? "");
+  ["math", "figcaption"].includes(nameOf(element)) || isPageNumber(element);
 
-const isFormula = (element: Element): boolean =>
-  nameOf(element) === "math" || (nameOf(element) === "img" && element.attribs["data-tex"] !== undefined) || (["img", "svg"].includes(nameOf(element)) && element.attribs.role === "math");
+/** Where a page of the printed edition starts. */
+const isPageNumber = (element: Element): boolean => typesOf(element).includes("pagebreak") || /(^|\s)pagenum(\s|$)/i.test(element.attribs.class ?? "");
 
 /** Tables are also used to place text on the page: those have one column, or hold headings. */
 function isDataTable(table: Element): boolean {
   if (table.attribs.role === "presentation") return false;
   return rowsOf(table).some((row) => childElements(row).filter(holdsText).length > 1) && !elements(table).some(rankOf);
 }
-
-/** The rows of a table, without those of the tables inside it. */
-const rowsOf = (element: Element): Element[] =>
-  childElements(element).flatMap((child) => (nameOf(child) === "table" ? [] : nameOf(child) === "tr" ? [child, ...rowsOf(child)] : rowsOf(child)));
 
 /** What the outermost markup of a page says, looking only at what wraps its start. */
 function leadingDeclaration(page: Page): boolean | undefined {
@@ -260,7 +342,7 @@ function joinDrafts(drafts: Draft[], book: Package): Draft[] {
   const sections: Draft[] = [];
   let listed = false;
   for (const draft of drafts) {
-    const { entry, page, blocks, unread } = draft;
+    const { entry, page, blocks, between, unread } = draft;
     const previous = sections.at(-1);
     if (entry) listed = true;
     else if (!blocks.length && UNREAD_KINDS.every((kind) => !unread[kind])) continue;
@@ -278,6 +360,7 @@ function joinDrafts(drafts: Draft[], book: Package): Draft[] {
       (draft.declared ?? narrateByName(firstLine(draft))) === undefined &&
       ((previous.narrate && !isOpening(previous.title)) || !draft.startsWithHeading);
     if (joins) {
+      for (const { before, shown } of between) previous.between.push({ before: previous.blocks.length + before, shown });
       for (const block of blocks) previous.blocks.push(block);
       for (const kind of UNREAD_KINDS) previous.unread[kind] += unread[kind];
       previous.links.count += draft.links.count;

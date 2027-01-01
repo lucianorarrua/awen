@@ -14,11 +14,11 @@ This is version 1 of the format. [`schema/index.schema.json`](schema/index.schem
 | `cover.jpg`, `.png`, `.gif` or `.webp` | The cover, if the Book has one. |
 | `chapters/<start>.json` | The text of a chapter, its timings and its Contextual Translations. |
 | `chapters/<start>.opus` | The audio of that chapter. |
-| `images/…` | The images of its chapters. |
+| `images/<start>-<n>.jpg`, `.png`, `.gif` or `.webp` | The images of that chapter. |
 
 The index says where each file is. A reader uses those paths and does not build its own. They are relative to the root of the ZIP, use `/`, and never contain `..`.
 
-JSON is in UTF-8, with no byte order mark. The order of the files in the ZIP means nothing. Audio and cover are stored without compression, so a reader can play a chapter from inside the package; it should open them compressed too.
+JSON is in UTF-8, with no byte order mark. The order of the files in the ZIP means nothing. Audio, cover and images are stored without compression, so a reader can play a chapter from inside the package; it should open them compressed too.
 
 ## The index
 
@@ -85,7 +85,17 @@ A chapter is identified by its `start`. A section with nothing to read can start
         }
       ]
     },
-    { "type": "image", "image": "images/1.png", "description": "Alice beside a small door", "caption": "The little door" },
+    { "type": "image", "image": "images/42-1.jpg", "width": 1120, "height": 840, "description": "Alice beside a small door", "caption": "The little door" },
+    {
+      "type": "table",
+      "caption": "How tall Alice was",
+      "rows": [
+        { "cells": [{ "text": "After", "header": true }, { "text": "Inches", "header": true }] },
+        { "cells": [{ "text": "the bottle" }, { "text": "10" }] },
+        { "cells": [{ "text": "the cake" }, { "text": "about 102", "scripts": [{ "from": 8, "to": 9, "type": "sup" }] }] }
+      ]
+    },
+    { "type": "formula", "text": "h = a/b2", "scripts": [{ "from": 7, "to": 8, "type": "sup" }] },
     {
       "type": "text",
       "sentences": [
@@ -100,7 +110,7 @@ A chapter is identified by its `start`. A section with nothing to read can start
             { "from": 8, "to": 11, "startMs": 2050, "endMs": 2200 },
             { "from": 12, "to": 16, "startMs": 2200, "endMs": 2600 }
           ],
-          "images": [{ "offset": 5, "image": "images/2.png", "description": "x squared" }]
+          "images": [{ "offset": 5, "image": "images/42-2.png", "width": 78, "height": 58, "formula": true, "drawing": true, "pixelsPerEm": 48.33, "description": "x squared" }]
         }
       ]
     }
@@ -108,7 +118,7 @@ A chapter is identified by its `start`. A section with nothing to read can start
 }
 ```
 
-`blocks` are the paragraphs, headings, list items and so on of the chapter, in order. Those with nothing to read aloud are left out.
+`blocks` are the paragraphs, headings, list items and so on of the chapter, in order. Those with nothing to read aloud are left out, except for what is [shown and not read](#what-is-shown-and-not-read): images, tables and formulas. Where each one goes is in [book-text.md](book-text.md#images-tables-and-formulas).
 
 A block of type `text` has one or more [sentences](book-text.md#sentences):
 
@@ -118,12 +128,31 @@ A block of type `text` has one or more [sentences](book-text.md#sentences):
 - `words` are its words in order, without overlapping. `from` and `to` are how many characters of `text` come before the word starts and before what follows it. They count Unicode code points, like positions, and not UTF-16 units or bytes. What is between two words, such as spaces and most punctuation, belongs to none.
 - A word has `startMs` and `endMs`, inside those of its sentence, or neither when it is not known where it was said.
 
-The rest is optional. [Generating](generate.md#translating) writes `translation`, `wordTranslations` and `pronunciation`; nothing writes images yet:
+The rest is optional. [Generating](generate.md#translating) writes `translation`, `wordTranslations` and `pronunciation`:
 
 - `translation` is what the sentence means.
 - `wordTranslations` has what a word means in this sentence. `words` are its indexes in the sentence's `words`, counted from 0. An expression has several, not always together, and one translation for all. `pronunciation` is in the International Phonetic Alphabet, without slashes. When the list is there, a word that is in none has no meaning of its own, such as an article, or the model gave none for it: the file does not tell them apart. When it is absent, the words of the sentence have not been translated. A reader ignores an entry that names a word the sentence does not have, or one that an earlier entry already has, and keeps the rest.
-- `images` go inside the sentence, such as a formula. `offset` is how many characters of `text` come before it.
-- A block of type `image` goes between two paragraphs. `description` is for who cannot see it.
+- `scripts`, `images` and `formulas` are what is shown in the sentence besides its `text`, as follows.
+
+### What is shown and not read
+
+What a chapter shows and does not say is its Illustrations: images, tables and formulas. They come with the raised and lowered pieces of its text. None of this has a time, and none of it changes `at`, `text` or `words`.
+
+**Raised and lowered text.** `scripts` says which pieces of a text are superscripts (`sup`) or subscripts (`sub`). `from` and `to` count characters of that text, as in `words`. The text has those characters too, so without `scripts` a power looks like one more digit. A sentence, a cell of a table and a formula can have `scripts`, and a caption has `captionScripts`.
+
+**Images.** `image` is the path of the file. One between two paragraphs is a block of type `image`, and can have a `caption`. One inside a sentence, such as a formula, is in the sentence's `images`, in order, and `offset` is how many characters of `text` come before it. Everything else is optional:
+
+- `description` is for who cannot see it.
+- `width` and `height` are those of the file, in pixels, and the file is upright as it is, so that a reader knows how much room an image takes before opening it.
+- `formula` is there, and `true`, when the image is a formula.
+- `drawing` is there, and `true`, when it is ink on a plain or transparent ground, and so can take the colors of the page. Without it, it is a photograph or something like one, and its colors are its own.
+- `pixelsPerEm` is how many of its pixels are as tall as the size of the text, so that it can be shown at the size that goes with the words: its height in em is `height / pixelsPerEm`. It is there for formulas and for images inside a sentence. It is [worked out from the whole Book](generate.md#images-tables-and-formulas), not said by it.
+
+**Formulas written as text.** One inside a sentence is in the sentence's `formulas`, in order, with its `text`, its `scripts` and its `offset`. One between two paragraphs is a block of type `formula`, with the same but the `offset`, and can have a `caption`. When a formula and an image have the same `offset`, nothing says which comes first, and a reader puts the image first.
+
+**Tables.** A block of type `table` has `rows`, and each row its `cells`, in the order they are seen: the head first and the foot last. It can have a `caption`. A cell has its `text`, which can be empty, and `header` when it names its row or column. `columns` and `rows` are how many it takes when it takes more than one. A row can have no cells of its own, when those above it reach down to it.
+
+**The space around what is inside a sentence.** `text` has its spaces collapsed, so it may have none where an image or a formula touches it: "Let be" with an image at 4 is "Let [image] be". A reader leaves a thin gap between an image or a formula and a letter or digit that touches it, and none before a punctuation mark.
 
 ## Audio
 
@@ -139,12 +168,13 @@ A ZIP without `awen.json` is not a Book Package.
 
 ## The sample
 
-[`cases/sample.awen`](cases/sample.awen) is made from the start of three chapters of *Alice's Adventures in Wonderland* (1865), which is in the public domain. Its audio is silence. It has:
+[`cases/sample.awen`](cases/sample.awen) is made from the start of three chapters of *Alice's Adventures in Wonderland* (1865), which is in the public domain. Its audio is silence. At the end of the second one there is a little that was written for this sample. It has:
 
 - a title page, which is left out
 - two chapters, with their text and audio
 - a third chapter that is listed but not in the package
 - a cover, and a suggestion of `woven`
+- at the end of the second chapter, a formula inside a sentence, as an image, a transparent drawing with a colored line and a caption, and a table with a raised digit
 - translations into Spanish, written by hand, of some of its sentences: with an expression whose parts are apart, with words that have no meaning of their own, and one whose words were not translated
 
 The pipeline's tests make it again and compare it with this file, so it is always what the pipeline writes. Every reader has to be able to import it. `pnpm sample`, in `apps/pipeline/`, updates it.

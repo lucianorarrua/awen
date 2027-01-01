@@ -16,6 +16,10 @@ _Avoid_: Part, item, page
 A **Section** that is narrated.
 _Avoid_: Track, episode
 
+**Illustration**:
+What a **Book** shows and does not say: a figure or another image, a table or a formula.
+_Avoid_: Media, asset, attachment
+
 **Voice**:
 A way of sounding that a **Book** can be read in, known by its sex, apparent age, accent and tone.
 _Avoid_: Speaker, model

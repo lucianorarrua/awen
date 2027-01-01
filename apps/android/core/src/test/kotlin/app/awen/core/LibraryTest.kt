@@ -213,7 +213,7 @@ class LibraryTest {
         assertEquals(listOf("Lewis Carroll"), book.authors)
         assertEquals("woven", book.binding)
         assertEquals(1110L, book.cover!!.length())
-        assertEquals(listOf(43, 440, 642), book.chapters.map { it.start })
+        assertEquals(listOf(43, 440, 720), book.chapters.map { it.start })
         assertEquals(7678L, book.chapters.first().audio!!.length())
         assertEquals(33_100L, book.chapters.first().durationMs)
         assertTrue(read > 0 && read <= sample.length())

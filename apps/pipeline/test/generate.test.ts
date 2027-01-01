@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { writePackage } from "../src/book-package.ts";
 import { toBook } from "../src/book.ts";
 import { narrateChapter } from "../src/chapter.ts";
-import type { Encode, Narration } from "../src/ports.ts";
+import { UnusableImage, type Encode, type Narration } from "../src/ports.ts";
 import { listen, openPackage, wordsOf } from "./packages.ts";
 import { installVoice } from "./fake-voice.ts";
 import { epub, type EpubOptions } from "./make-epub.ts";
@@ -91,7 +91,7 @@ test("words are counted in characters, not in what they take in memory", async (
 
 test("keeps the silence before the first word, and leaves out the times that are not known", async () => {
   const unread = { footnotes: 0, images: 0, tables: 0, formulas: 0 };
-  const book = toBook({ title: "Alice", authors: [], language: "en", sections: [{ title: "One", narrate: true, blocks: [[{ text: "Alice sat down. She slept.", silent: false }]], unread }], cover: async () => undefined });
+  const book = toBook({ title: "Alice", authors: [], language: "en", sections: [{ title: "One", narrate: true, blocks: [[{ text: "Alice sat down. She slept.", silent: false }]], between: [], unread }], cover: async () => undefined, image: () => Promise.reject(new UnusableImage("none")) });
   // A thousand samples a second, so that samples and milliseconds are the same.
   const passage = { samples: new Int16Array(1000), spoken: { from: 200, to: 900 } };
   const narration: Narration = {

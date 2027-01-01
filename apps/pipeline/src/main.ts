@@ -6,6 +6,7 @@ import { claudeCode } from "./claude-code.ts";
 import { epubReader } from "./epub/reader.ts";
 import { dataFolder, progressIn } from "./files.ts";
 import { parseChapters } from "./chapter-numbers.ts";
+import { imagePreparer } from "./images.ts";
 import { generate, type GenerateOptions } from "./generate.ts";
 import { inspect } from "./inspect.ts";
 import { printable } from "./listing.ts";
@@ -173,7 +174,7 @@ export async function main(args: string[], io: Io, release: Release = RELEASE): 
       case "narrator":
         return await narrator(command.path, command.options, { ...tools, encode: mp3Encoder(io.env), samplesFolder }, io);
       case "generate":
-        return await generate(command.path, command.options, { ...tools, translator: translatorWith(claudeCode(io.env)) }, io);
+        return await generate(command.path, command.options, { ...tools, translator: translatorWith(claudeCode(io.env)), prepare: imagePreparer(io.env) }, io);
     }
   } catch (error) {
     io.stderr.write(`${explain(error, command.path)}\n`);

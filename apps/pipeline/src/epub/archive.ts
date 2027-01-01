@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { crc32 } from "node:zlib";
 import * as yauzl from "yauzl";
-import { UnreadableBook, type Image } from "../ports.ts";
+import { UnreadableBook, UnusableImage, type Image } from "../ports.ts";
 
 /** In bytes, for one file and for all that are read. Far above any real book, and low enough to survive one made to exhaust memory. */
 const LARGEST_DOCUMENT = 20_000_000;
@@ -10,8 +10,8 @@ const LARGEST_TEXT = 50_000_000;
 export type Archive = {
   /** The decoded text of a file inside, or undefined when there is none at that path. */
   read(path: string): Promise<string | undefined>;
-  /** An image inside. Undefined when it is missing, damaged, too large or in a format that is not supported. */
-  readImage(path: string): Promise<Image | undefined>;
+  /** An image inside. Rejects with `UnusableImage` when it is missing, damaged, too large or in a format that is not supported. */
+  readImage(path: string): Promise<Image>;
 };
 
 export async function openArchive(path: string): Promise<Archive> {
@@ -59,10 +59,15 @@ export async function openArchive(path: string): Promise<Archive> {
     },
     async readImage(name) {
       const entry = entries.get(name);
-      if (!entry || entry.isEncrypted() || entry.uncompressedSize > LARGEST_DOCUMENT) return undefined;
-      const data = await bytesOf(entry).catch(() => undefined);
-      const type = data && imageTypeOf(data);
-      return type && { data, type };
+      if (!entry) throw new UnusableImage("it is not in the file");
+      if (entry.isEncrypted()) throw new UnusableImage("it has a password");
+      if (entry.uncompressedSize > LARGEST_DOCUMENT) throw new UnusableImage(`it is over ${LARGEST_DOCUMENT / 1e6} MB`);
+      const data = await bytesOf(entry).catch(() => {
+        throw new UnusableImage("it is damaged");
+      });
+      const type = imageTypeOf(data);
+      if (!type) throw new UnusableImage("it is not a JPEG, PNG, GIF or WebP");
+      return { data, type };
     },
   };
   if (!entries.has("META-INF/container.xml")) throw new UnreadableBook("not-epub");
