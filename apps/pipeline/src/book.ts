@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { BookContent, Range, Unread, Run } from "./ports.ts";
+import type { BookContent, Formula, Illustration, Line, Picture, Range, Run, Script, Unread } from "./ports.ts";
 import { splitSentences } from "./sentences.ts";
 
 /** Everything derived from a Book's text. Positions count the characters of the canonical text. */
@@ -14,7 +14,17 @@ export type Section = {
   unread: Unread;
   /** The sentences of each paragraph, heading and so on. Those with nothing to read aloud are not here. */
   blocks: Sentence[][];
+  /** What is shown there and not read aloud. Apart, because nothing about it changes what is narrated. */
+  illustrations: Illustrations;
 };
+export type Illustrations = {
+  /** What is shown inside each sentence, by its position. Only for those that have something. */
+  inside: ReadonlyMap<number, Inside>;
+  /** What is shown outside them, in order, with the index of the block that each one comes before. */
+  between: { before: number; shown: Illustration }[];
+};
+/** `offset` is how many characters (code points) of the sentence come before it. */
+export type Inside = { scripts?: Script[]; shown: { offset: number; shown: Picture | Formula }[] };
 export type Sentence = { at: number; text: string };
 
 /**
@@ -44,24 +54,61 @@ export const countWords = (text: string): number => text.match(WORD)?.length ?? 
 
 /** Where each word of a text starts and ends, in characters (code points). */
 export function wordsIn(text: string): Range[] {
+  const charactersUntil = characterCounter(text);
+  return Array.from(text.matchAll(WORD), ({ index, 0: word }) => ({ from: charactersUntil(index), to: charactersUntil(index + word.length) }));
+}
+
+/** Counts the characters (code points) of a text before a UTF-16 offset. Offsets must not go back, so that all of them take one pass. */
+function characterCounter(text: string): (end: number) => number {
   let [unit, character] = [0, 0];
-  const charactersUntil = (end: number): number => {
+  return (end) => {
     for (const { length } of text.slice(unit, end)) {
       unit += length;
       character++;
     }
     return character;
   };
-  return Array.from(text.matchAll(WORD), ({ index, 0: word }) => ({ from: charactersUntil(index), to: charactersUntil(index + word.length) }));
 }
 
-/** Also says where each UTF-16 unit of the readable text came from in the block. */
-function readable(block: Run[]): { text: string; origins: number[] } {
+/** A block as it is shown when nobody reads it aloud, such as a caption. Undefined when nothing is left to show. */
+export function lineOf(block: Run[]): Line | undefined {
+  const { text, scripts } = readable(block);
+  return text ? { text, ...scriptsIn(text, { from: 0, to: text.length }, scripts) } : undefined;
+}
+
+/** Two lines as one, with a space between them. */
+export function joinLines(first: Line, second: Line): Line {
+  const moved = [...first.text].length + 1;
+  const scripts = [...(first.scripts ?? []), ...(second.scripts ?? []).map(({ from, to, type }) => ({ from: from + moved, to: to + moved, type }))];
+  return { text: `${first.text} ${second.text}`, ...(scripts.length && { scripts }) };
+}
+
+/** The scripts of a piece of a text, counted in characters from its start. All of them in UTF-16 units of the whole text. */
+function scriptsIn(text: string, { from, to }: Range, scripts: Script[]): { scripts?: Script[] } {
+  const count = characterCounter(text.slice(from, to));
+  const found = scripts.map((script) => ({ from: count(Math.max(script.from, from) - from), to: count(Math.min(script.to, to) - from), type: script.type }));
+  return found.length ? { scripts: found } : {};
+}
+
+type Readable = {
+  text: string;
+  /** Where each UTF-16 unit of the text came from in the block. */
+  origins: number[];
+  /** In UTF-16 units of the text, in order, and without spaces at their ends. */
+  scripts: Script[];
+  shown: { offset: number; shown: Picture | Formula }[];
+};
+
+function readable(block: Run[]): Readable {
   let text = "";
   const origins: number[] = [];
+  const scripts: Script[] = [];
+  const shown: Readable["shown"] = [];
   let offset = 0;
   let afterSpace = true;
   for (const run of block) {
+    if (run.shown) shown.push({ offset: text.length, shown: run.shown });
+    let inked: Range | undefined;
     for (let i = 0; !run.silent && i < run.text.length; i++) {
       const unit = run.text[i]!;
       if (INVISIBLE.test(unit)) continue;
@@ -70,10 +117,35 @@ function readable(block: Run[]): { text: string; origins: number[] } {
       afterSpace = space;
       text += space ? " " : unit;
       origins.push(offset + i);
+      if (!space) inked = { from: inked?.from ?? text.length - 1, to: text.length };
     }
     offset += run.text.length;
+    if (!run.script || !inked) continue;
+    const last = scripts.at(-1);
+    if (last?.to === inked.from && last.type === run.script) last.to = inked.to;
+    else scripts.push({ ...inked, type: run.script });
   }
-  return { text: text.trimEnd(), origins };
+  return { text: text.trimEnd(), origins, scripts, shown };
+}
+
+/** Gives each sentence of a block what is shown inside it. One pass over all of it, however much there is. */
+function insides({ text, scripts, shown }: Readable, sentences: [from: number, to: number][]): (Inside | undefined)[] {
+  let [script, item] = [0, 0];
+  return sentences.map(([from, to], i) => {
+    while (script < scripts.length && scripts[script]!.to <= from) script++;
+    const first = script;
+    while (script < scripts.length && scripts[script]!.from < to) script++;
+    const own = scriptsIn(text, { from, to }, scripts.slice(first, script));
+    // One that goes on in the next sentence is of both.
+    if (script > first && scripts[script - 1]!.to > to) script--;
+
+    // What is between two sentences goes with the next one, and there is none after the last.
+    const start = item;
+    while (item < shown.length && (shown[item]!.offset < to || i === sentences.length - 1)) item++;
+    const count = characterCounter(text.slice(from, to));
+    const here = shown.slice(start, item).map((one) => ({ offset: count(Math.min(Math.max(one.offset - from, 0), to - from)), shown: one.shown }));
+    return own.scripts || here.length ? { ...own, shown: here } : undefined;
+  });
 }
 
 /** The Book's text as it is hashed, built piece by piece. */
@@ -108,31 +180,51 @@ export function toBook({ title, authors, language, sections }: BookContent): Boo
   // Positions need the text that follows them, so offsets are collected first.
   const drafts = sections.map((section) => {
     const start = canonical.offset;
-    const blocks: { offset: number; text: string }[][] = [];
-    for (const block of section.blocks) {
+    const blocks: { offset: number; text: string; inside: Inside | undefined }[][] = [];
+    const between: Illustrations["between"] = [];
+    let passed = 0;
+    const showUntil = (index: number) => {
+      for (; passed < section.between.length && section.between[passed]!.before <= index; passed++) between.push({ before: blocks.length, shown: section.between[passed]!.shown });
+    };
+    for (const [index, block] of section.blocks.entries()) {
+      showUntil(index);
       const raw = block.map((run) => run.text).join("");
-      const { text, origins } = readable(block);
+      const read = readable(block);
+      const { text, origins } = read;
       let done = 0;
-      const sentences = [];
-      for (const [from, to] of splitSentences(text)) {
+      const ranges = splitSentences(text);
+      const inside = insides(read, ranges);
+      const sentences = ranges.map(([from, to], i) => {
         canonical.add(raw.slice(done, origins[from]));
         done = origins[from]!;
-        sentences.push({ offset: canonical.offset, text: text.slice(from, to) });
-      }
+        return { offset: canonical.offset, text: text.slice(from, to), inside: inside[i] };
+      });
       canonical.add(raw.slice(done));
       if (sentences.length) blocks.push(sentences);
+      else for (const { shown } of read.shown) between.push({ before: blocks.length, shown });
     }
-    return { section, start, blocks };
+    showUntil(Infinity);
+    return { section, start, blocks, between };
   });
 
-  const result = drafts.map(({ section, start, blocks }) => ({
-    title: section.title,
-    start: canonical.positionAt(start),
-    end: 0,
-    words: blocks.flat().reduce((sum, { text }) => sum + countWords(text), 0),
-    unread: section.unread,
-    blocks: blocks.map((sentences) => sentences.map(({ offset, text }) => ({ at: canonical.positionAt(offset), text }))),
-  }));
+  const result = drafts.map(({ section, start, blocks, between }) => {
+    const inside = new Map<number, Inside>();
+    return {
+      title: section.title,
+      start: canonical.positionAt(start),
+      end: 0,
+      words: blocks.flat().reduce((sum, { text }) => sum + countWords(text), 0),
+      unread: section.unread,
+      blocks: blocks.map((sentences) =>
+        sentences.map((sentence) => {
+          const at = canonical.positionAt(sentence.offset);
+          if (sentence.inside) inside.set(at, sentence.inside);
+          return { at, text: sentence.text };
+        }),
+      ),
+      illustrations: { inside, between },
+    };
+  });
   const end = canonical.positionAt(canonical.offset);
   result.forEach((section, i) => (section.end = result[i + 1]?.start ?? end));
   return { fingerprint: canonical.fingerprint(), title, authors, language, sections: result };

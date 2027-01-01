@@ -54,10 +54,10 @@ test("warns about images, tables and formulas, and reads none of them", async ()
     <table><tr><td><p>She slept.</p></td></tr></table>
     <p>Then <math><mi>x</mi><annotation>x</annotation></math> and <img data-tex="y" src="d.png"/>.</p>`));
   assert.deepEqual(await sentences(result), ["Alice sat.", "She slept.", "Then and ."]);
-  assert.match(result.out, /3 images, 1 table, 2 formulas$/m);
-  assert.match(result.out, /3 images are not read aloud/);
+  assert.match(result.out, /2 images, 1 table, 3 formulas$/m);
+  assert.match(result.out, /2 images are not read aloud/);
   assert.match(result.out, /1 table is not read aloud/);
-  assert.match(result.out, /2 formulas are not read aloud/);
+  assert.match(result.out, /3 formulas are not read aloud/);
 });
 
 test("a formula drawn as SVG is a formula, and a page that only has one still counts", async () => {

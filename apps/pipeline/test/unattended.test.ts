@@ -10,6 +10,7 @@ import { epubReader } from "../src/epub/reader.ts";
 import { checkSpace, progressIn } from "../src/files.ts";
 import { fusealign } from "../src/fusealign/model.ts";
 import { generate } from "../src/generate.ts";
+import { imagePreparer } from "../src/images.ts";
 import { opusEncoder } from "../src/opus.ts";
 import { parakeet } from "../src/parakeet/model.ts";
 import { Refusal, type Progress } from "../src/ports.ts";
@@ -303,7 +304,7 @@ test("asks for room for what is left before it starts anything", async () => {
   const { file, data, output, claude, env } = await prepared();
   const asked: unknown[] = [];
   const progress: Progress = { ...progressIn(data), checkSpace: async (...needs) => (asked.push(needs), Promise.reject(new Refusal("no room"))) };
-  const tools = { reader: epubReader, progress, model: zonos3(data, env), transcriber: parakeet(data, env), aligner: fusealign(data, env), encode: opusEncoder(env), translator: translatorWith(claudeCode(env)) };
+  const tools = { reader: epubReader, progress, model: zonos3(data, env), transcriber: parakeet(data, env), aligner: fusealign(data, env), encode: opusEncoder(env), translator: translatorWith(claudeCode(env)), prepare: imagePreparer(env) };
   const options = { translationLanguage: "es", language: undefined, chapters: "all", output, binding: undefined, decoder: undefined } as const;
   const stream = () => Object.assign(new PassThrough(), { isTTY: false, columns: 100, rows: 30, setRawMode() {} });
   await assert.rejects(generate(file, options, tools, { stdin: stream(), stdout: stream(), stderr: stream() }), /^Error: no room$/);

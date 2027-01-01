@@ -14,7 +14,9 @@
         "properties": { "type": { "type": "string", "minLength": 1 } },
         "allOf": [
           { "if": { "properties": { "type": { "const": "text" } } }, "then": { "$ref": "#/$defs/textBlock" } },
-          { "if": { "properties": { "type": { "const": "image" } } }, "then": { "$ref": "#/$defs/imageBlock" } }
+          { "if": { "properties": { "type": { "const": "image" } } }, "then": { "$ref": "#/$defs/imageBlock" } },
+          { "if": { "properties": { "type": { "const": "table" } } }, "then": { "$ref": "#/$defs/tableBlock" } },
+          { "if": { "properties": { "type": { "const": "formula" } } }, "then": { "$ref": "#/$defs/line" } }
         ]
       }
     }
@@ -29,11 +31,72 @@
     "imageBlock": {
       "description": "An image between two paragraphs.",
       "type": "object",
+      "$ref": "#/$defs/image",
+      "properties": {
+        "caption": { "type": "string", "minLength": 1 },
+        "captionScripts": { "$ref": "#/$defs/scripts" }
+      }
+    },
+    "image": {
+      "type": "object",
       "required": ["image"],
       "properties": {
         "image": { "$ref": "#/$defs/imagePath" },
         "description": { "description": "What it shows, for who cannot see it.", "type": "string" },
-        "caption": { "type": "string" }
+        "width": { "description": "In pixels, as it is in the package.", "$ref": "#/$defs/size" },
+        "height": { "description": "In pixels, as it is in the package.", "$ref": "#/$defs/size" },
+        "formula": { "description": "There, and true, when it is a formula.", "const": true },
+        "drawing": { "description": "There, and true, when its colors can be changed to those of the page.", "const": true },
+        "pixelsPerEm": { "description": "How many of its pixels are as tall as the text around it.", "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "tableBlock": {
+      "description": "A table between two paragraphs.",
+      "type": "object",
+      "required": ["rows"],
+      "properties": {
+        "caption": { "type": "string", "minLength": 1 },
+        "captionScripts": { "$ref": "#/$defs/scripts" },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["cells"],
+            "properties": { "cells": { "type": "array", "items": { "$ref": "#/$defs/cell" } } }
+          }
+        }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "scripts": { "$ref": "#/$defs/scripts" },
+        "header": { "description": "There, and true, when it names its row or column.", "const": true },
+        "columns": { "description": "How many it takes. One when absent.", "$ref": "#/$defs/span" },
+        "rows": { "description": "How many it takes. One when absent.", "$ref": "#/$defs/span" }
+      }
+    },
+    "line": {
+      "description": "A formula written as a line of text.",
+      "type": "object",
+      "required": ["text"],
+      "properties": { "text": { "type": "string", "minLength": 1 }, "scripts": { "$ref": "#/$defs/scripts" } }
+    },
+    "scripts": {
+      "description": "The pieces of a text that are raised or lowered, in order and without overlapping.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "type"],
+        "properties": {
+          "from": { "description": "How many characters of the text come before it.", "$ref": "#/$defs/count" },
+          "to": { "description": "The same, counting the piece too.", "$ref": "#/$defs/count" },
+          "type": { "enum": ["sub", "sup"] }
+        }
       }
     },
     "sentence": {
@@ -47,18 +110,16 @@
         "words": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/word" } },
         "translation": { "description": "What the sentence means.", "type": "string", "minLength": 1 },
         "wordTranslations": { "description": "Absent when the words have not been translated.", "type": "array", "items": { "$ref": "#/$defs/wordTranslation" } },
+        "scripts": { "$ref": "#/$defs/scripts" },
         "images": {
-          "description": "Images inside the sentence, such as formulas.",
+          "description": "Images inside the sentence, such as formulas, in order.",
           "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["offset", "image"],
-            "properties": {
-              "offset": { "description": "How many characters of the text come before it.", "$ref": "#/$defs/count" },
-              "image": { "$ref": "#/$defs/imagePath" },
-              "description": { "type": "string" }
-            }
-          }
+          "items": { "type": "object", "$ref": "#/$defs/image", "required": ["offset"], "properties": { "offset": { "$ref": "#/$defs/offset" } } }
+        },
+        "formulas": {
+          "description": "Formulas inside the sentence that are written as a line of text, in order.",
+          "type": "array",
+          "items": { "type": "object", "$ref": "#/$defs/line", "required": ["offset"], "properties": { "offset": { "$ref": "#/$defs/offset" } } }
         }
       }
     },
@@ -83,6 +144,9 @@
         "pronunciation": { "description": "In the International Phonetic Alphabet, without slashes.", "type": "string", "minLength": 1 }
       }
     },
+    "offset": { "description": "How many characters of the sentence come before it.", "$ref": "#/$defs/count" },
+    "size": { "type": "integer", "minimum": 1 },
+    "span": { "type": "integer", "minimum": 2 },
     "count": { "type": "integer", "minimum": 0 },
     "imagePath": { "description": "A path inside the package.", "type": "string", "pattern": "^images/[a-z0-9-]+\\.(jpg|png|gif|webp)$" }
   }

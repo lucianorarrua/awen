@@ -14,7 +14,9 @@ test("the shared sample is what the pipeline writes today", async () => {
   const advice = "the format changed: run `pnpm sample`, and tell the readers";
   assert.deepEqual(shared.index, today.index, advice);
   assert.deepEqual(shared.chapters, today.chapters, advice);
-  assert.deepEqual(shared.files.get("cover.png"), today.files.get("cover.png"), advice);
+  const images = (files: Map<string, Buffer>) => [...files].filter(([name]) => name.endsWith(".png"));
+  assert.equal(images(shared.files).length, 1);
+  assert.deepEqual(images(shared.files), images(today.files), advice);
   // Another version of ffmpeg can write other bytes, but not a sound of another length.
   for (const { chapter } of shared.index.contents) {
     if (chapter) assert.ok(Math.abs((await listen(shared.files.get(chapter.audio)!)).ms - chapter.durationMs) <= 1);
@@ -33,7 +35,7 @@ const sentence = { at: 0, text: "Alice sat.", startMs: 0, endMs: 900, words: [{ 
 const chapterOf = (...blocks: object[]) => ({ blocks: [{ type: "text", sentences: [sentence] }, ...blocks] });
 
 test("the schema accepts what later versions may add, and refuses what a reader could not use", () => {
-  assert.deepEqual(problems("chapter", { ...chapterOf({ type: "table", rows: 3 }), mood: "calm" }), []);
+  assert.deepEqual(problems("chapter", { ...chapterOf({ type: "map", rows: 3 }), mood: "calm" }), []);
   for (const wrong of [
     chapterOf({ type: "image" }),
     chapterOf({ type: "image", image: "../../secret.png" }),
@@ -41,7 +43,14 @@ test("the schema accepts what later versions may add, and refuses what a reader 
     chapterOf({ type: "text", sentences: [{ ...sentence, endMs: undefined }] }),
     chapterOf({ type: "text", sentences: [{ ...sentence, words: [{ from: 0, to: 5, startMs: 0 }] }] }),
     chapterOf({ type: "text", sentences: [{ ...sentence, wordTranslations: [{ words: [], translation: "se sentó" }] }] }),
-    { blocks: [{ type: "table" }] },
+    chapterOf({ type: "table" }),
+    chapterOf({ type: "table", rows: [{ cells: [{ text: "a", columns: 1 }] }] }),
+    chapterOf({ type: "formula" }),
+    chapterOf({ type: "image", image: "images/1-1.svg" }),
+    chapterOf({ type: "image", image: "images/1-1.png", width: 0 }),
+    chapterOf({ type: "text", sentences: [{ ...sentence, images: [{ image: "images/1-1.png" }] }] }),
+    chapterOf({ type: "text", sentences: [{ ...sentence, scripts: [{ from: 0, to: 1, type: "super" }] }] }),
+    { blocks: [{ type: "map" }] },
   ]) {
     assert.notDeepEqual(problems("chapter", JSON.parse(JSON.stringify(wrong))), [], JSON.stringify(wrong));
   }

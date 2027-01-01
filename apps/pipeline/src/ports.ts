@@ -16,9 +16,14 @@ export type BookContent = {
   sections: SectionContent[];
   /** Read only when asked for. Undefined when there is none, or none that can be used. */
   cover(): Promise<Image | undefined>;
+  /** What the `source` of a picture names. Rejects with `UnusableImage` when there is no image there that can be shown. */
+  image(source: string): Promise<Image>;
 };
 
 export type Image = { data: Buffer; type: "jpg" | "png" | "gif" | "webp" };
+
+/** One image cannot be shown, which is no reason to stop. The message says why, to follow its name. */
+export class UnusableImage extends Error {}
 
 export type SectionContent = {
   title: string;
@@ -26,11 +31,41 @@ export type SectionContent = {
   narrate: boolean;
   /** One per paragraph, heading, list item and so on. */
   blocks: Run[][];
+  /** What is shown outside them, in order, with the index of the block that each one comes before. */
+  between: { before: number; shown: Illustration }[];
   unread: Unread;
 };
 
 /** A piece of a block. Silent text belongs to the Book but is never narrated. */
-export type Run = { text: string; silent: boolean };
+export type Run = {
+  text: string;
+  silent: boolean;
+  script?: Script["type"];
+  /** What is shown at this point. Then `text` is empty, so that nothing that is worked out from the text can change. */
+  shown?: Picture | Formula;
+};
+
+/** A raised or lowered piece of a text, in characters (code points). */
+export type Script = Range & { type: "sub" | "sup" };
+/** Text that is shown and never read aloud. */
+export type Line = { text: string; scripts?: Script[] };
+
+/** What a Book shows and does not say. */
+export type Illustration = Picture | Table | Formula;
+export type Picture = {
+  type: "image";
+  /** Where the image is, for `BookContent.image`. Undefined for a drawing that is not in a file that can be shown. */
+  source: string | undefined;
+  /** It is a formula, as `isFormulaImage` tells. */
+  formula: boolean;
+  description?: string;
+  caption?: Line;
+};
+export type Table = { type: "table"; rows: { cells: Cell[] }[]; caption?: Line };
+/** `columns` and `rows` are how many it takes, when more than one. */
+export type Cell = Line & { header?: true; columns?: number; rows?: number };
+/** A formula written as text. Without a line, `unsupported` says what keeps it from being one. */
+export type Formula = { type: "formula" } & ({ line: Line; unsupported?: undefined } | { line?: undefined; unsupported: string });
 
 /** How many things a section has that are not read aloud. */
 export type Unread = Record<UnreadKind, number>;
@@ -161,6 +196,21 @@ export type Findings = {
   /** The sentences that the aligner could not work with. */
   unaligned: string[];
 };
+
+/** An image as a Book Package carries it. */
+export type PreparedImage = Image & ImageDetails;
+export type ImageDetails = {
+  width: number;
+  height: number;
+  /** Ink on a plain or transparent ground, whose colors can be changed to those of the page. */
+  drawing: boolean;
+  /** How many of its pixels each pixel of the original became. */
+  scale: number;
+};
+/** An image that was prepared before. */
+export type SavedImage = ImageDetails & { type: Image["type"]; bytes: number; read(): Promise<Buffer> };
+/** Makes an image ready to be shown on the phone. Rejects with `UnusableImage` when it cannot be. */
+export type PrepareImage = (image: Image, formula: boolean) => Promise<PreparedImage>;
 
 /** How many bytes will be written in a folder. */
 export type Need = { folder: string; bytes: number };
@@ -314,6 +364,9 @@ export interface Progress {
   /** A chapter made by an earlier run, or by this one. Undefined when it was not finished, or not all of it is there. */
   loadChapter(fingerprint: string, key: string): Promise<FinishedChapter | undefined>;
   saveChapter(fingerprint: string, key: string, chapter: FinishedChapter): Promise<void>;
+  /** An image that was prepared by an earlier run, or by this one. Undefined when it was not, or not all of it is there. */
+  loadImage(fingerprint: string, key: string): Promise<SavedImage | undefined>;
+  saveImage(fingerprint: string, key: string, image: PreparedImage): Promise<void>;
   /** By what did the work. It is the same for every Book. Empty when nothing was measured yet. */
   loadSpeeds(): Promise<Record<string, Speed>>;
   saveSpeeds(speeds: Record<string, Speed>): Promise<void>;

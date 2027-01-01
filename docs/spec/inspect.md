@@ -10,7 +10,7 @@
 
 A footnote is what the file says is one, a block styled as one, or one of two blocks that link to each other through a number. If both links are numbers, the note is the block that starts with one, whichever comes first; when both start with one, or neither does, it is not clear which is the note, and both are read. If what links back is something else, such as "↩", the note is the block that the number links to, as long as it comes later or starts with the number. A block with a heading, or that the contents list, is never taken for a footnote because of its links.
 
-An image with `role="presentation"` is not counted. A formula drawn as an image, SVG included, counts as a formula only if the file says it is one; otherwise it is an image. A table with `role="presentation"`, with headings, or with no row that has text in two cells, is taken as a way to place text on the page, so it is read and not counted.
+An image with `role="presentation"` is not counted. Whether an image, SVG included, is a formula follows [the rules of the text](book-text.md#images-tables-and-formulas). A table with `role="presentation"`, with headings, or with no row that has text in two cells, is taken as a way to place text on the page, so it is read and not counted.
 
 ## Sections
 

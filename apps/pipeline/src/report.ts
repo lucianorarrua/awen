@@ -1,12 +1,13 @@
 import { visibleCharacters, type Section } from "./book.ts";
 import type { Terminal } from "./choose.ts";
 import { asRanges } from "./chapter-numbers.ts";
+import type { LeftOut } from "./illustrations.ts";
 import { printable } from "./listing.ts";
 import type { FinishedChapter } from "./ports.ts";
 import type { TranslationRun } from "./translation.ts";
 
 /** How much is shown of a passage to listen to, or of a sentence without a full translation: characters of its text and of each difference, and how many of these. */
-const SHOWN = { text: 200, words: 60, differences: 8 };
+const SHOWN = { text: 200, words: 60, differences: 8, leftOut: 20 };
 
 export type Failure = { chapter: Section; reason: string };
 
@@ -24,6 +25,8 @@ export type Outcome = {
   untranslated: Failure[];
   /** Why translating stopped for good, if it did. */
   translationStopped: string | undefined;
+  /** What these chapters show in the book and not in the package. */
+  leftOut: LeftOut[];
   /** How long this run took to place words, and to listen and say again, in milliseconds. */
   took: { aligning: number; checking: number };
   /** The command that continues from here. */
@@ -31,7 +34,7 @@ export type Outcome = {
 };
 
 /** Says what a run made, what it did not and why, and what is worth listening to. Returns whether something is left to do. */
-export function report({ output, asked, numberOf, made, failures, translation, untranslated, translationStopped, took, command }: Outcome, stdout: Terminal["stdout"]): boolean {
+export function report({ output, asked, numberOf, made, failures, translation, untranslated, translationStopped, leftOut, took, command }: Outcome, stdout: Terminal["stdout"]): boolean {
   const say = (text: string) => void stdout.write(text);
   const named = (chapters: Section[]) => `${chapters.length === 1 ? "chapter" : "chapters"} ${asRanges(chapters.map(numberOf))}`;
   const finished = asked.filter((chapter) => made.has(chapter));
@@ -54,6 +57,7 @@ export function report({ output, asked, numberOf, made, failures, translation, u
   if (left) say(`To do what is left, run:\n  ${printable(command)}\n`);
 
   reportTranslation(translation, numberOf, say);
+  reportLeftOut(leftOut, numberOf, say);
   const chapters = finished.map((chapter) => ({ number: numberOf(chapter), findings: made.get(chapter)!.findings }));
   if (chapters.length) {
     reportWords(chapters, took.aligning, say);
@@ -75,6 +79,19 @@ function reportTranslation({ requests, tokens, incomplete }: TranslationRun, num
   for (const { chapter, text, missing } of incomplete) {
     say(`\n  Chapter ${numberOf(chapter)}  ${printable(clipped(text, SHOWN.text))}\n    ${missing ? `no meaning for ${printable(clipped(missing.map((word) => `"${word}"`).join(", "), SHOWN.text))}` : "no translation"}\n`);
   }
+}
+
+/** What could not be shown. Another run would not do better, so it does not count as something left to do. */
+function reportLeftOut(leftOut: LeftOut[], numberOf: Outcome["numberOf"], say: Say): void {
+  if (!leftOut.length) return;
+  const times = new Map<string, number>();
+  for (const { chapter, what, reason } of leftOut) {
+    const line = `Chapter ${numberOf(chapter)}  ${printable(clipped(what, SHOWN.text))}: ${printable(reason)}`;
+    times.set(line, (times.get(line) ?? 0) + 1);
+  }
+  say(`\n${leftOut.length === 1 ? "One thing that the book shows is" : `${count(leftOut.length)} things that the book shows are`} not in the package:\n`);
+  for (const [line, amount] of [...times].slice(0, SHOWN.leftOut)) say(`  ${line}${amount > 1 ? ` (${amount} times)` : ""}\n`);
+  if (times.size > SHOWN.leftOut) say(`  and ${count(times.size - SHOWN.leftOut)} more\n`);
 }
 
 /** How many words the reader cannot follow, and the sentences where that is because the aligner failed. */

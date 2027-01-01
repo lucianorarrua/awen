@@ -76,6 +76,30 @@ A block with no letters or digits, such as `* * *`, has no sentences.
 
 Known mistakes: “Stop!” Mr. Darcy said. is two sentences, and so are "Well . . . I suppose so." and "It was 5 a.m. Monday." A sentence that ends in an abbreviation or an initial is joined to the next. Languages that do not put a space after a sentence, such as Chinese and Japanese, are not supported yet: their sentences come out too long and their word counts too low.
 
+## Images, tables and formulas
+
+Images are not text, and captions, data tables and `math` are silent. None of them is read aloud, and none changes the fingerprint, a position, a sentence or where a section starts. They are shown where the Book has them:
+
+- **In a block with sentences**, an image or a `math` goes inside the sentence that holds its point, by how many characters of that sentence come before it. Between two sentences it goes at the start of the next one. After the last one it goes at the end of that one.
+- **Anywhere else** it goes between two blocks.
+- **In a `figure`**, every image goes between blocks, whatever text is beside it, and the caption (`figcaption`) goes with the last one that is not inside the caption itself. A table in a figure takes the caption in the same way. When the last one of a figure already has the caption of a figure inside it, the two captions are joined.
+- **A data table** goes between blocks, with its `caption`. Images in its cells go between blocks too, after it. A table inside a cell is shown as the text of that cell. A table that only places text on the page is read as text.
+- **Raised and lowered text** (`sup`, `sub`) keeps its characters in the text and says which they are. One inside another counts as part of the outer one.
+
+These are not shown: images with `role="presentation"`, and anything in a footnote or in the mark that calls it. An empty `alt` does not mean that an image is decoration, because many books leave all of them empty.
+
+An image is a **formula** when it is not in a `figure` or a data table, and any of these is true:
+
+- the file says so, with `role="math"` or `data-tex`
+- its class, or that of its block, has "math", "formula", "equation" or a word that starts with "equ", other than "equal"
+- there is text to read in its block
+
+A `math` element is shown with the image it names (`altimg`), if any. Otherwise it is written as a line of text, when it only has identifiers, numbers, operators, text, rows, subscripts, superscripts, fractions and roots, and no subscript or superscript inside another. In a caption or a cell it goes where it is in the text. A fraction is written as a/b, with brackets where it would be read as something else without them, and a root as √. Any other, such as a matrix or a sum with limits above and below, is left out.
+
+An SVG drawing that only holds a JPEG, PNG, GIF or WebP image is shown as that image. Any other is left out, because an EPUB is not trusted and an SVG can carry programs and links.
+
+Known mistakes: a picture that shares its paragraph with text, such as one that the text flows around, is taken for a formula.
+
 ## Shared cases
 
 [`cases/book-text.json`](cases/book-text.json) has two lists. `version` is the version of these rules, the one the fingerprint starts with.

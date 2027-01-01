@@ -22,7 +22,7 @@ Chapters are numbered from 1, counting only what is narrated.
 
 It is made to be left alone for hours. Before it starts it checks everything that can be known by then: the models, that `ffmpeg` can write Opus, that the package can be written where it goes, that there is room on the disk, and, when something is left to translate, that the language model can be asked. Any of those that is wrong stops it there.
 
-Then it says [about how long it will take](#how-long-it-takes), and goes chapter by chapter, in the order of the Book:
+Then it prepares the [images](#images-tables-and-formulas) of the chapters, says [about how long it will take](#how-long-it-takes), and goes chapter by chapter, in the order of the Book:
 
 1. What is left of the chapter is [translated](#translating).
 2. The Narrator reads it, [sentence by sentence](narration.md#passages), and each passage is [checked against its text](narration.md#checking-what-was-said).
@@ -61,6 +61,7 @@ At the end it says, about the chapters that were asked for and not only those of
 - the chapters whose translating was cut short and why, why translating stopped for good, if it did, and which chapters were made without full translation, because of any of those or because their requests ran out before some sentences had their turn
 - when any of those left something to do, the command that does it
 - how many requests the translation took and how many tokens they read and wrote, and the sentences that are not fully translated
+- what the Book shows in these chapters and the package does not: for each, the chapter, the file in the EPUB, when it has one, and why. Of a long list it shows the start
 - whether every word has a place in the audio, or how many have none, and the sentences that the aligner could not work with
 - how many passages were said again, and their share
 - the passages a person should listen to, those that still differ: for each, the chapter, where it starts in the chapter's audio, rounded down to the second, its text, and which words were added, not heard or heard as others. Of a very long passage it shows the start, and the first of its differences
@@ -70,6 +71,32 @@ It also says how long placing the words, and transcribing and saying again, took
 The cover is the one that the EPUB names, in JPEG, PNG, GIF or WebP and of up to 20 MB. When there is none like that, it says so and goes on.
 
 The authors are those that the EPUB names, without those it says only did something else, such as a translator or an illustrator.
+
+## Images, tables and formulas
+
+A package carries what its chapters [show and do not say](book-text.md#images-tables-and-formulas), and its [fields](book-package.md#what-is-shown-and-not-read) say how.
+
+It is added when the package is written, like the translations, and is not part of a finished chapter. So to have it in a chapter that was generated before, it is enough to generate it again, which narrates and translates nothing.
+
+Each image is prepared once, by what is in its file and whether it is a formula, and kept in the data folder, in `books/<fingerprint>/images/`:
+
+- **Ink on a plain ground.** An image is a drawing (`drawing`) when it is a formula, when at least 20% of it is transparent, or when less than 5% of it has middle tones: a luminance between 0.2 and 0.85, seen over white.
+- **Margins.** A drawing loses the margins where nothing can be seen over white. Without that, a formula that was drawn in the middle of an empty column would be as wide as the column.
+- **Size.** One that is longer than 4,096 pixels on a side is made smaller.
+- **Everything else** is carried byte by byte. What was trimmed or made smaller is written again as PNG, or as JPEG for an opaque photograph. Of a moving image only the first picture counts.
+
+`pixelsPerEm` is an assumption about the Book, since no file says it. It is the median height of all the images inside its sentences divided by 1.2, which is how tall books usually show them. In a Book with none, it is the median width of its formulas, with their margins, divided by 24, which is about how many em wide a column is. It is never under 16. It comes from the whole Book, so it does not depend on which chapters are generated, and an image that was made smaller has its own in proportion.
+
+An image is used once in each chapter however many times it is there, and is not shared between chapters, so that each one can be deleted and measured alone.
+
+These are left out, with their caption, and never stop a chapter:
+
+- an image that is not in the EPUB, is damaged or blank, or is not JPEG, PNG, GIF or WebP. What is on the web is never downloaded
+- one of over 20 MB, over 50 million pixels or over 20,000 pixels on a side
+- those after the first 500 MB of a package
+- an SVG drawing, and a formula written as text that [cannot be a line](book-text.md#images-tables-and-formulas)
+
+They are in the report. They do not count as something left to do, because another run would leave them out too.
 
 ## Translating
 
@@ -118,7 +145,7 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | Something is left to translate, and Claude Code is not installed or is not on a subscription | that, and how to sign in |
 | The output is a folder | that, and its full path |
 | `ffmpeg`, which writes the audio, is missing or cannot write Opus | that, or what it complained about, before anything is said |
-| There is no room on the disk for what is left: 45 kB for each word to say in the data folder, and 4 kB for each word of these chapters where the package goes, added up when both are on the same disk | about how much it needs, where, and how much is free |
+| There is no room on the disk for what is left: 45 kB for each word to say in the data folder, and 4 kB for each word of these chapters, with their images, where the package goes, added up when both are on the same disk | about how much it needs, where, and how much is free |
 
 ## When something goes wrong later
 
@@ -132,4 +159,4 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | A translation cannot be saved | that | goes on without translating |
 | The disk is full, or the package or `narration.json` cannot be written or read | that | reports, and ends |
 
-It exits with the same codes as inspecting. It is 1 when the run ended early, when any chapter failed, also one that stays as an earlier run made it, when translating stopped for good, or when sentences did not have their turn to be translated. It is 0 when all that is left are passages to listen to, sentences that the aligner could not work with, and some sentences that the model did not translate when it was asked.
+It exits with the same codes as inspecting. It is 1 when the run ended early, when any chapter failed, also one that stays as an earlier run made it, when translating stopped for good, or when sentences did not have their turn to be translated. It is 0 when all that is left are passages to listen to, sentences that the aligner could not work with, some sentences that the model did not translate when it was asked, and images that cannot be shown.

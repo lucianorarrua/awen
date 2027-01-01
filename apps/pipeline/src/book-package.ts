@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { ZipFile } from "yazl";
 import type { Book, Section } from "./book.ts";
 import { cleaningUp } from "./cleanup.ts";
+import type { ChapterIllustrations } from "./illustrations.ts";
 import { Refusal, type Image, type ContextualTranslation, type NarratedChapter } from "./ports.ts";
 
 /** Goes up only when a reader made for the one before would get something wrong. See `docs/spec/book-package.md`. */
@@ -26,6 +27,8 @@ type Job = {
   details: PackageDetails;
   /** Of the sentence at a position. Undefined when it was not translated. */
   translationOf?: (at: number) => ContextualTranslation | undefined;
+  /** What a chapter shows and does not say. Added here, like the translations, and not when it is narrated: a finished chapter is known by its text, and what it shows can change while that does not. */
+  illustrationsOf?: (chapter: Section) => ChapterIllustrations | undefined;
 };
 
 /** Writes chapters as a Book Package. The file only appears, or is replaced, once it is complete. */
@@ -56,7 +59,7 @@ async function openBeside(path: string, extension: string): Promise<{ draft: str
   return { draft, file: await open(draft, "w") };
 }
 
-async function writeDraft(handle: FileHandle, { book, allChapters, chapters, details, translationOf }: Job): Promise<void> {
+async function writeDraft(handle: FileHandle, { book, allChapters, chapters, details, translationOf, illustrationsOf }: Job): Promise<void> {
   const file = handle.createWriteStream({ flush: true });
   const zip = new ZipFile();
   const written = pipeline(zip.outputStream, file);
@@ -73,10 +76,11 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
       const chapter = chapters.get(section);
       if (!chapter) continue;
       const text = `chapters/${section.start}.json`;
-      zip.addBuffer(json({ blocks: withTranslations(chapter.blocks, translationOf) }), text);
-      for (const { path, read } of chapter.files) {
+      const illustrations = illustrationsOf?.(section);
+      zip.addBuffer(json({ blocks: withIllustrations(withTranslations(chapter.blocks, translationOf), illustrations) }), text);
+      for (const { path, read } of [...chapter.files, ...(illustrations?.files ?? [])]) {
         if (failure) throw failure.error;
-        // Not compressed again, so that a reader can play the audio from any place inside the package.
+        // Not compressed again, so that a reader can play the audio from any place inside the package. Images are compressed already.
         zip.addBuffer(await read(), path, { compress: false });
       }
       packed.set(section, { text, audio: chapter.audio, durationMs: chapter.durationMs });
@@ -110,3 +114,18 @@ const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n
 
 const withTranslations = (blocks: NarratedChapter["blocks"], translationOf: Job["translationOf"]) =>
   blocks.map((block) => ({ ...block, sentences: block.sentences.map((sentence) => ({ ...sentence, ...translationOf?.(sentence.at) })) }));
+
+function withIllustrations(blocks: NarratedChapter["blocks"], illustrations: ChapterIllustrations | undefined): object[] {
+  if (!illustrations) return blocks;
+  const { sentences, between } = illustrations;
+  let next = 0;
+  const until = (index: number) => {
+    const start = next;
+    while (next < between.length && between[next]!.before <= index) next++;
+    return between.slice(start, next).map(({ block }) => block);
+  };
+  return [
+    ...blocks.flatMap((block, i) => [...until(i), { ...block, sentences: block.sentences.map((sentence) => ({ ...sentence, ...sentences.get(sentence.at) })) }]),
+    ...until(blocks.length),
+  ];
+}

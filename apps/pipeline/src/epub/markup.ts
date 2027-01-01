@@ -65,3 +65,21 @@ export function holds(element: Element, node: ParentNode): boolean {
   for (let current: ParentNode | null = node; current; current = current.parent) if (current === element) return true;
   return false;
 }
+
+/** The rows of a table, without those of the tables inside it. */
+export const rowsOf = (element: Element): Element[] =>
+  childElements(element).flatMap((child) => (nameOf(child) === "table" ? [] : nameOf(child) === "tr" ? [child, ...rowsOf(child)] : rowsOf(child)));
+
+/** What an SVG drawing may have besides one image and still be only that image. */
+const HARMLESS = new Set("g a title desc metadata defs".split(" "));
+
+/** The address of the image that an SVG drawing does nothing but hold, as cover pages often do. Undefined when it draws anything. */
+export function wrappedIn(svg: Element): string | undefined {
+  let image: Element | undefined;
+  for (const element of elements(svg)) {
+    if (HARMLESS.has(nameOf(element)) || ["title", "desc", "metadata"].some((name) => element.parent && isTag(element.parent) && nameOf(element.parent) === name)) continue;
+    if (image || nameOf(element) !== "image") return undefined;
+    image = element;
+  }
+  return image && (image.attribs.href ?? image.attribs["xlink:href"]);
+}

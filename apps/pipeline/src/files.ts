@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { DECODERS, Refusal, UnreadableChoice, type BookNarration, type Choice, type FinishedChapter, type Need, type Progress, type SavedTranslation, type Speed, type WordTimes } from "./ports.ts";
+import { DECODERS, Refusal, UnreadableChoice, type BookNarration, type Choice, type FinishedChapter, type Image, type ImageDetails, type Need, type Progress, type SavedTranslation, type Speed, type WordTimes } from "./ports.ts";
 import { readWav, wav } from "./wav.ts";
 
 const CHOICE_VERSION = 1;
@@ -29,9 +29,10 @@ export function progressIn(folder: string): Progress {
   const translationOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("translations", `${key}.json`));
   const wordTimesOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("words", `${key}.json`));
   const chapterOf = (fingerprint: string, key: string, file: string) => pathOf(fingerprint, join("chapters", key, file));
+  const imageOf = (fingerprint: string, key: string, extension: string) => pathOf(fingerprint, join("images", `${key}.${extension}`));
   const speeds = join(folder, "speeds.json");
   return {
-    saveBook: (book) => saveJson(pathOf(book.fingerprint, "book.json"), book),
+    saveBook: (book) => saveJson(pathOf(book.fingerprint, "book.json"), { ...book, sections: book.sections.map(({ illustrations: _, ...section }) => section) }),
     saveChoice: (fingerprint, sections) => saveJson(pathOf(fingerprint, "choice.json"), { version: CHOICE_VERSION, sections }),
     loadChoice: (fingerprint) => loadDecision(pathOf(fingerprint, "choice.json"), parseChoice),
     saveNarration: (fingerprint, narration) => saveJson(pathOf(fingerprint, "narration.json"), { version: NARRATION_VERSION, ...narration }),
@@ -70,6 +71,17 @@ export function progressIn(folder: string): Progress {
       }
       // Last, because it is what says that the chapter is finished.
       await saveJson(chapterOf(fingerprint, key, "chapter.json"), { ...chapter, files } satisfies SavedChapter);
+    },
+    async loadImage(fingerprint, key) {
+      const saved = parsed<ImageDetails & { type: Image["type"]; bytes: number }>(await readIfThere(imageOf(fingerprint, key, "json")));
+      if (!saved) return undefined;
+      const place = imageOf(fingerprint, key, saved.type);
+      return (await stat(place).catch(() => undefined))?.size === saved.bytes ? { ...saved, read: () => readFile(place) } : undefined;
+    },
+    async saveImage(fingerprint, key, { data, ...details }) {
+      await saveFile(imageOf(fingerprint, key, details.type), data);
+      // Last, because it is what says that the image is there.
+      await saveJson(imageOf(fingerprint, key, "json"), { ...details, bytes: data.length });
     },
     loadSpeeds: async () => parsed<Record<string, Speed>>(await readIfThere(speeds)) ?? {},
     saveSpeeds: (value) => saveJson(speeds, value),

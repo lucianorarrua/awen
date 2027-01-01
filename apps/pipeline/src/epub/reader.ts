@@ -6,6 +6,6 @@ import { splitSections } from "./sections.ts";
 export const epubReader: BookReader = {
   async read(path) {
     const book = await readPackage(await openArchive(path));
-    return { title: book.title, authors: book.authors, language: book.language, sections: splitSections(book), cover: book.cover };
+    return { title: book.title, authors: book.authors, language: book.language, sections: splitSections(book), cover: book.cover, image: book.image };
   },
 };

@@ -1,9 +1,9 @@
 import { posix } from "node:path";
 import type { ChildNode, Document, Element, ParentNode } from "domhandler";
 import { DomHandler, Parser, type ParserOptions } from "htmlparser2";
-import { UnreadableBook, type Image } from "../ports.ts";
+import { UnreadableBook, UnusableImage, type Image } from "../ports.ts";
 import type { Archive } from "./archive.ts";
-import { childElements, cleanText, elements, findAll, nameOf, textOf, typesOf } from "./markup.ts";
+import { childElements, cleanText, elements, findAll, nameOf, textOf, typesOf, wrappedIn } from "./markup.ts";
 
 /** A place inside the EPUB. An empty `id` is the start of the page. */
 export type Target = { page: string; id: string };
@@ -25,6 +25,8 @@ export type Package = {
   pages: Page[];
   contents: ContentsEntry[];
   cover(): Promise<Image | undefined>;
+  /** Rejects with `UnusableImage` when there is none at that path that can be shown. */
+  image(path: string): Promise<Image>;
 };
 
 /** Far above any real book, and low enough for what walks the tree to finish. */
@@ -90,7 +92,7 @@ export async function readPackage(archive: Archive): Promise<Package> {
     if (!item?.href) throw new UnreadableBook("damaged", "its reading order names a page that is missing");
     const path = resolve(root, item.href).page;
     if (pages.has(path)) continue;
-    const document = parse(path, item["media-type"]?.startsWith("image/") ? "<img/>" : await need(path), HTML);
+    const document = parse(path, item["media-type"]?.startsWith("image/") ? `<img src="${encodeURIComponent(posix.basename(path))}"/>` : await need(path), HTML);
     const ids = new Map<string, Element>();
     for (const element of elements(document)) {
       for (const id of [element.attribs.id, element.attribs.name]) if (id && !ids.has(id)) ids.set(id, element);
@@ -181,6 +183,18 @@ export async function readPackage(archive: Archive): Promise<Package> {
 
   const coverName = metas.find(({ attribs }) => attribs.name === "cover")?.attribs.content;
   const cover = all.find((item) => item.properties?.split(/\s+/).includes("cover-image")) ?? (coverName ? (items.get(coverName) ?? all.find(({ href }) => href === coverName)) : undefined);
+  const image = async (path: string): Promise<Image> => {
+    const found = await archive.readImage(path).catch((error: unknown) => {
+      if (error instanceof UnusableImage && /\.svgz?$/i.test(path)) return undefined;
+      throw error;
+    });
+    if (found) return found;
+    // Not worth refusing the book for, as the same would be in one of its pages.
+    const svg = await archive.read(path).then((text) => text && findAll(parse(path, text, XML), "svg")[0]).catch(() => undefined);
+    const wrapped = svg && wrappedIn(svg);
+    if (!wrapped || /^[a-z][a-z\d+.-]*:/i.test(wrapped)) throw new UnusableImage(svg ? "it is an SVG drawing" : "it is missing or damaged");
+    return archive.readImage(resolve(path, wrapped).page);
+  };
   return {
     title: metadata("title") || "Untitled",
     author: metadata("creator"),
@@ -188,6 +202,7 @@ export async function readPackage(archive: Archive): Promise<Package> {
     language: metadata("language"),
     pages: [...pages.values()],
     contents,
-    cover: async () => (cover?.href ? archive.readImage(resolve(root, cover.href).page) : undefined),
+    cover: async () => (cover?.href ? archive.readImage(resolve(root, cover.href).page).catch(() => undefined) : undefined),
+    image,
   };
 }
