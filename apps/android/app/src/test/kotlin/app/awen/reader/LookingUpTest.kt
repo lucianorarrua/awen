@@ -1,8 +1,9 @@
 package app.awen.reader
 
 import android.content.ComponentName
-import android.icu.text.BreakIterator
 import android.os.Looper
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -57,7 +58,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.Duration
-import java.util.Locale
+import kotlin.math.ceil
 
 /** Looking up a word or a sentence on the reading screen. */
 @RunWith(RobolectricTestRunner::class)
@@ -206,11 +207,16 @@ class LookingUpTest {
 
     @Test
     fun `a pronunciation is not split between two lines`() {
+        val paint = TextPaint().apply { textSize = 40f }
         for (sound in listOf("ˈkjʊəriəsər ənd ˈkjʊəriəsə", "ˌʌndəˈstænd", "wɪˈðaʊt")) {
             val written = betweenSlashes(sound)
-            val lines = BreakIterator.getLineInstance(Locale.ENGLISH).apply { setText(written) }
-            lines.first()
-            assertEquals(sound, written.length, lines.next())
+            val text = "Curiouser and curiouser  $written"
+            val from = text.indexOf('/')
+            val narrowest = ceil(paint.measureText(written)).toInt() + 1
+            for (width in narrowest..narrowest + 600 step 20) {
+                val lines = StaticLayout.Builder.obtain(text, 0, text.length, paint, width).build()
+                assertEquals("$sound in $width", lines.getLineForOffset(from), lines.getLineForOffset(text.length - 1))
+            }
         }
     }
 

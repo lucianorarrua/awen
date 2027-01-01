@@ -265,8 +265,11 @@ private fun CardWords(
     }
 }
 
-/** A pronunciation as it is written, which goes to a line of its own rather than being split between two. */
-internal fun betweenSlashes(sound: String) = "/${sound.replace(' ', '\u00a0')}/".replace(SPLITS, "\u2060")
+/**
+ * A pronunciation as it is written, which goes to a line of its own rather than being split between two.
+ * A line never breaks before a slash, not even after a space, unless a zero width space allows it.
+ */
+internal fun betweenSlashes(sound: String) = "\u200b" + "/${sound.replace(' ', '\u00a0')}/".replace(SPLITS, "\u2060")
 
 /** Where a line could be split: after the first slash and before a sign of stress. A word joiner prevents it. */
 private val SPLITS = Regex("(?<=^/)|(?=[ˈˌ])")
