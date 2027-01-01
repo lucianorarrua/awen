@@ -15,6 +15,8 @@ data class Sentence(
     val endMs: Long = 0,
     val words: List<Word> = emptyList(),
     val translation: String? = null,
+    /** Null when its words have not been translated. */
+    val wordTranslations: List<WordTranslation>? = null,
     val images: List<SentenceImage> = emptyList(),
 )
 
@@ -58,15 +60,21 @@ data class Repeated(val to: Int, val until: Long) {
     }
 }
 
-/** The way back to the place before a jump. */
-data class WayBack(val to: Int, val until: Long) {
+/** The way back to the place before a jump. Its time stops at [coveredAt], while something is over it. */
+data class WayBack(val to: Int, val until: Long, val coveredAt: Long? = null) {
+    fun isOffered(now: Long) = (coveredAt ?: now) < until
+
+    fun covered(now: Long): WayBack = if (coveredAt == null && isOffered(now)) copy(coveredAt = now) else this
+
+    fun uncovered(now: Long): WayBack = if (coveredAt == null) this else WayBack(to, until + now - coveredAt)
+
     companion object {
         const val OFFER_MS = 10_000L
 
         /** What is offered after jumping at [now] from one sentence to another. */
         fun after(offer: WayBack?, from: Int, to: Int, now: Long): WayBack? = when {
             // A second jump in that time keeps the first place.
-            offer != null && now < offer.until -> offer.copy(until = now + OFFER_MS)
+            offer != null && offer.isOffered(now) -> WayBack(offer.to, now + OFFER_MS, offer.coveredAt?.let { now })
             abs(to - from) > 1 -> WayBack(from, now + OFFER_MS)
             else -> null
         }

@@ -220,6 +220,20 @@ class LibraryTest {
     }
 
     @Test
+    fun `what the shared sample means is there to look up`() {
+        val library = Library(temp)
+        val book = assertIs<ImportResult.Imported>(sample.inputStream().use { library.import(it) }).book
+        assertEquals(listOf("es", "es", null), book.chapters.map { it.translationLanguage })
+
+        val sentences = book.chapters.take(2).flatMap { library.paragraphs(it.id)!!.flatten() }.associateBy { it.at }
+        fun says(at: Int) = Lookups(sentences.getValue(at)).all.associate { it.text to it.meaning }
+        assertEquals(Meaning.None, says(43)["the"])
+        assertEquals(Meaning.Here("tan… que", "səʊ ðət"), says(454)["so … that"])
+        assertEquals(Meaning.NotTranslated, says(307)["Rabbit"])
+        assertEquals(null, sentences.getValue(61).translation)
+    }
+
+    @Test
     fun `a cancelled import leaves nothing behind`() {
         val library = Library(temp)
         sample.inputStream().use { library.import(it) }
