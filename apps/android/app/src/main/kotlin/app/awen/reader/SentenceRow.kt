@@ -44,6 +44,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -67,13 +70,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.awen.core.Lookup
-import app.awen.core.Lookups
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 
 internal enum class Cover { NONE, ARRIVING, LEAVING }
 
-/** What all the sentences of the page share. */
+/** How a sentence looks: where it goes on the screen, and what of the voice is over it. */
 internal data class SentenceLook(
     val gutter: Dp,
     /** What is left of the screen on each side of the page. */
@@ -90,7 +92,6 @@ internal data class SentenceLook(
 
 /** What is being looked up in one sentence. */
 internal class SentenceLookups(
-    val lookups: Lookups,
     /** The word with its card open. */
     val lookup: Lookup?,
     /** Whether its translation is open, also while it is still on its way. */
@@ -106,15 +107,14 @@ internal class SentenceLookups(
 internal class SentenceActions(
     val play: () -> Unit,
     val translate: () -> Unit,
-    /** For a touch on a margin, which can have something to close before doing what it is for. */
-    val margin: (action: () -> Unit) -> Unit,
+    /** For a touch on a margin, which can have something to close instead of doing what it is for. Says whether the page was gliding. */
+    val margin: (glided: Boolean, action: () -> Unit) -> Unit,
     /** Something was touched among the words, at this place of their layout, and whether the page was gliding. */
     val touch: (Offset, Boolean) -> Unit,
     /** Looks up the first word, for who cannot touch one. */
     val lookUp: () -> Unit,
     /** Whether the page moves by itself. A touch then stops it, and is still for what was touched. */
     val gliding: () -> Boolean,
-    val focused: () -> Unit,
 )
 
 @Composable
@@ -147,7 +147,7 @@ internal fun SentenceRow(
     val underWords = if (look.large) 0.dp else 12.dp
     val overTranslation = if (look.large) 8.dp else 0.dp
     val boxes = remember(layout, open.lookup) {
-        layout?.let { laidOut -> open.lookup?.parts?.flatMap { laidOut.boxes(it, open.lookups) } }.orEmpty()
+        layout?.let { laidOut -> open.lookup?.parts?.flatMap { laidOut.boxes(it, row.lookups) } }.orEmpty()
     }
 
     val drawing = Modifier.drawWithContent {
@@ -243,7 +243,7 @@ internal fun SentenceRow(
 
     Box(modifier.then(drawing)) {
         Column {
-            Original(row, look, open, spoken, style, words, wordsFocused, start - look.left - look.gutter, actions, onLayout = {
+            Original(row, look, open, spoken, style, words, wordsFocused, start - look.left - look.gutter, above + 12.dp, actions, onLayout = {
                 layout = it
                 onLayout(it)
             }, Modifier.padding(start = start, end = end, top = above + 12.dp, bottom = underWords))
@@ -263,8 +263,13 @@ internal fun SentenceRow(
         }
         // The whole margin beside a sentence answers, with its control in sight or not.
         @Composable
-        fun margin(margin: Margin, action: () -> Unit) =
-            Modifier.clickable(margin.source, indication = null, role = Role.Button, onClick = { actions.margin(action) })
+        fun margin(margin: Margin, action: () -> Unit): Modifier {
+            val current by rememberUpdatedState(actions)
+            val currentAction by rememberUpdatedState(action)
+            return Modifier.pointerInput(Unit) {
+                touches(within = { true }, { current.gliding() }, onlyGliding = true) { _, _ -> current.margin(true, currentAction) }
+            }.clickable(margin.source, indication = null, role = Role.Button, onClick = { actions.margin(false, action) })
+        }
         // Without a translation there is nothing on the right, and a touch there is one on the page.
         val translates = sentence.translation != null
         if (look.large) {
@@ -293,8 +298,9 @@ private fun Original(
     style: TextStyle,
     source: MutableInteractionSource,
     isFocused: Boolean,
-    /** From the rule on the left to the words. */
+    /** Where the words start, from the rule on the left and from the top of the row. */
     inset: Dp,
+    top: Dp,
     actions: SentenceActions,
     onLayout: (TextLayoutResult) -> Unit,
     /** The room around the words. */
@@ -306,15 +312,13 @@ private fun Original(
     val beingSpoken = stringResource(R.string.being_spoken)
     val translate = stringResource(if (open.opened) R.string.hide_translation else R.string.translate)
     val lookUp = stringResource(R.string.look_up)
-    val canLookUp = open.lookups.all.isNotEmpty()
+    val canLookUp = row.lookups.all.isNotEmpty()
     val spokenText = remember(sentence.text, row.reading.language) {
         buildAnnotatedString { withStyle(inLanguage(row.reading.language)) { append(sentence.text) } }
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(open.takesFocus) {
-        if (!open.takesFocus) return@LaunchedEffect
-        focus.requestFocus()
-        current.focused()
+        if (open.takesFocus) focus.requestFocus()
     }
     Box(
         Modifier
@@ -330,19 +334,11 @@ private fun Original(
                     CustomAccessibilityAction(lookUp) { current.lookUp(); true }.takeIf { canLookUp },
                 )
             }
-            .pointerInput(look.left, look.right, look.gutter, inset) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    // A page that moves takes the touch to stop. What was touched still counts if it moved by itself.
-                    val glided = down.isConsumed && current.gliding()
-                    if (down.isConsumed && !glided) return@awaitEachGesture
-                    // The margins are not part of the words, though what is under them is.
-                    val column = (look.left + look.gutter).toPx()..size.width - (look.right + look.gutter).toPx()
-                    if (down.position.x !in column) return@awaitEachGesture
-                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-                    up.consume()
-                    val top = (if (row.opensParagraph) 24.dp else 12.dp).toPx()
-                    current.touch(up.position - Offset(column.start + inset.toPx(), top), glided)
+            .pointerInput(look.left, look.right, look.gutter, inset, top) {
+                val column = (look.left + look.gutter).toPx()..size.width - (look.right + look.gutter).toPx()
+                // The margins are not part of the words, though what is under them is.
+                touches(within = { it.x in column }, { current.gliding() }) { at, glided ->
+                    current.touch(at - Offset(column.start + inset.toPx(), top.toPx()), glided)
                 }
             }
             .onKeyEvent { event ->
@@ -392,6 +388,34 @@ private fun Translation(
         style,
         onTextLayout = onLayout,
     )
+}
+
+/**
+ * Gives each touch [within] a part of this element, and whether the page was [gliding] by itself. A page that moves takes
+ * the touch to stop, but what was touched still counts then. With [onlyGliding], the others are left to something else.
+ */
+private suspend fun PointerInputScope.touches(
+    within: (Offset) -> Boolean,
+    gliding: () -> Boolean,
+    onlyGliding: Boolean = false,
+    onTouch: (Offset, glided: Boolean) -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false)
+    val glided = down.isConsumed && gliding()
+    if (!glided && (down.isConsumed || onlyGliding)) return@awaitEachGesture
+    if (!within(down.position)) return@awaitEachGesture
+    val up = (if (glided) stillUp(down) else waitForUpOrCancellation()) ?: return@awaitEachGesture
+    up.consume()
+    onTouch(up.position, glided)
+}
+
+/** The end of a touch that the page took to stop, unless it moved the page after that. */
+private suspend fun AwaitPointerEventScope.stillUp(down: PointerInputChange): PointerInputChange? {
+    while (true) {
+        val change = awaitPointerEvent().changes.find { it.id == down.id } ?: return null
+        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return null
+        if (!change.pressed) return change
+    }
 }
 
 /** The column beside a sentence that does what its icon says. */

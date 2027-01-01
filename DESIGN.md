@@ -411,7 +411,7 @@ A value over its label for Speed and Sleep, an icon over its label for Repeat. O
 They open on top of the dock and close when one is taken. The chosen one differs by fill, weight and lines, not only by color. Sleep starts with a line that says what it does.
 
 ### Word card
-Opens on top of the dock when a word is touched, so it never covers the word; if it would, the page glides up just enough. The word turns over in its place: a patch of `voice`, or of `ground` on the spoken block, drawn behind the letters so that none of them moves. All the parts of an expression turn over together.
+Opens on top of the dock when a word is touched, or up to 20dp beside it, so it never covers the word; if it would, the page glides up just enough. The word turns over in its place: a patch of `voice`, or of `ground` on the spoken block, drawn behind the letters so that none of them moves. All the parts of an expression turn over together.
 
 It shows the word or the whole expression, its pronunciation between slashes and its meaning there. **Hear** plays it in the Narrator's voice, and the two waves of its icon light up in turn meanwhile. **Save** keeps it as a Saved Word: the bookmark fills and the label becomes "Saved"; another tap takes it back. A word with no meaning of its own says so and offers to translate its sentence instead of Save. Without word times there is no Hear.
 

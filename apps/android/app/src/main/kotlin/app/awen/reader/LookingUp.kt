@@ -3,11 +3,13 @@ package app.awen.reader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.awen.core.Span
+import kotlin.math.abs
 
 /** A sentence wherever its chapter is on the page: [at] is its position in the Book. */
 internal data class SentencePlace(val chapter: String, val at: Int)
@@ -25,7 +27,7 @@ internal sealed interface OnDock {
  * What the reader is looking up: a word, a sentence or both. The voice stops for the first that opens,
  * and goes on when the last one closes, if it was speaking.
  */
-internal class LookingUp(onDock: MutableState<OnDock?>, translation: MutableState<SentencePlace?>, resume: MutableState<Boolean>) {
+internal class LookingUp(onDock: MutableState<OnDock?>, translation: MutableState<SentencePlace?>, resume: MutableState<Boolean>, heldAt: MutableState<Long>) {
     var onDock by onDock
 
     /** The sentence whose translation is open. */
@@ -33,16 +35,24 @@ internal class LookingUp(onDock: MutableState<OnDock?>, translation: MutableStat
 
     private var resume by resume
 
+    /** Where the voice was as the first one opened. */
+    private var heldAt by heldAt
+
     val card get() = onDock as? OnDock.Card
-    private val open get() = card != null || translation != null
+    val open get() = card != null || translation != null
 
     /** Whether the voice only waits for this to be closed. */
     val interrupts get() = open && resume
 
-    /** To call before opening something, with whether the voice is [speaking]. */
-    fun begin(speaking: Boolean) {
-        if (!open) resume = speaking
+    /** To call before opening something, with whether the voice is [speaking] and where. */
+    fun begin(speaking: Boolean, positionMs: Long) {
+        if (open) return
+        resume = speaking
+        heldAt = positionMs
     }
+
+    /** Whether the voice was used since, as on the lock screen while nobody looked at this one. */
+    fun leftBehind(positionMs: Long) = open && abs(positionMs - heldAt) > SETTLE_MS
 
     /** To call after closing something. Whether the voice has to go on. */
     fun end(): Boolean = (resume && !open).also { if (it) resume = false }
@@ -61,7 +71,11 @@ internal fun rememberLookingUp() = LookingUp(
     rememberSaveable(stateSaver = OnDockSaver) { mutableStateOf(null) },
     rememberSaveable(stateSaver = PlaceSaver) { mutableStateOf(null) },
     rememberSaveable { mutableStateOf(false) },
+    rememberSaveable { mutableLongStateOf(0) },
 )
+
+/** A voice that is paused can still move a little. */
+private const val SETTLE_MS = 1_000
 
 private val PlaceSaver = listSaver<SentencePlace?, Any>(
     save = { place -> place?.let { listOf(it.chapter, it.at) }.orEmpty() },

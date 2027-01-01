@@ -567,6 +567,10 @@ def sentence_text(number):
     return f"Sentence {number} picks the old tune up." if number % 3 == 0 else f"Sentence {number} hums along."
 
 
+def translation_text(number):
+    return "Retoma la vieja melodía." if number % 3 == 0 else "Zumba."
+
+
 def sentence_json(number, at):
     """One sentence of the test package. Between them they have every case of looking up a word."""
     text, begins = sentence_text(number), (number - 1) * SENTENCE_MS
@@ -576,7 +580,7 @@ def sentence_json(number, at):
             word.update(startMs=begins + i * WORD_MS, endMs=begins + (i + 1) * WORD_MS)
     sentence = {"at": at, "text": text, "startMs": begins, "endMs": begins + SENTENCE_MS, "words": words}
     if number % 2:
-        sentence["translation"] = "Retoma la vieja melodía." if number % 3 == 0 else "Zumba."
+        sentence["translation"] = translation_text(number)
     if number % 4:  # Every fourth one without the meaning of its words.
         sentence["wordTranslations"] = [{"words": [0], "translation": "frase", "pronunciation": "ˈsɛntəns"}] + (
             [
@@ -833,8 +837,7 @@ def looking_up(evidence, place):
     wait_for("the card of a word with no meaning", shows(f"{number}: No meaning of its own here"))
     evidence.shot("no-meaning", "a word with no meaning of its own")
     tap("Translate the sentence")
-    translation = "Retoma la vieja melodía." if number % 3 == 0 else "Zumba."
-    wait_for("the translation", shows(translation))
+    wait_for("the translation", shows(translation_text(number)))
     expect_paused()
     evidence.shot("translation", "and from there its sentence")
     device.shell("input keyevent BACK")

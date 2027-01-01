@@ -108,7 +108,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import app.awen.core.After
-import app.awen.core.Lookup
 import app.awen.core.Lookups
 import app.awen.core.Repeated
 import app.awen.core.Sentence
@@ -167,6 +166,9 @@ internal sealed interface PageRow {
         val first: Boolean,
     ) : PageRow {
         override val key get() = "${reading.id}/$number"
+
+        /** Worked out when it is first needed, and kept as long as the page. */
+        val lookups by lazy(LazyThreadSafetyMode.NONE) { Lookups(sentence) }
     }
 
     data class End(val reading: Reading) : PageRow {
@@ -175,7 +177,7 @@ internal sealed interface PageRow {
 }
 
 /** The chapters on the page, one after the other, as rows of a list. */
-private class Page(val chapters: List<Reading>) {
+internal class Page(val chapters: List<Reading>) {
     val rows = mutableListOf<PageRow>()
 
     /** The row of each sentence. */
@@ -296,10 +298,17 @@ fun ReadingScreen(
             if (chapters.isNotEmpty() && open.any { !now.keeps(it.chapter, chapters) }) looking.forget()
             chapters = now
         }
-        show(chapters.showing(reading))
+        // After a rotation the page starts over, and what is open can be in the chapter before or in the next one.
+        val open = listOfNotNull(looking.card?.word?.place?.chapter, looking.translation?.chapter) - reading.id
+        if (chapters.isEmpty() && open.isNotEmpty()) {
+            chapters = listOfNotNull(currentLoad(open.first())).filter { (it.after as? After.Here)?.chapter?.id == reading.id }
+        }
+        val now = chapters.showing(reading)
+        val waitsForNext = open.any { id -> now.none { it.id == id } }
+        if (!waitsForNext) show(now)
         // The next one is there ahead of the voice, so that the page glides into it in time.
         val next = (reading.after as? After.Here)?.let { currentLoad(it.chapter.id) }
-        show(chapters.followedBy(next, reading.id))
+        show(now.followedBy(next, reading.id))
     }
     val page = remember(chapters) { Page(chapters) }
     val reader = Reader(
@@ -392,130 +401,39 @@ private fun Following(
     }
     repeated?.let { LaunchedEffect(it) { delay(it.until - SystemClock.uptimeMillis()); repeated = null } }
 
-    // Looking something up stops the voice, which goes on when the last thing closes if it was speaking.
     val looking = reader.looking
     val scope = rememberCoroutineScope()
-    val folds = remember(page.opening) { Folds(looking.translation?.let(page::indexOf)) }
-    val lookups = remember(page) { HashMap<Int, Lookups>() }
-    fun lookupsOf(index: Int) = lookups.getOrPut(index) { Lookups(currentPage.line(index).sentence) }
-    val card = remember(page, looking.card) {
-        looking.card?.let { card ->
-            val index = page.indexOf(card.word.place) ?: return@let null
-            lookupsOf(index).find(card.word.words)?.let { Found(card, index, it) }
-        }
+    val currentPlayer by rememberUpdatedState(player)
+    val controls = remember(page.opening) {
+        val voice = Voice(
+            speaks = { listening().playing },
+            positionMs = { listening().positionMs },
+            pause = {
+                currentPlayer.pause()
+                refresh()
+            },
+            goOn = {
+                currentPlayer.prepare()
+                currentPlayer.play()
+                refresh()
+            },
+        )
+        LookupControls(looking, { currentPage }, voice, hearing, reader.list, scope)
     }
-    val opened = remember(page, looking.translation) { looking.translation?.let(page::indexOf) }
-    // Saved on a page whose text was replaced meanwhile.
-    LaunchedEffect(page) {
-        if ((looking.card != null && card == null) || (looking.translation != null && opened == null)) looking.forget()
-        folds.keep(opened)
-    }
-    // Without a touch to open the card, the focus goes to it, and back to the sentence when it closes.
-    var cardTakesFocus by remember { mutableStateOf(false) }
-    var focusTo by remember { mutableStateOf<Int?>(null) }
-    // Goes up when the page has to be where the voice is, although the voice did not move.
-    var settles by remember { mutableIntStateOf(0) }
-    // The translation that has to be brought into view once it is open.
-    var unseenTranslation by remember { mutableStateOf<Int?>(null) }
-
-    fun hush() {
-        looking.begin(listening().playing)
-        if (listening().playing) player.pause()
-        refresh()
-    }
-
-    fun goOn() {
-        if (!looking.end()) return
-        player.prepare()
-        player.play()
-        refresh()
-        settles++
-    }
-
-    /** Takes the card away and nothing else. */
-    fun drop() {
-        val open = looking.card ?: return
-        looking.onDock = null
-        hearing.stop()
-        if (cardTakesFocus) focusTo = currentPage.indexOf(open.word.place)
-        cardTakesFocus = false
-    }
-
-    fun close() {
-        if (looking.card == null) return
-        drop()
-        goOn()
-    }
-
-    fun fold(open: Int?, still: Int) {
-        looking.translation = open?.let(currentPage::place)
-        unseenTranslation = null
-        scope.launch {
-            folds.move(open, still, reader.list) { currentPage.lines[it] }
-            if (open != null) unseenTranslation = open else if (listening().playing) settles++
-        }
-    }
-
-    /** Closes the translation and nothing else, while the sentence [still] stays where it is. */
-    fun shut(still: Int? = null) {
-        val open = looking.translation ?: return
-        fold(null, still ?: currentPage.indexOf(open) ?: return)
-    }
-
-    fun translate(index: Int) {
-        if (looking.translation == currentPage.place(index)) {
-            shut()
-            goOn()
-        } else {
-            hush()
-            fold(index, still = index)
-            drop()
-        }
-    }
-
-    /** Goes from the card of a word to the translation of its sentence, which can be open already. */
-    fun translateFrom(card: Found) {
-        if (opened != card.index) return translate(card.index)
-        drop()
-        unseenTranslation = card.index
-    }
-
-    fun look(index: Int, word: Int) {
-        val lookup = lookupsOf(index).of(word)
-        val place = currentPage.place(index)
-        val same = lookup != null && looking.card?.word == LookedUp(place, lookup.words)
-        if (lookup == null || same) return close()
-        hush()
-        hearing.stop()
-        val touched = currentPage.line(index).sentence.words[word]
-        cardTakesFocus = false
-        looking.onDock = OnDock.Card(LookedUp(place, lookup.words), Span(touched.from, touched.to))
-    }
-
-    /** What moves the card to the next word with something to say, or with -1 to the previous one. */
-    fun step(from: Found, way: Int): (() -> Unit)? {
-        val all = lookupsOf(from.index).all
-        val to = all.getOrNull(all.indexOf(from.lookup) + way) ?: return null
-        return {
-            hearing.stop()
-            looking.onDock = OnDock.Card(from.card.word.copy(words = to.words), to.words.first())
-        }
-    }
-
-    fun lookUpFirst(index: Int) {
-        val first = lookupsOf(index).all.firstOrNull() ?: return
-        hush()
-        hearing.stop()
-        looking.onDock = OnDock.Card(LookedUp(currentPage.place(index), first.words), first.words.first())
-        cardTakesFocus = true
+    val card = remember(page, looking.card) { controls.found() }
+    val opened = remember(page, looking.translation) { controls.opened() }
+    LaunchedEffect(page) { controls.check() }
+    LaunchedEffect(controls, controls.focusTo) {
+        if (controls.focusTo == null) return@LaunchedEffect
+        // Time for the sentence to take it. One that is not on the screen does not take it later, by surprise.
+        repeat(2) { withFrameNanos { } }
+        controls.focusTo = null
     }
 
     /** Every order from the reader brings the page back to the voice. */
     fun lead(index: Int) {
         val line = currentPage.line(index.coerceIn(0, currentPage.lines.lastIndex))
-        drop()
-        shut(still = line.index)
-        looking.forget()
+        controls.closeAll(still = line.index)
         reader.follow = true
         if (player.currentMediaItem?.mediaId == line.reading.id) {
             player.seekTo(line.sentence.startMs)
@@ -533,27 +451,17 @@ private fun Following(
         lead(index)
     }
 
-    // The voice can also start from outside, as on the lock screen, and then there is nothing to wait for.
-    LaunchedEffect(Unit) {
-        snapshotFlow { playing && (looking.card != null || looking.translation != null) }.filter { it }.collect {
-            drop()
-            shut()
-            looking.forget()
-        }
+    // The voice can also start from outside, as on the lock screen, and then there is nothing to wait for. It may have
+    // stopped again before anyone looked at this screen.
+    LaunchedEffect(controls) {
+        snapshotFlow { looking.open && (playing || looking.leftBehind(listening().positionMs)) }.filter { it }.collect { controls.closeAll() }
     }
     // The card covers the way back.
     LaunchedEffect(card != null) {
         val now = SystemClock.uptimeMillis()
         reader.offer = reader.offer?.let { it.copy(back = if (card != null) it.back.covered(now) else it.back.uncovered(now)) }
     }
-    BackHandler(looking.card != null || looking.translation != null) {
-        if (looking.card != null) {
-            close()
-        } else {
-            shut()
-            goOn()
-        }
-    }
+    BackHandler(looking.open, controls::back)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sideways = maxWidth > maxHeight && maxHeight <= 520.dp
@@ -637,10 +545,10 @@ private fun Following(
         }
         LaunchedEffect(page.opening, reader.follow, sideways, height, size) {
             if (!reader.follow) return@LaunchedEffect
-            snapshotFlow { (target to settles).takeIf { dockHeight > 0 } }.filterNotNull().collect { (target, _) ->
+            snapshotFlow { (target to controls.settles).takeIf { dockHeight > 0 } }.filterNotNull().collect { (target, _) ->
                 val index = target.first
                 // While something is looked up the page is there for that, and while a translation folds, for nothing else.
-                if (index < 0 || folds.moving || (placed && looking.interrupts)) return@collect
+                if (index < 0 || controls.folds.moving || (placed && looking.interrupts)) return@collect
                 val end = index == currentPage.lines.size
                 // The page rests while what is spoken sits comfortably, and glides only when it does not.
                 val spot = if (end) currentGeometry.end(currentPage.rows.lastIndex) else spot(index)
@@ -672,7 +580,7 @@ private fun Following(
             // Once the card is laid out, and the page is in its place.
             withFrameNanos { }
             snapshotFlow { placed || !reader.follow }.first { it }
-            val its = lookupsOf(index)
+            val its = page.line(index).lookups
             if (currentGeometry.lines(index, its, open.touched, open.touched) == null) {
                 forTheVoice { list.scrollToItem(currentPage.lines[index], -highest().roundToInt() + list.layoutInfo.beforeContentPadding) }
                 withFrameNanos { }
@@ -687,14 +595,14 @@ private fun Following(
             val under = spot.top - minOf(overWord, spare) - upper
             if (over > 0) glide(over) else if (under < 0) glide(under)
         }
-        LaunchedEffect(unseenTranslation) {
-            val index = unseenTranslation ?: return@LaunchedEffect
-            val spot = currentGeometry.translation(index, folds.height(index), if (large) with(density) { 48.dp.toPx() } else 0f)
+        LaunchedEffect(controls, controls.unseen) {
+            val index = controls.unseen ?: return@LaunchedEffect
+            val spot = currentGeometry.translation(index, controls.folds.height(index), if (large) with(density) { 48.dp.toPx() } else 0f)
                 ?: return@LaunchedEffect
             val over = spot.bottom + underTranslation - floor()
             // It comes into view, but never past its own first line.
             if (over > 0) glide(minOf(over, (spot.top - barHeight - overWord).coerceAtLeast(0f)))
-            unseenTranslation = null
+            controls.unseen = null
         }
 
         // Scrolling by hand is respected until following would not move the page. Kept out of the
@@ -812,9 +720,12 @@ private fun Following(
             }
         }
 
-        val currentClose by rememberUpdatedState(::close)
+        val currentControls by rememberUpdatedState(controls)
         // With a card open, a margin whose icon is out of sight only closes it.
         fun outOfSight(index: Int) = looking.card != null && leading && index != spoken && index != opened
+
+        // On its side the card is over the page, whose end has to come out from under it.
+        val underCard = if (sideways && card != null) with(density) { cardHeight.toDp() } else 0.dp
 
         val text: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier.graphicsLayer { alpha = jumpFade.value }) {
@@ -822,10 +733,10 @@ private fun Following(
                     // It ends where the dock starts, so that what has the focus is never behind it.
                     Modifier.fillMaxSize().padding(bottom = if (sideways) 0.dp else with(density) { dockHeight.toDp() })
                         // What nothing on the page answers to closes the card.
-                        .pointerInput(Unit) { detectTapGestures { currentClose() } },
+                        .pointerInput(Unit) { detectTapGestures { currentControls.closeCard() } },
                     state = list,
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(top = top, bottom = pageHeight * 0.38f),
+                    contentPadding = PaddingValues(top = top, bottom = pageHeight * 0.38f + underCard),
                 ) {
                     items(page.rows.size, key = { page.rows[it].key }, contentType = { page.rows[it]::class }) { position ->
                         when (val row = page.rows[position]) {
@@ -845,12 +756,11 @@ private fun Following(
                                     row,
                                     SentenceLook(gutter, left, side, edge, large, size, edges, covered, playing && index == turned),
                                     SentenceLookups(
-                                        lookupsOf(index),
                                         card?.lookup?.takeIf { card.index == index },
                                         opened == index,
-                                        folds.share(index),
-                                        { folds.height(index, it) },
-                                        focusTo == index,
+                                        controls.folds.share(index),
+                                        { controls.folds.height(index, it) },
+                                        controls.focusTo == index,
                                     ),
                                     spoken = now,
                                     turn = { turn.value },
@@ -858,18 +768,20 @@ private fun Following(
                                     onLayout = { layouts[index] = it },
                                     actions = SentenceActions(
                                         play = { jump(index) },
-                                        translate = { translate(index) },
-                                        margin = { action -> if (outOfSight(index)) close() else action() },
+                                        translate = { controls.translate(index) },
+                                        margin = { glided, action ->
+                                            if (glided) reader.follow = true
+                                            if (outOfSight(index)) controls.closeCard() else action()
+                                        },
                                         touch = { at, glided ->
                                             val near = if (looking.card != null) 0f else with(density) { NEAR.toPx() }
-                                            val word = layouts[index]?.wordAt(at, near, row.sentence, lookupsOf(index))
+                                            val word = layouts[index]?.wordAt(at, near, row.sentence, row.lookups)
                                             // The touch that stopped the page is not one to scroll it away.
                                             if (glided) reader.follow = true
-                                            if (word == null) close() else look(index, word)
+                                            controls.touch(index, word)
                                         },
-                                        lookUp = { lookUpFirst(index) },
+                                        lookUp = { controls.lookUpFirst(index) },
                                         gliding = { gliding > 0 && reader.follow },
-                                        focused = { focusTo = null },
                                     ),
                                     modifier = pageWidth.zIndex(if (index == turned) 2f else if (index == leaving) 1f else 0f),
                                 )
@@ -891,12 +803,12 @@ private fun Following(
                     reading.translationLanguage,
                     CardLook(size, large, edges, pageHeight * 0.34f, insets),
                     hearing.sounding,
-                    cardTakesFocus,
+                    controls.cardTakesFocus,
                     CardActions(
                         hear = found.lookup.hear?.let { times -> { hearing.hear(reading.audio, times) } },
-                        sentence = { translateFrom(found) }.takeIf { found.lookup.sentence },
-                        step = { way -> step(found, way) },
-                        close = ::close,
+                        sentence = { controls.translateFrom(found) }.takeIf { found.lookup.sentence },
+                        step = { way -> controls.step(found, way) },
+                        close = controls::closeCard,
                     ),
                     modifier,
                 )
@@ -938,9 +850,7 @@ private fun Following(
                                 // On to the next chapter if it was imported since, and to the last sentence if it is missing.
                                 ended && spoken >= 0 -> lead(coming())
                                 else -> {
-                                    drop()
-                                    shut()
-                                    looking.forget()
+                                    controls.closeAll()
                                     reader.follow = true
                                     player.prepare()
                                     player.play()
@@ -969,9 +879,6 @@ private fun Following(
         }
     }
 }
-
-/** The word with its [card] open: the [index] of its sentence on the page, and what there is to say. */
-private data class Found(val card: OnDock.Card, val index: Int, val lookup: Lookup)
 
 /** Where something is on the screen. [tall] is a line of a sentence that does not fit. */
 private data class Spot(val top: Float, val bottom: Float, val tall: Boolean = false)

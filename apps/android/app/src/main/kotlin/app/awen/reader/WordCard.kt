@@ -202,7 +202,7 @@ private fun CardWords(
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (takesFocus) focus.requestFocus() }
+    LaunchedEffect(takesFocus) { if (takesFocus) focus.requestFocus() }
     val scroll = rememberScrollState()
     LaunchedEffect(lookup) { scroll.scrollTo(0) }
     Column(

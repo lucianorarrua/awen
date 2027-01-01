@@ -3,9 +3,9 @@ package app.awen.reader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
@@ -72,20 +72,22 @@ internal fun DrawScope.patches(
     val line = 1.5.dp.toPx()
     val patch = if (onVoice) palette.ground else palette.voice
     val ink = if (onVoice) palette.ink else palette.voiceInk
+    if (boxes.isEmpty()) return
+    val all = Path()
     for (box in boxes) {
         val at = box.translate(topLeft)
-        val left = at.left - wider
-        val right = at.right + wider
-        fun bar(color: Color, x: Float, y: Float, width: Float, height: Float) =
-            drawRect(color, Offset(x, y), Size(width, height))
-        bar(patch, left, at.top, right - left, at.height)
-        clipRect(left, at.top, right, at.bottom) { drawText(layout, color = ink, topLeft = topLeft) }
+        val patched = Rect(at.left - wider, at.top, at.right + wider, at.bottom)
+        all.addRect(patched)
+        drawRect(patch, patched.topLeft, patched.size)
+        // The threads are over and under it, and the barlines at its sides.
         if (woven) {
-            bar(palette.voiceQuiet, left, at.top - line, right - left, line)
-            bar(palette.voiceQuiet, left, at.bottom, right - left, line)
+            drawRect(palette.voiceQuiet, patched.topLeft - Offset(0f, line), Size(patched.width, line))
+            drawRect(palette.voiceQuiet, patched.bottomLeft, Size(patched.width, line))
         } else {
-            bar(palette.voiceInk, left - line, at.top, line, at.height)
-            bar(palette.voiceInk, right, at.top, line, at.height)
+            drawRect(palette.voiceInk, patched.topLeft - Offset(line, 0f), Size(line, patched.height))
+            drawRect(palette.voiceInk, patched.topRight, Size(line, patched.height))
         }
     }
+    // The letters once for all of them, since an expression can have many parts in a long sentence.
+    clipPath(all) { drawText(layout, color = ink, topLeft = topLeft) }
 }

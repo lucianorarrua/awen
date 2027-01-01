@@ -28,8 +28,11 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import app.awen.core.After
+import app.awen.core.Chapter
+import app.awen.core.ChapterState
 import app.awen.core.Sentence
 import app.awen.core.Word
 import app.awen.core.WordTranslation
@@ -96,12 +99,15 @@ class LookingUpTest {
         Reading("awen:a/0", "One", "1-a", "A Book", "en", null, sentences.size * 2_000L, listOf(sentences), After.End, File("/0.opus"), "es")
 
     private var shown by mutableStateOf(reading(sentences(40)))
+
+    /** Chapters beside the one shown. */
+    private var others = emptyList<Reading>()
     private val restoration = StateRestorationTester(compose)
 
     private fun show(reading: Reading = shown) {
         shown = reading
         restoration.setContent {
-            ReadingScreen(player, { id -> shown.takeIf { it.id == id } }, shown, { left = true }, {}, { wordPlayer })
+            ReadingScreen(player, { id -> (others + shown).find { it.id == id } }, shown, { left = true }, {}, { wordPlayer })
         }
         settle()
     }
@@ -454,6 +460,74 @@ class LookingUpTest {
     }
 
     @Test
+    fun `a word in the next chapter or in the one before is still open after a rotation`() {
+        val first = reading(sentences(3)).copy(after = After.Here(Chapter("awen:a/900", 900, "Two", 80_000, File("/1.opus"), ChapterState.UNHEARD, 0)))
+        val second = reading(sentences(40).map { it.copy(at = it.at + 900, text = it.text.replace("He", "We")) }).copy(id = "awen:a/900", title = "Two")
+        others = listOf(second)
+        player.playing = true
+        show(first)
+        fun lookUp() {
+            act(hasText("We gave it up 0."), "Look up a word")
+            restoration.emulateSavedInstanceStateRestore()
+            settle()
+            card("We: él").assertIsDisplayed()
+        }
+        lookUp()
+        back()
+        assertTrue(player.playing)
+
+        player.change { id = second.id }
+        settle()
+        act(hasText("He gave it up 2."), "Look up a word")
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+        card("He: él").assertIsDisplayed()
+        back()
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `a voice that started and stopped while nobody looked is not started again`() {
+        player.playing = true
+        show()
+        touch(1, he)
+
+        player.change { position = 9_000 }
+        settle()
+
+        assertEquals(emptyList<String>(), cards())
+        assertFalse(player.playing)
+    }
+
+    @Test
+    fun `a touch counts while the page glides`() {
+        player.playing = true
+        show()
+        // The fourteenth is under the comfortable zone, so the page glides to it.
+        fun glide(from: Int): Int {
+            val next = (from..from + 15).first { sentence(it).getUnclippedBoundsInRoot().bottom > 600.dp }
+            compose.mainClock.autoAdvance = false
+            player.change { position = next * 2_000L }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeBy(300)
+            return next
+        }
+        val first = glide(3)
+        sentence(first - 2).performTouchInput { click(centerRight.copy(x = width - 4f)) }
+        compose.mainClock.autoAdvance = true
+        settle()
+        translation(first - 2).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Library")).assertDoesNotExist()
+        back()
+
+        val second = glide(first)
+        sentence(second - 2).performTouchInput { click(Offset(he.dp.toPx(), 26.dp.toPx())) }
+        compose.mainClock.autoAdvance = true
+        settle()
+        card("He: él").assertIsDisplayed()
+    }
+
+    @Test
     fun `a chapter whose text was replaced has nothing open`() {
         player.playing = true
         show()
@@ -500,6 +574,33 @@ class LookingUpTest {
         translation(1).assertIsDisplayed()
         act(sentence, "Hide the translation")
         translation(1).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a screen reader gets to the card that a touch opened`() {
+        show()
+        touch(1, gave)
+
+        act(hasText("He gave it up 1."), "Look up a word")
+
+        card("He: él").assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side with the largest text the card does not cover the last words either`() {
+        RuntimeEnvironment.setFontScale(2f)
+        val long = WordTranslation(listOf(0), "significado ".repeat(12))
+        show(reading(sentences(3).map { it.copy(wordTranslations = listOf(long)) }))
+        repeat(3) { compose.onRoot().performTouchInput { swipeUp() } }
+        settle()
+
+        touch(2, 45, 30)
+
+        assertEquals(1, cards().size)
+        // The word is in the first line, which ends 62dp under the top of its sentence.
+        val word = sentence(2).getUnclippedBoundsInRoot().top + 62.dp
+        assertTrue("$word under ${cardTop()}", word <= cardTop())
     }
 
     @Test
