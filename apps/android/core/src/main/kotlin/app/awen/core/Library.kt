@@ -106,7 +106,6 @@ sealed interface ImportResult {
 
 /** What is known of a sentence besides its text. [clip] is the piece of [audio], the chapter's, to keep of it. */
 internal class OpenSentence(
-    val book: String,
     val bookTitle: String,
     val authors: List<String>,
     val language: String,
@@ -188,7 +187,7 @@ class Library(
      * chapter does not have [sentence] any more, just as it is, or its audio cannot be opened.
      */
     @Synchronized
-    internal fun open(id: String, sentence: Sentence): OpenSentence? {
+    internal fun openSentence(id: String, sentence: Sentence): OpenSentence? {
         val (fingerprint, start) = parse(id) ?: return null
         val record = record(fingerprint) ?: return null
         val section = record.contents.find { it.start == start && it.chapter != null } ?: return null
@@ -203,14 +202,13 @@ class Library(
             return null
         }
         return OpenSentence(
-            fingerprint,
-            record.title,
-            record.authors,
-            record.language,
-            section.title,
-            chapter.translationLanguage,
-            sentences.clipOf(index, chapter.durationMs),
-            audio,
+            bookTitle = record.title,
+            authors = record.authors,
+            language = record.language,
+            chapterTitle = section.title,
+            translationLanguage = chapter.translationLanguage,
+            clip = sentences.clipOf(index, chapter.durationMs),
+            audio = audio,
         )
     }
 

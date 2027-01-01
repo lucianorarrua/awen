@@ -430,8 +430,11 @@ private fun Following(
     val word = remember(card) {
         card?.let { page.line(it.index).run { LookedUpWord(reading.bookFingerprint, reading.id, sentence, it.lookup) } }
     }
-    val couldNotSave = word?.let { saving.failureOf(it.id) }
-    DisposableEffect(word?.id) { onDispose { saving.forgetFailure() } }
+    val activity = LocalView.current.context as? Activity
+    DisposableEffect(word?.id) {
+        // The card is still open after a rotation.
+        onDispose { if (activity?.isChangingConfigurations != true) saving.forgetFailure() }
+    }
     val opened = remember(page, looking.translation) { controls.opened() }
     LaunchedEffect(page) { controls.check() }
     LaunchedEffect(controls, controls.focusTo) {
@@ -596,7 +599,7 @@ private fun Following(
         val leading = reader.follow && (playing || looking.interrupts)
         val upper by rememberUpdatedState(if (leading) with(density) { top.toPx() } else barHeight)
         fun cardTop() = height - if (sideways) cardHeight else dockHeight
-        LaunchedEffect(card?.card, couldNotSave, page.opening, sideways, height, size) {
+        LaunchedEffect(card?.card, page.opening, sideways, height, size) {
             val (open, index, lookup) = card ?: return@LaunchedEffect
             // Once the card is laid out, and the page is in its place.
             withFrameNanos { }
@@ -841,7 +844,7 @@ private fun Following(
                     CardActions(
                         hear = found.lookup.hear?.let { times -> { hearing.hear(reading.audio, times) } },
                         save = word?.takeIf { it.canBeSaved }?.let {
-                            SaveAction(saving.isSaved(it.id), couldNotSave) { saving.toggle(it) }
+                            SaveAction(saving.isSaved(it.id), saving.failureOf(it.id)) { saving.toggle(it) }
                         },
                         sentence = { controls.translateFrom(found) }.takeIf { found.lookup.sentence },
                         step = { way -> controls.step(found, way) },

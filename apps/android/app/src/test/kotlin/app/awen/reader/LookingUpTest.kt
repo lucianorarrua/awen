@@ -1160,6 +1160,21 @@ class LookingUpTest {
     }
 
     @Test
+    fun `a tap that succeeds after one that failed leaves nothing said`() {
+        show()
+        touch(1, he)
+        repeat(2) { tapSave("He") }
+
+        diskFull = true
+        writing.removeFirst().run()
+        diskFull = false
+        write()
+
+        assertEquals(isSaved, says("He"))
+        compose.onNode(hasText("It could not be saved. Try again.")).assertDoesNotExist()
+    }
+
+    @Test
     fun `the card does not cover the word when it says that it could not be saved`() {
         RuntimeEnvironment.setFontScale(1.4f)
         show()

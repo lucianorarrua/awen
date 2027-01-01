@@ -120,7 +120,7 @@ class SavedWordsTest {
                 assertEquals(case.words, phone.words.all.map { Kept(it.text, it.translation, it.pronunciation, it.sentence, it.sentenceTranslation) })
                 for (card in case.cards) {
                     val word = phone.card(card.at, card.word, card.book)
-                    val says = if (!word.canBeSaved) null else if (word.id in phone.words) "Saved" else "Save"
+                    val says = if (!word.canBeSaved) null else if (word.id in phone.words.all.map { it.id }) "Saved" else "Save"
                     assertEquals(card.says, says, "the word ${card.word} of ${card.at}")
                 }
                 phone.restart() // And it is all the same after it.
@@ -243,7 +243,7 @@ class SavedWordsTest {
     }
 
     @Test
-    fun `a list that cannot be read is set aside, and no clip is ever deleted`() {
+    fun `a list that cannot be read is set aside, and its clips stay`() {
         for (bad in listOf("{ damaged", """{"version":2,"words":[]}""")) {
             val phone = Phone("phone ${bad.length}")
             phone.import("first")

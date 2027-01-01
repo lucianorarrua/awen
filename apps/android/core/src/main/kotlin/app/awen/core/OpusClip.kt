@@ -63,14 +63,14 @@ internal fun cutOpus(audio: InputStream, clip: Times, output: OutputStream) {
 /** How long a packet lasts, at 48 kHz. */
 private fun samplesOf(packet: ByteArray): Int {
     if (packet.isEmpty()) throw CannotCut("An empty packet")
-    val about = packet[0].toInt() and 0xFF
-    val configuration = about shr 3
+    val toc = packet[0].toInt() and 0xFF
+    val configuration = toc shr 3
     val frame = when {
         configuration < 12 -> intArrayOf(480, 960, 1920, 2880)[configuration and 3]
         configuration < 16 -> intArrayOf(480, 960)[configuration and 1]
         else -> 120 shl (configuration and 3)
     }
-    val frames = when (about and 3) {
+    val frames = when (toc and 3) {
         0 -> 1
         1, 2 -> 2
         else -> if (packet.size > 1) packet[1].toInt() and 0x3F else 0

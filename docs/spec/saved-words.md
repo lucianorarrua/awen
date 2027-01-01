@@ -10,7 +10,7 @@ The rules are in [`cases/saved-words.json`](cases/saved-words.json), which every
 - A word with no meaning of its own, or not translated, cannot be saved.
 - Saving neither closes the card nor moves the voice. Saved Words are not marked in the text.
 - "Saved" shows only when the word is on disk, and "Save" only when it is not there any more. Taps made meanwhile are followed in order.
-- When it cannot be done, as with no space left or with audio that cannot be cut, the control stays as it was and the card says so in one line, until the next tap or until the card closes.
+- When it cannot be done, as with no space left or with audio that cannot be cut, the control stays as it was and the card says so in one line, until the next tap or until the card closes. If the card closed before it was known, it says so when that word is looked up again.
 - For a screen reader the control is a toggle, named with the word, that is "Saved" or "Not saved".
 
 ## Which word it is
@@ -31,8 +31,8 @@ If an import replaces the sentence while its card is open, that card saves nothi
 
 Saved Words are kept apart from the Library, and nothing done to the Library deletes them. Uninstalling the reader does.
 
-- The list carries a version. One that cannot be read, or that a newer reader wrote, counts as empty. It is set aside instead of written over, and no audio is deleted from then on.
-- The audio is written before the list names it, and deleted after the list forgets it. So a reader that is stopped at any point has the whole word or nothing of it, and audio that no word has is deleted at the next start.
+- The list carries a version. One that cannot be read, or that a newer reader wrote, counts as empty. It is set aside instead of written over, and its audio stays: from then on, only taking a word back deletes audio.
+- The audio is written before the list names it, and deleted after the list forgets it. So a reader that is stopped at any point has the whole word or nothing of it, and audio that no word has is deleted at the next start, unless a list was ever set aside.
 
 ## The cases
 

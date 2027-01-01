@@ -854,7 +854,8 @@ def looking_up(evidence, place):
 
 def saved_word():
     """Whether the card that is open says that its word is saved, or None without that control."""
-    node = find(dump_screen(), "Save: Sentence", "content-desc")
+    # Android has the name in an element inside the one that is checked.
+    node = next((node for node in dump_screen() if find(node, "Save: Sentence", "content-desc") is not None), None)
     return None if node is None else node.get("checked") == "true"
 
 

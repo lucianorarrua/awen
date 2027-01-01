@@ -64,12 +64,10 @@ class SavedWords(private val folder: File, private val library: Library, private
     private var unreadable: Boolean
 
     init {
-        val stored = readStored<Stored>(listFile)?.takeIf { it.version <= VERSION }
+        val stored = readStored<SavedList>(listFile)?.takeIf { it.version <= VERSION }
         all = stored?.words.orEmpty()
         unreadable = stored == null && listFile.exists()
     }
-
-    operator fun contains(id: SavedWordId): Boolean = all.any { it.id == id }
 
     fun audio(word: SavedWord) = File(clips, word.audio)
 
@@ -94,7 +92,7 @@ class SavedWords(private val folder: File, private val library: Library, private
 
     private fun save(word: LookedUpWord): Boolean {
         val meaning = word.lookup.meaning as? Meaning.Here ?: return false
-        val source = library.open(word.chapter, word.sentence) ?: return false
+        val source = library.openSentence(word.chapter, word.sentence) ?: return false
         val clip = File(clips, "${UUID.randomUUID()}.opus")
         try {
             source.audio.use { audio ->
@@ -107,22 +105,22 @@ class SavedWords(private val folder: File, private val library: Library, private
             val start = source.clip.startMs
             write(
                 all + SavedWord(
-                    source.book,
-                    source.bookTitle,
-                    source.authors,
-                    source.chapterTitle,
-                    source.language,
-                    source.translationLanguage,
-                    word.sentence.at,
-                    word.sentence.text,
-                    word.sentence.translation,
-                    word.sentence.words.filter { Span(it.from, it.to) in word.lookup.words }
+                    book = word.book,
+                    bookTitle = source.bookTitle,
+                    authors = source.authors,
+                    chapterTitle = source.chapterTitle,
+                    language = source.language,
+                    translationLanguage = source.translationLanguage,
+                    at = word.sentence.at,
+                    sentence = word.sentence.text,
+                    sentenceTranslation = word.sentence.translation,
+                    words = word.sentence.words.filter { Span(it.from, it.to) in word.lookup.words }
                         .map { it.copy(startMs = it.startMs?.minus(start), endMs = it.endMs?.minus(start)) },
-                    word.lookup.text,
-                    meaning.translation,
-                    meaning.pronunciation,
-                    clip.name,
-                    now(),
+                    text = word.lookup.text,
+                    translation = meaning.translation,
+                    pronunciation = meaning.pronunciation,
+                    audio = clip.name,
+                    savedAt = now(),
                 ),
             )
         } catch (_: IOException) {
@@ -147,12 +145,12 @@ class SavedWords(private val folder: File, private val library: Library, private
             setAside(listFile)
             unreadable = false
         }
-        writeStored(listFile, Stored(words = words))
+        writeStored(listFile, SavedList(words = words))
         all = words
     }
 
     @Serializable
-    private data class Stored(val version: Int = VERSION, val words: List<SavedWord>)
+    private data class SavedList(val version: Int = VERSION, val words: List<SavedWord>)
 
     private companion object {
         const val VERSION = 1

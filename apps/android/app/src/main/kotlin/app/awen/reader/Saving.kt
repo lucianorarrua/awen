@@ -38,6 +38,8 @@ class Saving(
         worker.execute {
             val result = change(word)
             main.post {
+                // Also after one that could not be done, when both were asked for at once.
+                failure = null
                 when (result) {
                     Toggled.SAVED -> saved += word.id
                     Toggled.TAKEN_BACK -> saved -= word.id
