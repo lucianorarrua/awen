@@ -35,6 +35,7 @@ import app.awen.core.After
 import app.awen.core.Chapter
 import app.awen.core.ChapterState
 import app.awen.core.Sentence
+import app.awen.core.Toggled
 import app.awen.core.Word
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,7 +104,7 @@ class ReadingScreenTest {
     private fun show(vararg chapters: Reading = arrayOf(reading)) {
         library = chapters.toList()
         compose.setContent {
-            ReadingScreen(current, { id -> library.find { it.id == id } }, library, onLibrary = {}, onBook = { opened = it })
+            ReadingScreen(current, { id -> library.find { it.id == id } }, library, onLibrary = {}, onBook = { opened = it }, saving = Saving(emptySet(), { Toggled.SAVED }))
         }
         settle()
     }

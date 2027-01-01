@@ -111,6 +111,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import app.awen.core.After
+import app.awen.core.LookedUpWord
 import app.awen.core.Lookups
 import app.awen.core.Repeated
 import app.awen.core.Sentence
@@ -274,6 +275,7 @@ fun ReadingScreen(
     version: Any?,
     onLibrary: () -> Unit,
     onBook: (String) -> Unit,
+    saving: Saving,
     newWordPlayer: (Context) -> Player = ::wordPlayer,
 ) {
     // One place for the whole life of the screen, so that what reads it goes on after the player is replaced.
@@ -328,7 +330,7 @@ fun ReadingScreen(
     CompositionLocalProvider(LocalPalette provides palette) {
         Box(Modifier.fillMaxSize().background(palette.ground)) {
             if (player != null && page.lines.isNotEmpty()) {
-                Following(player, page, reader, hearing, isWoven(binding), listening, { latest.value = player.listening() }, onLibrary, onBook)
+                Following(player, page, reader, hearing, isWoven(binding), listening, saving, { latest.value = player.listening() }, onLibrary, onBook)
             }
         }
     }
@@ -357,6 +359,7 @@ private fun Following(
     hearing: Hearing,
     woven: Boolean,
     listening: () -> Listening,
+    saving: Saving,
     refresh: () -> Unit,
     onLibrary: () -> Unit,
     onBook: (String) -> Unit,
@@ -424,6 +427,14 @@ private fun Following(
         LookupControls(looking, { currentPage }, voice, hearing, reader.list, scope)
     }
     val card = remember(page, looking.card) { controls.found() }
+    val word = remember(card) {
+        card?.let { page.line(it.index).run { LookedUpWord(reading.bookFingerprint, reading.id, sentence, it.lookup) } }
+    }
+    DisposableEffect(word?.id) {
+        val open = looking.card
+        // It is still open after a rotation, or while the app is out of sight.
+        onDispose { if (word != null && looking.card != open) saving.forgetFailure(word.id) }
+    }
     val opened = remember(page, looking.translation) { controls.opened() }
     LaunchedEffect(page) { controls.check() }
     LaunchedEffect(controls, controls.focusTo) {
@@ -588,8 +599,17 @@ private fun Following(
         val leading = reader.follow && (playing || looking.interrupts)
         val upper by rememberUpdatedState(if (leading) with(density) { top.toPx() } else barHeight)
         fun cardTop() = height - if (sideways) cardHeight else dockHeight
+
+        /** When not all of an expression fits, the word that was touched does. */
+        fun spotOf(found: Found): Spot? {
+            val its = page.line(found.index).lookups
+            return currentGeometry.lines(found.index, its, found.lookup.parts.first(), found.lookup.parts.last())
+                ?.takeIf { it.bottom - it.top <= cardTop() - upper }
+                ?: currentGeometry.lines(found.index, its, found.card.touched, found.card.touched)
+        }
         LaunchedEffect(card?.card, page.opening, sideways, height, size) {
-            val (open, index, lookup) = card ?: return@LaunchedEffect
+            val found = card ?: return@LaunchedEffect
+            val (open, index) = found
             // Once the card is laid out, and the page is in its place.
             withFrameNanos { }
             snapshotFlow { placed || !reader.follow }.first { it }
@@ -599,14 +619,23 @@ private fun Following(
                 withFrameNanos { }
             }
             val room = cardTop() - upper
-            val whole = currentGeometry.lines(index, its, lookup.parts.first(), lookup.parts.last())
-            // When not all of an expression fits, the word that was touched does.
-            val spot = whole?.takeIf { it.bottom - it.top <= room }
-                ?: currentGeometry.lines(index, its, open.touched, open.touched) ?: return@LaunchedEffect
+            val spot = spotOf(found) ?: return@LaunchedEffect
             val spare = ((room - (spot.bottom - spot.top)) / 2).coerceAtLeast(0f)
             val over = spot.bottom + minOf(underWord, spare) - cardTop()
             val under = spot.top - minOf(overWord, spare) - upper
             if (over > 0) glide(over) else if (under < 0) glide(under)
+        }
+        LaunchedEffect(word?.id) {
+            val id = word?.id ?: return@LaunchedEffect
+            // The line that tells of a failure makes the card taller after it opened.
+            snapshotFlow { saving.failureOf(id) }.drop(1).filterNotNull().collect {
+                repeat(2) { withFrameNanos { } }
+                val spot = controls.found()?.let(::spotOf) ?: return@collect
+                // One that the reader scrolled away stays there.
+                if (spot.top >= cardTop()) return@collect
+                val over = minOf(spot.bottom - cardTop(), spot.top - upper)
+                coroutineScope { if (over > 0) launch { glide(over) } }
+            }
         }
         LaunchedEffect(controls, controls.unseen) {
             val index = controls.unseen ?: return@LaunchedEffect
@@ -832,6 +861,9 @@ private fun Following(
                     controls.cardFocus,
                     CardActions(
                         hear = found.lookup.hear?.let { times -> { hearing.hear(reading.audio, times) } },
+                        save = word?.takeIf { it.canBeSaved }?.let {
+                            SaveAction(saving.isSaved(it.id), saving.failureOf(it.id)) { saving.toggle(it) }
+                        },
                         sentence = { controls.translateFrom(found) }.takeIf { found.lookup.sentence },
                         step = { way -> controls.step(found, way) },
                         close = controls::closeCard,

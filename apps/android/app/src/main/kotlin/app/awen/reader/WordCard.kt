@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -65,7 +66,10 @@ import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.requestFocus
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -81,6 +85,7 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import app.awen.core.Lookup
 import app.awen.core.Meaning
+import app.awen.core.Toggled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -101,11 +106,20 @@ internal class CardLook(
 internal class CardActions(
     /** Null when there is nothing to hear. */
     val hear: (() -> Unit)?,
+    /** Null when the word has no meaning to keep. */
+    val save: SaveAction?,
     /** Null when the sentence is not offered. */
     val sentence: (() -> Unit)?,
     /** To the next word, or with -1 to the previous one. Null when there is none. */
     val step: (Int) -> (() -> Unit)?,
     val close: () -> Unit,
+)
+
+internal class SaveAction(
+    val saved: Boolean,
+    /** What could not be done at the last tap. */
+    val failure: Toggled?,
+    val toggle: () -> Unit,
 )
 
 /**
@@ -127,6 +141,7 @@ internal fun WordCard(
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(APPEAR_MS)) }
     val woven = look.edges != null
+    val ink = if (woven) palette.voiceInk else palette.dockInk
     val frame = modifier
         // Without a layer of its own, which would cut the edge that is over its top.
         .graphicsLayer {
@@ -142,13 +157,28 @@ internal fun WordCard(
         CardWords(lookup, language, translationLanguage, look, focusRequest, actions, it)
     }
     val keys: @Composable (Modifier) -> Unit = { place ->
-        val ink = if (woven) palette.voiceInk else palette.dockInk
         Row(place, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             actions.hear?.let { hear ->
                 val waves = waves(sounding)
                 CardKey(stringResource(R.string.hear), stringResource(R.string.hear_word, lookup.text), ink, hear) {
                     icon(Icon.SPEAKER, ink, Offset.Zero, size.width)
                     Icon.WAVES.forEachIndexed { i, wave -> icon(wave, ink.copy(alpha = waves[i].value), Offset.Zero, size.width) }
+                }
+            }
+            actions.save?.let { save ->
+                val saved = stringResource(if (save.saved) R.string.saved else R.string.not_saved)
+                CardKey(
+                    stringResource(if (save.saved) R.string.saved else R.string.save),
+                    stringResource(R.string.save_word, lookup.text),
+                    ink,
+                    save.toggle,
+                    Modifier.semantics {
+                        toggleableState = ToggleableState(save.saved)
+                        stateDescription = saved
+                    },
+                ) {
+                    if (save.saved) scale(size.width / 24, pivot = Offset.Zero) { drawPath(Icon.SAVE.path, ink) }
+                    icon(Icon.SAVE, ink, Offset.Zero, size.width)
                 }
             }
             actions.sentence?.let { sentence ->
@@ -158,16 +188,32 @@ internal fun WordCard(
             }
         }
     }
-    if (look.large) {
-        Column(frame, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val failure: @Composable (Modifier) -> Unit = { place ->
+        actions.save?.failure?.let { failure ->
+            Text(
+                stringResource(if (failure == Toggled.NOT_TAKEN_BACK) R.string.could_not_take_back else R.string.could_not_save),
+                // A screen reader says a live region when it appears.
+                place.semantics { liveRegion = LiveRegionMode.Polite },
+                color = ink,
+                style = chrome(15f, 18f),
+            )
+        }
+    }
+    Column(frame, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (look.large) {
             words(Modifier.fillMaxWidth())
-            keys(Modifier.align(Alignment.End))
+            // Beside the controls there is room for it, and the card does not grow.
+            Row(Modifier.align(Alignment.End), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                failure(Modifier.weight(1f))
+                keys(Modifier)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                words(Modifier.weight(1f))
+                keys(Modifier)
+            }
         }
-    } else {
-        Row(frame, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            words(Modifier.weight(1f))
-            keys(Modifier)
-        }
+        if (!look.large) failure(Modifier)
     }
 }
 
@@ -298,9 +344,16 @@ private val SPLITS = Regex("(?<=^/)|(?=[ˈˌ])")
 internal fun inLanguage(language: String?) = SpanStyle(localeList = language?.let { LocaleList(it) })
 
 @Composable
-private fun CardKey(label: String, says: String, ink: Color, onClick: () -> Unit, drawing: DrawScope.() -> Unit) {
+private fun CardKey(
+    label: String,
+    says: String,
+    ink: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    drawing: DrawScope.() -> Unit,
+) {
     Column(
-        Modifier.widthIn(min = 68.dp).heightIn(min = 64.dp).press(ink, onClick = onClick).semantics { contentDescription = says },
+        Modifier.widthIn(min = 68.dp).heightIn(min = 64.dp).press(ink, onClick = onClick).semantics { contentDescription = says }.then(modifier),
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

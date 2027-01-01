@@ -20,7 +20,7 @@ The Library is the set of Books on the phone, each with all or some of its chapt
 - **Keyboard focus** goes to "Cancel" when an import starts and to what the panel says when it ends, unless the reader has moved it out of the panel. Closing the panel gives it back to what started the import.
 - **Look.** The Library wears the `ruled` Binding and the Palette of the last Book read, or `oxblood` with none read. The theme follows the phone, and so does the text size. In the dark a cover is dimmed, a light one more: the factor is worked out when it is imported, and is 65% where it is not known.
 
-A Book or a chapter cannot be removed yet.
+A Book or a chapter cannot be removed yet. [Saved Words](saved-words.md) are kept apart, and an import changes nothing in them.
 
 ## Importing
 

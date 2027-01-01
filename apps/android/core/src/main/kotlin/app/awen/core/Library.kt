@@ -1,13 +1,11 @@
 package app.awen.core
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileInputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.UUID
 import java.util.zip.ZipInputStream
 
@@ -106,6 +104,17 @@ sealed interface ImportResult {
     data object Cancelled : ImportResult
 }
 
+/** What is known of a sentence besides its text. [clip] is the piece of [audio], the chapter's, to keep of it. */
+internal class OpenSentence(
+    val bookTitle: String,
+    val authors: List<String>,
+    val language: String,
+    val chapterTitle: String,
+    val translationLanguage: String,
+    val clip: Times,
+    val audio: FileInputStream,
+)
+
 /**
  * The Books on the phone, kept in one folder.
  *
@@ -170,7 +179,39 @@ class Library(
     fun paragraphs(id: String): List<List<Sentence>>? {
         val (fingerprint, start) = parse(id) ?: return null
         val chapter = record(fingerprint)?.contents?.find { it.start == start }?.chapter ?: return null
-        return read<ChapterText>(File(File(folder, fingerprint), chapter.text))?.paragraphs
+        return readStored<ChapterText>(File(File(folder, fingerprint), chapter.text))?.paragraphs
+    }
+
+    /**
+     * A sentence of the chapter with its audio, open so that an import cannot take it away meanwhile. Null when the
+     * chapter does not have [sentence] any more, just as it is, or its audio cannot be opened.
+     */
+    @Synchronized
+    internal fun openSentence(id: String, sentence: Sentence): OpenSentence? {
+        val (fingerprint, start) = parse(id) ?: return null
+        val record = record(fingerprint) ?: return null
+        val section = record.contents.find { it.start == start && it.chapter != null } ?: return null
+        val chapter = section.chapter!!
+        val folder = File(folder, fingerprint)
+        val text = File(folder, chapter.text)
+        // The chapter being heard stays at hand, although this is another one.
+        val sentences = atHand(text) ?: readStored<ChapterText>(text)?.sentences.orEmpty()
+        val index = sentences.indexOf(sentence)
+        if (index < 0) return null
+        val audio = try {
+            FileInputStream(File(folder, chapter.audio))
+        } catch (_: IOException) {
+            return null
+        }
+        return OpenSentence(
+            bookTitle = record.title,
+            authors = record.authors,
+            language = record.language,
+            chapterTitle = section.title,
+            translationLanguage = chapter.translationLanguage,
+            clip = sentences.clipOf(index, chapter.durationMs),
+            audio = audio,
+        )
     }
 
     /**
@@ -210,11 +251,10 @@ class Library(
 
     private fun savePlaces() {
         if (placesUnreadable) {
-            val aside = generateSequence(1) { it + 1 }.map { File(folder, "places-unreadable-$it.json") }.first { !it.exists() }
-            move(placesFile, aside)
+            setAside(placesFile)
             placesUnreadable = false
         }
-        write(placesFile, Places(places = places))
+        writeStored(placesFile, Places(places = places))
     }
 
     /**
@@ -236,7 +276,7 @@ class Library(
         val generation = UUID.randomUUID().toString()
         val extracted = File(staging, generation)
         return try {
-            if (name != null) writing { write(runningFile, Running(name, generation)) }
+            if (name != null) writing { writeStored(runningFile, Running(name, generation)) }
             extract(Counting(input, onProgress), extracted, isCancelled)
             commit(extracted, generation)
         } catch (_: Cancel) {
@@ -271,7 +311,7 @@ class Library(
      */
     @Synchronized
     fun interrupted(): String? {
-        val cut = read<Running>(runningFile) ?: return null
+        val cut = readStored<Running>(runningFile) ?: return null
         // It may have been closed just after the Book was all in.
         val landed = records().any { record -> record.contents.any { it.chapter?.audio?.startsWith("${cut.generation}/") == true } }
         if (landed) forgetInterrupted()
@@ -372,8 +412,8 @@ class Library(
             try {
                 writing {
                     book.mkdirs()
-                    move(extracted, File(book, generation))
-                    write(File(book, RECORD), record)
+                    moveStored(extracted, File(book, generation))
+                    writeStored(File(book, RECORD), record)
                 }
             } catch (failure: WriteFailure) {
                 // With no record that names them, the files would stay until the next start.
@@ -484,40 +524,19 @@ class Library(
 
     // The place is saved every few seconds, so the chapter being heard is kept at hand.
     private fun sentencesOf(text: File): List<Sentence> =
-        lastRead?.takeIf { it.first == text }?.second
-            ?: read<ChapterText>(text)?.sentences.orEmpty().also { lastRead = text to it }
+        atHand(text) ?: readStored<ChapterText>(text)?.sentences.orEmpty().also { lastRead = text to it }
+
+    private fun atHand(text: File): List<Sentence>? = lastRead?.takeIf { it.first == text }?.second
 
     /** Null when there is none, and also when it cannot be read or a newer awen wrote it. */
     private fun record(fingerprint: String): Record? =
-        parsed[fingerprint] ?: read<Record>(File(File(folder, fingerprint), RECORD))
+        parsed[fingerprint] ?: readStored<Record>(File(File(folder, fingerprint), RECORD))
             ?.takeIf { it.version <= STORED_VERSION }
             ?.also { parsed[fingerprint] = it }
 
     /** Null when they cannot be read. Before they had a version, the file was only the list. */
     private fun readPlaces(): List<Place>? =
-        read<Places>(placesFile)?.takeIf { it.version <= STORED_VERSION }?.places ?: read<List<Place>>(placesFile)
-
-    private inline fun <reified T> read(file: File): T? = try {
-        if (file.isFile) packageJson.decodeFromString<T>(file.readText()) else null
-    } catch (_: IllegalArgumentException) {
-        null
-    } catch (_: IOException) {
-        null
-    }
-
-    private inline fun <reified T> write(file: File, value: T) {
-        file.parentFile!!.mkdirs()
-        val next = File(file.path + ".new")
-        next.outputStream().use {
-            it.write(storedJson.encodeToString(value).toByteArray())
-            it.fd.sync()
-        }
-        move(next, file)
-    }
-
-    private fun move(from: File, to: File) {
-        Files.move(from.toPath(), to.toPath(), ATOMIC_MOVE)
-    }
+        readStored<Places>(placesFile)?.takeIf { it.version <= STORED_VERSION }?.places ?: readStored<List<Place>>(placesFile)
 
     private fun parse(id: String): Pair<String, Int>? {
         if (!id.startsWith(ID_PREFIX)) return null
@@ -613,9 +632,6 @@ class Library(
 
         /** The text of a whole book is about 1 MB, and a chapter with its times several times its text. */
         const val MAX_JSON_BYTES = 16L * 1024 * 1024
-
-        // The version is written although it is the default.
-        val storedJson = Json { encodeDefaults = true }
 
         /** Below this, a write that failed is taken to have run out of space. */
         const val SPARE_BYTES = 16L * 1024 * 1024

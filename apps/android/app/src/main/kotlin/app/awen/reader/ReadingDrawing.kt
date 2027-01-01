@@ -45,6 +45,11 @@ internal class Icon(data: String, val solid: Boolean = false) {
 
         /** The waves of the sound that leaves the speaker. */
         val WAVES = listOf(Icon("M16 9a5 5 0 0 1 0 6"), Icon("M19.364 18.364a9 9 0 0 0 0-12.728"))
+
+        /** A bookmark, which is filled once the word is saved. */
+        val SAVE = Icon(
+            "M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z",
+        )
         val UP = Icon("M12 19V5M5 12l7-7 7 7")
         val DOWN = Icon("M12 5v14M19 12l-7 7-7-7")
         val BACK = Icon("M19 12H5M12 19l-7-7 7-7")
