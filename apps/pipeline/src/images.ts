@@ -134,8 +134,11 @@ function ffmpeg(env: Environment, args: string[], input: Buffer): Promise<Buffer
 const BLANK = 247;
 /** From what share of pixels that the page shows through an image is a drawing. */
 const TRANSPARENT = 0.2;
-/** Below what share of pixels neither light nor dark an image is a drawing, and which those are, from 0 to 1. */
-const MIDDLE = { share: 0.05, from: 0.2, to: 0.85 };
+/**
+ * Below what share of pixels neither light nor dark an image is a drawing, and which those are, from 0 to 1. In the two books
+ * it was measured in, small signatures and ornaments have up to 11%, all in their soft edges, and shaded drawings at least 19%.
+ */
+const MIDDLE = { share: 0.12, from: 0.2, to: 0.85 };
 
 /** Where the ink of an image is, undefined when it has none, and whether it is a drawing and not a photograph. */
 function lookAt({ width, height, data }: Pixels): { ink: Box | undefined; isDrawing: boolean; isOpaque: boolean } {

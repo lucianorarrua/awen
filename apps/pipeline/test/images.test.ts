@@ -24,9 +24,9 @@ test("every format that a package takes can be read", async () => {
   for (const [type, data] of Object.entries(FORMATS) as [Image["type"], Buffer][]) {
     const { width, height, drawing, type: written } = await prepare({ data, type }, true);
     assert.deepEqual([written, drawing], ["png", true], type);
-    // All but PNG were written with a little color around the box.
-    const spread = type === "png" ? 0 : 8;
-    assert.ok(width >= 12 && width <= 12 + spread && height >= 6 && height <= 6 + spread, `${type}: ${width} by ${height}`);
+    // JPEG leaves a little color around the box.
+    const spread = type === "jpg" ? 8 : 0;
+    assert.ok(width >= 16 && width <= 16 + spread && height >= 10 && height <= 10 + spread, `${type}: ${width} by ${height}`);
   }
 });
 
@@ -43,6 +43,10 @@ test("tells a drawing from a photograph", async () => {
   // Many middle tones, and the page shows through a quarter of it.
   assert.equal(await isDrawing(png(40, 40, (x, y) => (x < 10 ? CLEAR : [120, 130, 60 + y]))), true);
   assert.equal(await isDrawing(png(40, 40, (x, y) => (x < 4 ? CLEAR : [120, 130, 60 + y]))), false);
+  // The soft edges of thin strokes, as in a small signature, are middle tones too.
+  const strokes = (every: number) => png(40, 40, (x) => (x % every === 0 ? [128, 128, 128] : x % every === 1 ? BLACK : WHITE));
+  assert.equal(await isDrawing(strokes(10)), true);
+  assert.equal(await isDrawing(strokes(5)), false);
   assert.equal(await isDrawing(photo(40, 40)), false);
 });
 

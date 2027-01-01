@@ -80,7 +80,7 @@ It is added when the package is written, like the translations, and is not part 
 
 Each image is prepared once, by what is in its file and whether it is a formula, and kept in the data folder, in `books/<fingerprint>/images/`:
 
-- **Ink on a plain ground.** An image is a drawing (`drawing`) when it is a formula, when at least 20% of it is transparent, or when less than 5% of it has middle tones: a luminance between 0.2 and 0.85, seen over white.
+- **Ink on a plain ground.** An image is a drawing (`drawing`) when it is a formula, when at least 20% of it is transparent, or when less than 12% of it has middle tones: a luminance between 0.2 and 0.85, seen over white. A shaded drawing has more, and counts as a photograph.
 - **Margins.** A drawing loses the margins where nothing can be seen over white. Without that, a formula that was drawn in the middle of an empty column would be as wide as the column.
 - **Size.** One that is longer than 4,096 pixels on a side is made smaller.
 - **Everything else** is carried byte by byte. What was trimmed or made smaller is written again as PNG, or as JPEG for an opaque photograph. Of a moving image only the first picture counts.
