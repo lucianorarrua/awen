@@ -72,6 +72,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.awen.core.Lookup
+import app.awen.core.read
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 
@@ -118,6 +119,8 @@ internal class SentenceActions(
     val touch: (Offset, Boolean) -> Unit,
     /** Looks up the first word, for who cannot touch one. */
     val lookUp: () -> Unit,
+    /** Shows one of its images whole, by its index, for who cannot touch it. */
+    val enlarge: (Int) -> Unit,
     /** Whether the page moves by itself. A touch then stops it, and is still for what was touched. */
     val gliding: () -> Boolean,
 )
@@ -152,8 +155,9 @@ internal fun SentenceRow(
     val underWords = if (look.large) 0.dp else 12.dp
     val overTranslation = if (look.large) 8.dp else 0.dp
     val boxes = remember(layout, open.lookup) {
-        layout?.let { laidOut -> open.lookup?.parts?.flatMap { laidOut.boxes(it, row.lookups) } }.orEmpty()
+        layout?.let { laidOut -> open.lookup?.parts?.flatMap { laidOut.boxes(it, row.shown) } }.orEmpty()
     }
+    val images = imagesIn(row, layout)
 
     val drawing = Modifier.drawWithContent {
         val top = above.toPx()
@@ -169,7 +173,8 @@ internal fun SentenceRow(
         drawRect(palette.rule, Offset(column - line, top), Size(line, bottom - top))
         drawRect(palette.rule, Offset(columnEnd, top), Size(line, bottom - top))
         drawContent()
-        layout?.let { patches(palette, look.edges != null, onVoice = false, it, boxes, textAt) }
+        images?.run { draw(palette.ink, textAt) }
+        layout?.let { patches(palette, look.edges != null, onVoice = false, it, boxes, textAt, images) }
 
         val side = 18.dp.toPx()
         val firstLine = style.lineHeight.toPx()
@@ -218,7 +223,8 @@ internal fun SentenceRow(
             voiceBlock(palette, look.edges, if (ruled) column - line else edge, if (ruled) columnEnd + line else farEdge, top, bottom)
             layout?.let {
                 drawText(it, color = palette.voiceInk, topLeft = textAt)
-                patches(palette, !ruled, onVoice = true, it, boxes, textAt)
+                images?.run { draw(palette.voiceInk, textAt) }
+                patches(palette, !ruled, onVoice = true, it, boxes, textAt, images)
             }
             val folded = open.share?.floatValue ?: 0f
             translated?.takeIf { folded > 0f }?.let {
@@ -321,9 +327,14 @@ private fun Original(
     val translate = stringResource(if (open.opened) R.string.hide_translation else R.string.translate)
     val lookUp = stringResource(R.string.look_up)
     val canLookUp = row.lookups.all.isNotEmpty()
-    val spokenText = remember(sentence.text, row.reading.language) {
-        buildAnnotatedString { withStyle(inLanguage(row.reading.language)) { append(sentence.text) } }
+    val unnamed = unnamed()
+    val spokenText = remember(sentence, row.reading.language, unnamed) {
+        val read = sentence.read { it.description?.ifBlank { null } ?: unnamed(it) }
+        buildAnnotatedString { withStyle(inLanguage(row.reading.language)) { append(read) } }
     }
+    val images = row.shown.images.size
+    val enlarge = stringResource(R.string.enlarge_image)
+    val enlargeOne = List(if (images > 1) images else 0) { stringResource(R.string.enlarge_image_of, it + 1, images) }
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     val focus = remember { FocusRequester() }
@@ -342,7 +353,7 @@ private fun Original(
                     CustomAccessibilityAction(playFrom) { current.play(); true },
                     CustomAccessibilityAction(translate) { current.translate(); true }.takeIf { sentence.translation != null },
                     CustomAccessibilityAction(lookUp) { current.lookUp(); true }.takeIf { canLookUp },
-                )
+                ) + List(images) { i -> CustomAccessibilityAction(enlargeOne.getOrElse(i) { enlarge }) { current.enlarge(i); true } }
             }
             .pointerInput(look.left, look.right, look.gutter, inset, top) {
                 val column = (look.left + look.gutter).toPx()..size.width - (look.right + look.gutter).toPx()
@@ -361,7 +372,7 @@ private fun Original(
             .focusRequester(focus)
             .focusable(canLookUp, source),
     ) {
-        BasicText(sentence.text, Modifier.fillMaxWidth().then(modifier), style, onTextLayout = onLayout)
+        SentenceText(row.shown, style, modifier, onLayout)
     }
 }
 
@@ -405,7 +416,7 @@ private fun Translation(
  * Gives each touch [within] a part of this element, and whether the page was [gliding] by itself. A page that moves takes
  * the touch to stop, but what was touched still counts then. With [onlyGliding], the others are left to something else.
  */
-private suspend fun PointerInputScope.touches(
+internal suspend fun PointerInputScope.touches(
     within: (Offset) -> Boolean,
     gliding: () -> Boolean,
     onlyGliding: Boolean = false,
@@ -453,7 +464,7 @@ private fun rememberMargin(): Margin {
 }
 
 @Composable
-private fun readingStyle(size: Dp, large: Boolean, language: String?): TextStyle {
+internal fun readingStyle(size: Dp, large: Boolean, language: String?): TextStyle {
     val font = with(LocalDensity.current) { size.toSp() }
     return words(18f, 28f, language = language).copy(
         fontSize = font,

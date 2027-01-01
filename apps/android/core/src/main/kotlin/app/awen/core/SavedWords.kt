@@ -32,6 +32,8 @@ data class SavedWord(
     val audio: String,
     /** In milliseconds since 1970. */
     val savedAt: Long,
+    /** The pieces of [sentence] that are raised or lowered. */
+    val scripts: List<Script> = emptyList(),
 ) {
     val id get() = SavedWordId(book, at, words.map { Span(it.from, it.to) })
 }
@@ -129,6 +131,7 @@ class SavedWords(
                     pronunciation = meaning.pronunciation,
                     audio = clip.name,
                     savedAt = now(),
+                    scripts = word.sentence.scripts,
                 ),
             )
         } catch (_: IOException) {

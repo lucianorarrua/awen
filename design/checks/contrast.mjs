@@ -15,6 +15,18 @@ const luminance = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16
   .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
 const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
 
+// A drawing takes the colors of the page by the formula of DESIGN.md. Black is the ink and white the ground, and the
+// strong colors that books draw with have to stand out from the ground as an icon does. A pale one stays pale.
+const DRAWN = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff", "#ff8000", "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#bcbd22", "#17becf"];
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+const drawn = (hex, ground, ink) => {
+  const own = channels(hex);
+  const light = 0.2126 * own[0] + 0.7152 * own[1] + 0.0722 * own[2];
+  const place = (light + 3 * Math.min(...own)) / 4;
+  return `#${channels(ink).map((from, i) => from + (channels(ground)[i] - from) * place + 0.4 * (own[i] - light))
+    .map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, "0")).join("")}`;
+};
+
 let failed = false;
 for (const [, palette, body] of css.matchAll(/data-palette="([\w-]+)"\] \{([^}]*)\}/g)) {
   const roles = Object.fromEntries([...body.matchAll(/--([\w-]+): light-dark\((#\w{6}), (#\w{6})\)/g)].map(([, role, light, dark]) => [role, { light, dark }]));
@@ -31,7 +43,18 @@ for (const [, palette, body] of css.matchAll(/data-palette="([\w-]+)"\] \{([^}]*
       failed = true;
       console.log(`${palette} ${theme}: ${front} on ${behind} is ${ratio.toFixed(2)}, needs ${minimum}`);
     }
-    // So does the chosen one among the choices of a ruled dock.
+    const [ground, ink] = [roles.ground[theme], roles.ink[theme]];
+    if (drawn("#000000", ground, ink) !== ink || drawn("#ffffff", ground, ink) !== ground) {
+      failed = true;
+      console.log(`${palette} ${theme}: the black and the white of a drawing are not its ink and its ground`);
+    }
+    for (const color of DRAWN) {
+      const ratio = contrast(drawn(color, ground, ink), ground);
+      if (ratio >= 3) continue;
+      failed = true;
+      console.log(`${palette} ${theme}: ${color} in a drawing is ${ratio.toFixed(2)} on ground, needs 3`);
+    }
+    // The chosen option has to stand out too, among the choices of a ruled dock.
     if (Math.max(...["voice", "voice-ink"].map((role) => contrast(roles[role][theme], roles.dock[theme]))) < 3) {
       failed = true;
       console.log(`${palette} ${theme}: the chosen option does not stand out from the dock`);

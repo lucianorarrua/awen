@@ -112,7 +112,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import app.awen.core.After
 import app.awen.core.Binding
+import app.awen.core.Block
 import app.awen.core.EndedTimer
+import app.awen.core.Grid
+import app.awen.core.Image
 import app.awen.core.Look
 import app.awen.core.LookedUpWord
 import app.awen.core.Lookups
@@ -120,6 +123,7 @@ import app.awen.core.Repeated
 import app.awen.core.Sentence
 import app.awen.core.SentencePlace
 import app.awen.core.Settings
+import app.awen.core.Shown
 import app.awen.core.SleepUntil
 import app.awen.core.Span
 import app.awen.core.WayBack
@@ -127,6 +131,7 @@ import app.awen.core.characterAt
 import app.awen.core.realMs
 import app.awen.core.spokenAt
 import app.awen.core.wholeMinutes
+import java.util.IdentityHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
@@ -177,11 +182,67 @@ internal sealed interface PageRow {
         val opensParagraph: Boolean,
         val closesParagraph: Boolean,
         val first: Boolean,
+        /** The one it is in, among those of its chapter, and how many images that has before it. */
+        val block: Int = 0,
+        val imagesBefore: Int = 0,
     ) : PageRow {
         override val key get() = "${reading.id}/$number"
 
-        /** Worked out when it is first needed, and kept as long as the page. */
+        /** As it is laid out. Like what follows, worked out when it is first needed, and kept as long as the page. */
+        val shown by lazy(LazyThreadSafetyMode.NONE) { Shown(sentence) }
+
         val lookups by lazy(LazyThreadSafetyMode.NONE) { Lookups(sentence) }
+
+        fun imagePlace(index: Int) = ImagePlace(reading.id, block, imagesBefore + index)
+    }
+
+    /** Something that is shown between the sentences. It [opens] with room over it, and [closes] with room under it. */
+    sealed interface Illustration : PageRow {
+        val reading: Reading
+        val opens: Boolean
+        val closes: Boolean
+    }
+
+    data class Picture(
+        override val reading: Reading,
+        val block: Block.Picture,
+        val place: ImagePlace,
+        override val opens: Boolean,
+        override val closes: Boolean,
+    ) : Illustration {
+        override val key get() = "${reading.id}/image/${place.block}"
+    }
+
+    data class Formula(
+        override val reading: Reading,
+        val block: Block.Formula,
+        val number: Int,
+        override val opens: Boolean,
+        override val closes: Boolean,
+    ) : Illustration {
+        override val key get() = "${reading.id}/formula/$number"
+    }
+
+    /** One of the [Grid.bands] of a table, so that a long one is not laid out whole. */
+    data class TableRows(
+        override val reading: Reading,
+        val block: Block.Table,
+        val number: Int,
+        val band: Int,
+        override val opens: Boolean,
+        override val closes: Boolean,
+    ) : Illustration {
+        override val key get() = "${reading.id}/table/$number/$band"
+    }
+
+    data class TableEnd(
+        override val reading: Reading,
+        val block: Block.Table,
+        val number: Int,
+        override val opens: Boolean,
+        override val closes: Boolean,
+    ) : Illustration {
+        override val key get() = "${reading.id}/table/$number/end"
     }
 
     data class End(val reading: Reading) : PageRow {
@@ -201,30 +262,73 @@ internal class Page(val chapters: List<Reading>) {
 
     private val sentences = chapters.associate { reading -> reading.id to reading.paragraphs.flatten() }
 
+    /** The row of the title of each chapter, by its id. */
+    val titles = mutableMapOf<String, Int>()
+
     init {
         for (reading in chapters) {
+            titles[reading.id] = rows.size
             rows += PageRow.Title(reading)
             starts[reading.id] = lines.size
-            reading.paragraphs.forEachIndexed { p, paragraph ->
-                paragraph.forEachIndexed { i, sentence ->
-                    lines += rows.size
-                    rows += PageRow.Line(
-                        reading,
-                        sentence,
-                        lines.size - 1,
-                        lines.size - 1 - starts.getValue(reading.id),
-                        opensParagraph = i == 0 && p > 0,
-                        closesParagraph = i == paragraph.lastIndex && p < reading.paragraphs.lastIndex,
-                        first = p == 0 && i == 0,
-                    )
+            reading.blocks.forEachIndexed { b, block ->
+                val opens = b > 0
+                val closes = b < reading.blocks.lastIndex
+                when (block) {
+                    is Block.Text -> addText(reading, block, b, opens, closes)
+                    is Block.Picture -> rows += PageRow.Picture(reading, block, ImagePlace(reading.id, b), opens, closes)
+                    is Block.Formula -> rows += PageRow.Formula(reading, block, b, opens, closes)
+                    is Block.Table -> {
+                        block.grid.bands.indices.mapTo(rows) { PageRow.TableRows(reading, block, b, it, opens, closes) }
+                        rows += PageRow.TableEnd(reading, block, b, opens, closes)
+                    }
+                    Block.Unknown -> {}
                 }
             }
         }
         chapters.lastOrNull()?.let { rows += PageRow.End(it) }
     }
 
+    private fun addText(reading: Reading, block: Block.Text, number: Int, opens: Boolean, closes: Boolean) {
+        var images = 0
+        block.sentences.forEachIndexed { i, sentence ->
+            lines += rows.size
+            val its = lines.size - 1 - starts.getValue(reading.id)
+            rows += PageRow.Line(
+                reading,
+                sentence,
+                lines.size - 1,
+                its,
+                opensParagraph = i == 0 && opens,
+                closesParagraph = i == block.sentences.lastIndex && closes,
+                first = its == 0,
+                number,
+                images,
+            )
+            images += sentence.images.size
+        }
+    }
+
+    private fun blockOf(place: ImagePlace) = chapters.find { it.id == place.chapter }?.blocks?.getOrNull(place.block)
+
+    fun image(place: ImagePlace): Image? = when (val block = blockOf(place)) {
+        is Block.Picture -> block
+        is Block.Text -> block.sentences.flatMap { it.images }.getOrNull(place.number)
+        else -> null
+    }
+
+    /** The index of the sentence that has this image inside it. */
+    fun sentenceOf(place: ImagePlace): Int? {
+        val block = blockOf(place) as? Block.Text ?: return null
+        var before = 0
+        val sentence = block.sentences.find {
+            before += it.images.size
+            place.number < before
+        }
+        return sentence?.let { indexOf(SentencePlace(place.chapter, it.at)) }
+    }
+
     /** The same while chapters are only added to the page. */
-    val opening get() = chapters.first().paragraphs
+    val opening get() = chapters.first().blocks
 
     /** The index of the first sentence of the chapter after this one, when it is on the page. */
     fun next(id: String): Int? = chapters.getOrNull(chapters.indexOfFirst { it.id == id } + 1)?.let { starts[it.id] }
@@ -249,7 +353,7 @@ private fun List<Reading>.showing(reading: Reading): List<Reading> {
         // Its text was not there ahead of the voice.
         at < 0 && (lastOrNull()?.after as? After.Here)?.chapter?.id == reading.id -> this + reading
         // One that an import replaced starts the page over.
-        at < 0 || this[at].paragraphs != reading.paragraphs -> listOf(reading)
+        at < 0 || this[at].blocks != reading.blocks -> listOf(reading)
         else -> updating(at, reading)
     }
 }
@@ -258,17 +362,17 @@ private fun List<Reading>.showing(reading: Reading): List<Reading> {
 private fun List<Reading>.followedBy(next: Reading?, id: String): List<Reading> {
     val at = indexOfFirst { it.id == id } + 1
     val known = getOrNull(at)
-    val same = next != null && known?.id == next.id && known.paragraphs == next.paragraphs
+    val same = next != null && known?.id == next.id && known.blocks == next.blocks
     return if (same) updating(at, next) else take(at) + listOfNotNull(next)
 }
 
-/** Keeps the text it had, which is the same, so that comparing it costs nothing. */
+/** Keeps what it had on the page, which is the same, so that comparing it costs nothing. Its files can be new ones. */
 private fun List<Reading>.updating(at: Int, reading: Reading) =
-    toMutableList().also { it[at] = reading.copy(paragraphs = this[at].paragraphs) }
+    toMutableList().also { it[at] = reading.copy(blocks = this[at].blocks) }
 
-/** Whether the text of this chapter is still the one it was in [before]. */
+/** Whether what this chapter has on the page is still the one it was in [before]. */
 private fun List<Reading>.keeps(id: String, before: List<Reading>) =
-    find { it.id == id }?.paragraphs === before.find { it.id == id }?.paragraphs
+    find { it.id == id }?.blocks === before.find { it.id == id }?.blocks
 
 /**
  * One chapter being read and heard, and those that follow it. What it does is in
@@ -307,15 +411,20 @@ fun ReadingScreen(
     val looking = rememberLookingUp()
     val currentLoad by rememberUpdatedState(load)
     LaunchedEffect(id, version) {
-        val reading = id?.let { currentLoad(it) } ?: return@LaunchedEffect
+        val reading = id?.let { currentLoad(it) }
+        if (reading == null) {
+            // With its chapter gone from the phone there is no image any more, while the words are still here.
+            if (id != null && looking.enlarged != null) looking.forget()
+            return@LaunchedEffect
+        }
         fun show(now: List<Reading>) {
             // What is open belongs to the words that were there. The first time, they are those from before a rotation.
-            val open = listOfNotNull(looking.card?.word?.place, looking.translation)
-            if (chapters.isNotEmpty() && open.any { !now.keeps(it.chapter, chapters) }) looking.forget()
+            val open = listOfNotNull(looking.card?.word?.place?.chapter, looking.translation?.chapter, looking.enlarged?.chapter)
+            if (chapters.isNotEmpty() && open.any { !now.keeps(it, chapters) }) looking.forget()
             chapters = now
         }
         // After a rotation the page starts over, and what is open can be in the chapter before or in the next one.
-        val open = listOfNotNull(looking.card?.word?.place?.chapter, looking.translation?.chapter) - reading.id
+        val open = listOfNotNull(looking.card?.word?.place?.chapter, looking.translation?.chapter, looking.enlarged?.chapter) - reading.id
         if (chapters.isEmpty() && open.isNotEmpty()) {
             chapters = listOfNotNull(currentLoad(open.first())).filter { (it.after as? After.Here)?.chapter?.id == reading.id }
         }
@@ -338,7 +447,8 @@ fun ReadingScreen(
     DisposableEffect(hearing) { onDispose { hearing.release() } }
     val look = chapters.lastOrNull()?.let { settings.current.look(it.bookFingerprint, it.binding) } ?: Look.suggested(null)
     val palette = paletteOf(look.palette, isDark(settings.current.theme))
-    CompositionLocalProvider(LocalPalette provides palette) {
+    val images = remember { Images() }
+    CompositionLocalProvider(LocalPalette provides palette, LocalImages provides images) {
         Box(Modifier.fillMaxSize().background(palette.ground)) {
             if (player != null && page.lines.isNotEmpty()) {
                 Following(
@@ -464,6 +574,11 @@ private fun Following(
         repeat(2) { withFrameNanos { } }
         controls.focusTo = null
     }
+    LaunchedEffect(controls, controls.focusToPicture) {
+        if (controls.focusToPicture == null) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        controls.focusToPicture = null
+    }
 
     /** Every order from the reader brings the page back to the voice. */
     fun lead(reading: Reading, sentence: Sentence) {
@@ -495,7 +610,7 @@ private fun Following(
         snapshotFlow { looking.open && (playing || looking.leftBehind(listening().positionMs)) }.filter { it }.collect { controls.closeAll() }
     }
     // What opens on the dock covers the way back.
-    val covered = looking.onDock != null
+    val covered = looking.onDock != null || looking.enlarged != null
     LaunchedEffect(covered) {
         val now = SystemClock.uptimeMillis()
         reader.offer = reader.offer?.let { it.copy(back = if (covered) it.back.covered(now) else it.back.uncovered(now)) }
@@ -548,7 +663,20 @@ private fun Following(
         val gutter = if (large) 16.dp else 48.dp
         val textTop = with(density) { 12.dp.roundToPx() }
 
-        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, height)
+        // The page is at most 480dp wide, and its margins reach the edges of the screen.
+        val side = if (sideways) 0.dp else ((maxWidth - 480.dp) / 2).coerceAtLeast(0.dp)
+        // The words keep clear of the camera, and the margin beside them does not: it reaches the edge of the screen.
+        val left = side + with(density) { sides.getLeft(this, LayoutDirection.Ltr).toDp() }
+        val edge = if (side > 0.dp) left else 0.dp
+        // Pictures take more of the page than the words: they have no controls beside them.
+        val pictures = with(density) {
+            val start = left + 16.dp
+            val end = side + 16.dp
+            val page = pageWide - if (!sideways) 0.dp else (if (tuning) PANEL_WIDTH else DOCK_WIDTH) + sides.getRight(this, LayoutDirection.Ltr).toDp()
+            IllustrationLook(start, end, (page - start - end).coerceAtLeast(1.dp), pageHeight / 2, size, large)
+        }
+        val tables = remember(page.opening) { IdentityHashMap<Block.Table, ShownTable>() }
+        val geometry = Geometry(list, page, layouts, { with(density) { pictures.sizeOf(it).height.toPx() } }, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, height)
         val currentGeometry by rememberUpdatedState(geometry)
 
         // What has to stay in sight is comfortable between highest() and lowest(). The settings leave little of the page and
@@ -582,27 +710,25 @@ private fun Following(
         fun lowest() = floor() - if (looking.tuning || overChoices()) besidePanel else height * 0.1f
         fun room() = lowest() - highest()
         val (overWord, underWord, underTranslation) = with(density) { Triple(16.dp.toPx(), 32.dp.toPx(), 24.dp.toPx()) }
-        // The page is at most 480dp wide, and its margins reach the edges of the screen.
-        val side = if (sideways) 0.dp else ((maxWidth - 480.dp) / 2).coerceAtLeast(0.dp)
-        // The words keep clear of the camera, and the margin beside them does not: it reaches the edge of the screen.
-        val left = side + with(density) { sides.getLeft(this, LayoutDirection.Ltr).toDp() }
-        val edge = if (side > 0.dp) left else 0.dp
 
         /** The part of the page the voice is at: a sentence, or in one that does not fit, its line. */
-        fun spot(index: Int): Spot? {
+        fun words(index: Int, formulas: Boolean = false): Spot? {
             val now = listening()
             val character = if (index == spoken && index >= 0) {
                 currentPage.line(index).sentence.characterAt(now.positionMs)
             } else {
                 0
             }
-            return currentGeometry.of(index, character, room())
+            return currentGeometry.of(index, character, room(), formulas)
         }
+
+        /** The same, with the formulas that the voice reads after that sentence. They have to be in sight with it. */
+        fun spot(index: Int) = words(index, formulas = true)
         fun comfortable(spot: Spot) = spot.top >= highest() - 1 && spot.bottom <= lowest() + 1
 
         /** Whether what is being said is whole on the page, or its line in a sentence that is too long. */
         fun inSight(): Boolean {
-            val spot = if (coming() == currentPage.lines.size) currentGeometry.end(currentPage.rows.lastIndex) else spot(spoken)
+            val spot = if (coming() == currentPage.lines.size) currentGeometry.end(currentPage.rows.lastIndex) else words(spoken)
             return spot != null && spot.top >= (if (looking.tuning) statusBar else barHeight) - 1 && spot.bottom <= floor() + 1
         }
         fun rowOf(index: Int) = if (index < currentPage.lines.size) currentPage.lines[index] else currentPage.rows.lastIndex
@@ -703,10 +829,9 @@ private fun Following(
 
         /** When not all of an expression fits, the word that was touched does. */
         fun spotOf(found: Found): Spot? {
-            val its = page.line(found.index).lookups
-            return currentGeometry.lines(found.index, its, found.lookup.parts.first(), found.lookup.parts.last())
+            return currentGeometry.lines(found.index, found.lookup.parts.first(), found.lookup.parts.last())
                 ?.takeIf { it.bottom - it.top <= cardTop() - upper }
-                ?: currentGeometry.lines(found.index, its, found.card.touched, found.card.touched)
+                ?: currentGeometry.lines(found.index, found.card.touched, found.card.touched)
         }
         LaunchedEffect(card?.card, page.opening, sideways, height, size) {
             val found = card ?: return@LaunchedEffect
@@ -714,8 +839,7 @@ private fun Following(
             // Once the card is laid out, and the page is in its place.
             withFrameNanos { }
             snapshotFlow { placed || !reader.follow }.first { it }
-            val its = page.line(index).lookups
-            if (currentGeometry.lines(index, its, open.touched, open.touched) == null) {
+            if (currentGeometry.lines(index, open.touched, open.touched) == null) {
                 forTheVoice { list.scrollToItem(currentPage.lines[index], -highest().roundToInt() + list.layoutInfo.beforeContentPadding) }
                 withFrameNanos { }
             }
@@ -864,7 +988,7 @@ private fun Following(
                 // Read so that it is asked again when the page moves.
                 list.layoutInfo
                 if (spoken < 0) return@derivedStateOf 0
-                val spot = spot(spoken)
+                val spot = words(spoken)
                 when {
                     spot == null -> if (page.lines[spoken] < list.firstVisibleItemIndex) -1 else 1
                     spot.top < barHeight -> -1
@@ -921,11 +1045,13 @@ private fun Following(
             }
         }
 
+        // A keyboard or a screen reader says which picture, and a touch can be one to close what is open.
+        val meant = givesFocus()
         val currentClose by rememberUpdatedState(::closeSettings)
         val text: @Composable (Modifier) -> Unit = { modifier ->
             // A touch on the page closes the settings and does nothing else. A scroll does not.
             val touched = if (tuning) Modifier.pointerInput(Unit) { onTouchAnywhere { currentClose() } } else Modifier
-            Box(modifier.graphicsLayer { alpha = jumpFade.value }.then(touched)) {
+            Box(modifier.graphicsLayer { alpha = jumpFade.value }.then(touched).then(if (looking.enlarged != null) Modifier.clearAndSetSemantics {} else Modifier)) {
                 LazyColumn(
                     // It ends where the dock starts, so that what has the focus is never behind it.
                     Modifier.fillMaxSize().padding(bottom = if (sideways) 0.dp else with(density) { dockHeight.toDp() })
@@ -941,6 +1067,23 @@ private fun Following(
                             is PageRow.End -> End(row.reading, left + gutter, side + gutter, stopped, pageWidth) {
                                 leave { onBook(row.reading.bookFingerprint) }
                             }
+                            is PageRow.Picture -> PictureRow(
+                                row,
+                                pictures,
+                                takesFocus = controls.focusToPicture == row.place,
+                                PictureActions(
+                                    touch = { glided ->
+                                        // The touch that stopped the page is not one to scroll it away.
+                                        if (glided) reader.follow = true
+                                        controls.enlarge(row.place, meant = meant())
+                                    },
+                                    gliding = { gliding > 0 && reader.follow && !looking.tuning },
+                                ),
+                                pageWidth,
+                            )
+                            is PageRow.Formula -> FormulaRow(row, pictures, pageWidth)
+                            is PageRow.TableRows -> TableRow(row, tables.getOrPut(row.block) { ShownTable(row.block) }, pictures, pageWidth)
+                            is PageRow.TableEnd -> TableEnd(row, tables.getOrPut(row.block) { ShownTable(row.block) }, pictures, pageWidth)
                             is PageRow.Line -> {
                                 val index = row.index
                                 val now by remember(index) { derivedStateOf { spoken == index } }
@@ -972,12 +1115,19 @@ private fun Following(
                                         },
                                         touch = { at, glided ->
                                             val near = if (looking.card != null) 0f else with(density) { NEAR.toPx() }
-                                            val word = layouts[index]?.wordAt(at, near, row.sentence, row.lookups)
+                                            val word = layouts[index]?.wordAt(at, near, row.sentence, row.shown)
+                                            val image = layouts[index]?.imageAt(at, near, row.shown)
                                             // The touch that stopped the page is not one to scroll it away.
                                             if (glided) reader.follow = true
-                                            controls.touch(index, word)
+                                            // The nearest of both.
+                                            if (image != null && (word == null || image.second < word.second)) {
+                                                controls.enlarge(row.imagePlace(image.first), meant = false)
+                                            } else {
+                                                controls.touch(index, word?.first)
+                                            }
                                         },
                                         lookUp = { controls.lookUpFirst(index) },
+                                        enlarge = { controls.enlarge(row.imagePlace(it), meant = true) },
                                         gliding = { gliding > 0 && reader.follow && !looking.tuning },
                                     ),
                                     modifier = pageWidth.zIndex(if (index == turned) 2f else if (index == leaving) 1f else 0f),
@@ -1068,7 +1218,7 @@ private fun Following(
                 modifier.background(palette.dock).onSizeChanged {
                     dockHeight = it.height
                     cardInDock = !sideways && onDock != null
-                }.then(if (tuning) Modifier.clearAndSetSemantics {} else Modifier)
+                }.then(if (tuning || looking.enlarged != null) Modifier.clearAndSetSemantics {} else Modifier)
                     .windowInsetsPadding(dockInsets.only(WindowInsetsSides.Top)),
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1176,6 +1326,11 @@ private fun Following(
             )
             DisposableEffect(Unit) { onDispose { panelHeight = 0 } }
         }
+        looking.enlarged?.let { place ->
+            val image = page.image(place) ?: return@let
+            val reading = page.chapters.first { it.id == place.chapter }
+            EnlargedImage(image, reading, pictures, sideways, below, controls::closeImage)
+        }
     }
 }
 
@@ -1186,6 +1341,8 @@ private class Geometry(
     private val list: LazyListState,
     private val page: Page,
     private val layouts: Map<Int, TextLayoutResult>,
+    /** How tall a picture is, also before it is laid out. */
+    private val heightOf: (Image) -> Float,
     private val textTop: Int,
     private val gap: Float,
     private val roomAboveTitle: Float,
@@ -1195,12 +1352,38 @@ private class Geometry(
 
     private val origin get() = list.layoutInfo.viewportStartOffset
 
-    /** Null when the sentence is not laid out. */
-    fun of(index: Int, character: Int, room: Float): Spot? {
+    /** Null when the sentence is not laid out. With [formulas] those that follow it count too, if all fit in the [room]. */
+    fun of(index: Int, character: Int, room: Float, formulas: Boolean): Spot? {
+        val spot = of(index, character, room) ?: return null
+        if (!formulas || spot.tall) return spot
+        val under = after(index)
+        return if (under > 0 && spot.bottom - spot.top + under <= room) spot.copy(bottom = spot.bottom + under) else spot
+    }
+
+    /** How far down the formulas reach that come right after a sentence, captions aside. */
+    private fun after(index: Int): Float {
+        var reach = 0f
+        var height = 0f
+        for (position in page.lines[index] + 1..page.rows.lastIndex) {
+            val row = page.rows[position]
+            val its = when {
+                row is PageRow.Picture && row.block.formula -> heightOf(row.block)
+                // One of text is laid out as the words are, and most are one line.
+                row is PageRow.Formula -> row(position)?.let { it.size - 2 * gap } ?: 0f
+                else -> break
+            }
+            val whole = row(position)?.size?.toFloat() ?: (its + 2 * gap)
+            reach = height + 2 * gap + its
+            height += whole
+        }
+        return reach
+    }
+
+    private fun of(index: Int, character: Int, room: Float): Spot? {
         if (index !in page.lines.indices) return null
         val line = page.line(index)
         // A new chapter comes in with its title.
-        val title = if (line.first && index > 0) row(page.lines[index] - 1) else null
+        val title = if (line.first && index > 0) row(page.titles.getValue(line.reading.id)) else null
         val from = title?.let { it.offset - origin + roomAboveTitle }
         val item = row(page.lines[index])
             // Its title is in sight and it is not, so it ends at the end of the screen or further.
@@ -1210,9 +1393,7 @@ private class Geometry(
         val bottom = item.offset - origin + item.size - if (line.closesParagraph) gap else 0f
         if (bottom - top > room) {
             val layout = layouts[index] ?: return Spot(top, bottom)
-            val text = line.sentence.text
-            val offset = text.offsetByCodePoints(0, character.coerceAtMost(text.codePointCount(0, text.length)))
-            val at = layout.getLineForOffset(offset)
+            val at = layout.getLineForOffset(line.shown.start(character))
             val lineTop = top + textTop + layout.getLineTop(at)
             val high = layout.getLineBottom(at) - layout.getLineTop(at)
             return Spot(lineTop, lineTop + high * 2.5f, tall = true)
@@ -1222,13 +1403,13 @@ private class Geometry(
     }
 
     /** The lines of the words from [first] to [last]. Null when the sentence is not laid out. */
-    fun lines(index: Int, lookups: Lookups, first: Span, last: Span): Spot? {
+    fun lines(index: Int, first: Span, last: Span): Spot? {
         val line = page.line(index)
         val item = row(page.lines[index]) ?: return null
         val layout = layouts[index] ?: return null
         val top = item.offset - origin + textTop + if (line.opensParagraph) gap else 0f
-        val from = layout.getLineForOffset(lookups.offset(first.from))
-        val to = layout.getLineForOffset((lookups.offset(last.to) - 1).coerceAtLeast(0))
+        val from = layout.getLineForOffset(line.shown.start(first.from))
+        val to = layout.getLineForOffset((line.shown.end(last.to) - 1).coerceAtLeast(0))
         return Spot(top + layout.getLineTop(from), top + layout.getLineBottom(to))
     }
 
@@ -1471,7 +1652,7 @@ private val BAR_LINE = 1.dp
 private val LARGEST = 48.dp
 
 /** How wide the dock is on its side, and the settings over it. */
-private val DOCK_WIDTH = 168.dp
+internal val DOCK_WIDTH = 168.dp
 private val PANEL_WIDTH = 320.dp
 
 /** A touch this far from a word still counts for it. */

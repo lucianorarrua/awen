@@ -238,12 +238,67 @@ class LibraryTest {
         val book = assertIs<ImportResult.Imported>(sample.inputStream().use { library.import(it) }).book
         assertEquals(listOf("es", "es", null), book.chapters.map { it.translationLanguage })
 
-        val sentences = book.chapters.take(2).flatMap { library.paragraphs(it.id)!!.flatten() }.associateBy { it.at }
+        val sentences = book.chapters.take(2).flatMap { library.page(it.id)!!.paragraphs.flatten() }.associateBy { it.at }
         fun says(at: Int) = Lookups(sentences.getValue(at)).all.associate { it.text to it.meaning }
         assertEquals(Meaning.None, says(43)["the"])
         assertEquals(Meaning.Here("tan… que", "səʊ ðət"), says(454)["so … that"])
         assertEquals(Meaning.NotTranslated, says(307)["Rabbit"])
         assertEquals(null, sentences.getValue(61).translation)
+    }
+
+    @Test
+    fun `what the shared sample shows and does not say is there in its place`() {
+        val library = sampleLibrary()
+        val page = library.page(library.books().single().chapters[1].id)!!
+
+        val (text, figure, table) = page.blocks.takeLast(3)
+        val formula = (text as Block.Text).sentences.single().images.single()
+        assertEquals(15 to true, formula.offset to formula.formula)
+        assertEquals("x squared", formula.description)
+        assertEquals("The pool, in feet2", (figure as Block.Picture).caption)
+        assertEquals(64 to 40, figure.width to figure.height)
+        assertEquals("107", (table as Block.Table).rows.last().cells.last().text)
+        // Their paths start in this folder, which another import changes.
+        for (path in listOf(formula.image, figure.image)) assertTrue(File(page.folder, path).isFile)
+    }
+
+    @Test
+    fun `a type of block that is not known is ignored, whatever it has`() {
+        val library = Library(temp)
+        val text = """{"blocks":[{"type":"map","rows":7,"image":{"at":1},"sentences":"none"},{"type":"text","sentences":[
+            {"at":0,"text":"One.","startMs":0,"endMs":1000,"words":[]}]}]}"""
+
+        assertIs<ImportResult.Imported>(library.import(packageOf(mapOf(0 to text)).inputStream()))
+
+        assertEquals(1, library.page(library.books().single().chapters.single().id)!!.blocks.size)
+    }
+
+    /** A Book with a chapter for each of these texts, by where it starts, and the files that they name. */
+    private fun packageOf(chapters: Map<Int, String>, images: List<String> = emptyList()): ByteArray {
+        val contents = chapters.keys.joinToString { start ->
+            """{"title":"$start","start":$start,"end":${start + 10},"words":1,"narrated":true,
+                "chapter":{"text":"chapters/$start.json","audio":"chapters/$start.opus","durationMs":1000}}"""
+        }
+        val index = """{"version":1,"translationLanguage":"es","book":{"fingerprint":"1-${"d".repeat(64)}","title":"D",
+            "authors":[],"language":"en"},"contents":[$contents]}"""
+        return zipOf(
+            mapOf("awen.json" to index.toByteArray()) + chapters.entries.associate { "chapters/${it.key}.json" to it.value.toByteArray() } +
+                chapters.keys.associate { "chapters/$it.opus" to ByteArray(20) } + images.associateWith { ByteArray(30) },
+        )
+    }
+
+    @Test
+    fun `the images of a deleted chapter go, and those of another stay`() {
+        fun text(start: Int) = """{"blocks":[{"type":"image","image":"images/$start-1.png"},{"type":"text","sentences":[
+            {"at":$start,"text":"One.","startMs":0,"endMs":1000,"words":[],"images":[{"offset":0,"image":"images/$start-2.png"}]}]}]}"""
+        val images = listOf("images/10-1.png", "images/10-2.png", "images/20-1.png", "images/20-2.png")
+        val library = Library(temp)
+        library.import(packageOf(mapOf(10 to text(10), 20 to text(20)), images).inputStream())
+        val book = library.books().single()
+
+        assertTrue(library.delete(book.fingerprint, 10))
+
+        assertEquals(images.drop(2), folderContents().filter { it.endsWith(".png") }.map { it.substringAfter("/").substringAfter("/") })
     }
 
     @Test
@@ -383,7 +438,7 @@ class LibraryTest {
         val kept = Library(temp)
         kept.cleanUp()
         assertEquals(before - gone.toSet(), folderContents())
-        assertTrue(kept.paragraphs(kept.books().single().chapters[1].id)!!.isNotEmpty())
+        assertTrue(kept.page(kept.books().single().chapters[1].id)!!.paragraphs.isNotEmpty())
     }
 
     @Test

@@ -54,6 +54,10 @@
     </div>
   </div>
 </div>
+<section class="enlarged" role="dialog" aria-label="Enlarged image" hidden>
+  <div class="whole-image" tabindex="0"></div>
+  <div class="under"><p></p><button>Close</button></div>
+</section>
 <script>
   // The book is chosen in the address: reader.html?book=candle
   const book = new URLSearchParams(location.search).get("book") === "candle" ? "candle" : "willows";

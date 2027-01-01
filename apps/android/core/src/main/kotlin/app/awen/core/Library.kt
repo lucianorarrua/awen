@@ -213,12 +213,14 @@ class Library(
     /** Whether [id] is that of a chapter of a Book, and it is not on the phone. */
     fun lacks(id: String): Boolean = parse(id) != null && find(id) == null
 
-    /** The text of the chapter, paragraph by paragraph. Null when it is not on the phone or cannot be read. */
+    /** What the chapter has on the page. Null when it is not on the phone or cannot be read. */
     @Synchronized
-    fun paragraphs(id: String): List<List<Sentence>>? {
+    fun page(id: String): ChapterPage? {
         val (fingerprint, start) = parse(id) ?: return null
         val chapter = record(fingerprint)?.contents?.find { it.start == start }?.chapter ?: return null
-        return readStored<ChapterText>(File(File(folder, fingerprint), chapter.text))?.paragraphs
+        val book = File(folder, fingerprint)
+        // The first folder of a stored path is that of the import which brought it.
+        return readStored<ChapterText>(File(book, chapter.text))?.let { ChapterPage(it.shown, File(book, chapter.text.substringBefore('/'))) }
     }
 
     /**

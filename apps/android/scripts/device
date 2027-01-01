@@ -45,17 +45,21 @@ SCREEN = (1080, 2400)  # pixel_7, which the fixed positions below belong to
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "awen-device"
 PID_FILE = CACHE / f"{AVD}.pid"
 BUILD_FILE = CACHE / f"{AVD}.build.json"
-# The chapters of the test package: two short ones around a long one, and one that it lacks.
+# The chapters of the test package: two short ones around a long one, one that it lacks, and one that is nearly all
+# pictures. The ending has one of each thing that is shown and not read.
 OPENING = "awen opening"
 TONE = "awen test tone"
 ENDING = "awen ending"
 MISSING = "awen missing chapter"
+PICTURES = "awen pictures"
+PICTURE_COUNT = 300
+FIGURE, CAPTION = "Twelve bars", "A figure with a caption under it"
 SENTENCE_MS = 10_000
 WORD_MS = 1_250
 BOOK = "awen test book"
 PACKAGE = f"{BOOK}.awen"
 # In a folder of its own: another one for each change of what the package has.
-PACKAGE_FILE = CACHE / "package-3" / PACKAGE
+PACKAGE_FILE = CACHE / "package-4" / PACKAGE
 PICKER_SCROLLS = 40
 PIN = "1234"
 CALLER = "5551234"
@@ -638,6 +642,75 @@ def tones(rate):
     return sound
 
 
+GLYPHS = {
+    "2": "01110 10001 00001 00110 01000 10000 11111",
+    "4": "00010 00110 01010 10010 11111 00010 00010",
+    "=": "00000 00000 11111 00000 11111 00000 00000",
+    "/": "00001 00001 00010 00100 01000 10000 10000",
+    "√": "00111 00100 00100 10100 01100 01100 00100",
+}
+GLYPH_PX = 6  # Of each dot. Seven of them are as tall as a capital, which is three quarters of an em.
+WHITE, BLACK, BLUE = bytes((255, 255, 255)), bytes(3), bytes((31, 119, 180))
+
+
+def formula_image(text):
+    """Dots on white, as (width, height, rows)."""
+    lines = ["0" * (6 * len(text) + 1)] + ["0" + "0".join(GLYPHS[c].split()[y] for c in text) + "0" for y in range(7)] + ["0" * (6 * len(text) + 1)]
+    rows = [b"".join((BLACK if dot == "1" else WHITE) * GLYPH_PX for dot in line) for line in lines for _ in range(GLYPH_PX)]
+    return len(rows[0]) // 3, len(rows), rows
+
+
+def bars_image(number, width=1200, height=800):
+    """A bar chart, another one for each number. The bars are blue and black in turn."""
+    tall = [60 + (number * 37 + bar * 97) % (height - 120) for bar in range(12)]
+    rows, known = [], {}
+    for y in range(height):
+        drawn = tuple(y >= height - 20 or height - 20 - its <= y for its in tall)
+        if drawn not in known:
+            bars = (WHITE * 30 + ((BLUE if bar % 2 else BLACK) if on else WHITE) * 60 for bar, on in enumerate(drawn))
+            line = b"".join(bars)
+            known[drawn] = line + WHITE * (width - len(line) // 3)
+        rows.append(known[drawn])
+    return width, height, rows
+
+
+def image_json(path, image, **more):
+    return {"image": path, "width": image[0], "height": image[1], **more}
+
+
+def shown_json(sentences):
+    """The ending: a figure, a formula, a table of ten columns, and a formula inside the last sentence."""
+    figure, formula, root = bars_image(1), formula_image("4/2=2"), formula_image("√2")
+    em = {"formula": True, "drawing": True, "pixelsPerEm": GLYPH_PX * 7 / 0.75}
+    first, second = sentences
+    second = {**second, "images": [{"offset": 11, **image_json("images/2000-3.png", root, description="the root of two", **em)}]}
+    table = [{"cells": [{"text": f"Column {c}", "header": True} for c in range(1, 11)]}]
+    for row in range(1, 5):
+        cells = [f"{row}.{column} ft2" for column in range(1, 11)]
+        table.append({"cells": [{"text": its, "scripts": [{"from": len(its) - 1, "to": len(its), "type": "sup"}]} for its in cells]})
+    blocks = [
+        {"type": "text", "sentences": [first]},
+        {"type": "image", **image_json("images/2000-1.png", figure, drawing=True, description=FIGURE, caption=CAPTION)},
+        {"type": "image", **image_json("images/2000-2.png", formula, description="Four over two is two", **em)},
+        {"type": "table", "rows": table, "caption": "Ten columns"},
+        {"type": "text", "sentences": [second]},
+    ]
+    return blocks, {"images/2000-1.png": figure, "images/2000-2.png": formula, "images/2000-3.png": root}
+
+
+def pictures_json(start, sentences):
+    """Hundreds of pictures, the same number after each sentence. One of each ten is not a drawing."""
+    blocks, images, each = [], {}, PICTURE_COUNT // len(sentences)
+    for i, sentence in enumerate(sentences):
+        blocks.append({"type": "text", "sentences": [sentence]})
+        for n in range(i * each + 1, (i + 1) * each + 1):
+            path = f"images/{start}-{n}.png"
+            images[path] = bars_image(n)
+            kind = {"drawing": True} if n % 10 else {}
+            blocks.append({"type": "image", **image_json(path, images[path], caption=f"Picture {n}", **kind)})
+    return blocks, images
+
+
 def push_package():
     """A Book Package with tones, generated here so that no audio enters the repo."""
     require_ffmpeg()
@@ -646,7 +719,7 @@ def push_package():
         path.parent.mkdir(parents=True, exist_ok=True)
         sound = tones(rate)
         contents, files = [], {}
-        for start, (title, seconds) in enumerate([(OPENING, 20), (TONE, 600), (ENDING, 20), (MISSING, 0)]):
+        for start, (title, seconds) in enumerate([(OPENING, 20), (TONE, 600), (ENDING, 20), (MISSING, 0), (PICTURES, 100)]):
             start *= 1000
             section = {"title": title, "start": start, "end": start + 1000, "words": 1, "narrated": True}
             contents.append(section)
@@ -661,6 +734,14 @@ def push_package():
             run("ffmpeg", "-y", "-i", tone, "-c:a", "libopus", "-b:a", "24k", opus, timeout=300)
             sentences = [sentence_json(n, start + n) for n in range(1, seconds * 1000 // SENTENCE_MS + 1)]
             blocks = [{"type": "text", "sentences": sentences[i : i + 3]} for i in range(0, len(sentences), 3)]
+            images = {}
+            if title == ENDING:
+                blocks, images = shown_json(sentences)
+            elif title == PICTURES:
+                blocks, images = pictures_json(start, sentences)
+            for name, image in images.items():
+                write_png(path.parent / "image.png", image)
+                files[name] = (path.parent / "image.png").read_bytes()
             files[f"chapters/{start}.json"] = json.dumps({"blocks": blocks})
             files[f"chapters/{start}.opus"] = opus.read_bytes()
             section["chapter"] = {
@@ -1091,6 +1172,8 @@ def deleting(evidence):
     tap("Delete")
     wait_for("the voice gone", lambda: (session() or ("NONE",))[0] in ("NONE", "STOPPED"), seen=describe_state)
     wait_for("its files gone", lambda: files_of_book() < before / 2)
+    if images_kept() != PICTURE_COUNT + 3:
+        raise Failure(f"The other chapters had {PICTURE_COUNT + 3} images, and {images_kept()} are left")
     if saved() is not None:
         raise Failure("What was deleted would still be resumed")
     tap("Done")
@@ -1125,7 +1208,7 @@ def deleting(evidence):
     shot("delete-book-question", "the question about the whole Book")
     tap("Delete")
     wait_for("the empty Library", shows("No books yet"))
-    wait_for("its files gone", lambda: files_of_book() == 0)
+    wait_for("its files gone", lambda: files_of_book() == 0 and images_kept() == 0)
     if saved_clips() != clips:
         raise Failure("The Saved Words lost their audio")
     shot("deleted-book", "the Book is gone, and the Saved Word keeps its audio")
@@ -1139,6 +1222,82 @@ def deleting(evidence):
     expect_played_from(place)
     evidence.log(f"the Book goes on from its sentence at {place} ms | {describe_state()}")
     pause()
+
+
+def images_kept():
+    """How many images of the Books are on the phone."""
+    return int(device.shell(f"find /data/data/{APP}/files/library -type f -path '*/images/*' | wc -l"))
+
+
+def import_time(evidence):
+    """From the touch in the file picker until the Library says that the Book is there."""
+    began = time.monotonic()
+    tap(PACKAGE)
+    wait_for("the package imported", shows(f"{BOOK} is in your Library"), timeout=60, every=0.1)
+    evidence.log(f"imported in {time.monotonic() - began:.1f} s at most, with {images_kept()} images")
+
+
+def illustrations(evidence):
+    """What the ending shows between its sentences and inside them, paused at its start."""
+    shot = evidence.shot
+    said = f"{FIGURE}. {CAPTION}"
+    wait_for("the figure", shows(said))
+    shot("figure", "a figure with its caption, between two sentences")
+    tap(said)
+    wait_for("the image enlarged", shows("Close"))
+    time.sleep(1)
+    whole = screenshot()
+    shot("enlarged", "the figure over the whole screen")
+    left, top, right, bottom = bounds(find(dump_screen(), said))
+    middle = f"{(left + right) // 2} {(top + bottom) // 2}"
+    device.shell(f"cmd input tap {middle}; cmd input tap {middle}")
+    time.sleep(1)
+    if screenshot() == whole:
+        raise Failure("Two touches did not zoom the image")
+    shot("zoomed", "zoomed with two touches")
+    device.shell("input keyevent BACK")
+    wait_for("the page again", shows(sentence_text(1)))
+    device.shell("input swipe 540 1700 540 700 800")
+    time.sleep(1)
+    row = next((node for node in dump_screen() if (node.get("text") or "").startswith("Column 1: 1.1 ft²")), None)
+    if row is None:
+        raise Failure("The table is not on screen, or does not say its headings")
+    shot("table", "a formula, a table wider than the page, and a formula inside a sentence")
+    height = sum(bounds(row)[1::2]) // 2
+    device.shell(f"input swipe 900 {height} 200 {height} 400")
+    time.sleep(1)
+    shot("table-moved", "all the rows of the table moved sideways")
+    tap("Back to the voice")
+    wait_for("the first sentence", shows(sentence_text(1)))
+
+
+def frames():
+    """How long the app took for each frame it drew since the last reset, in milliseconds."""
+    text = device.shell(f"dumpsys gfxinfo {APP}")
+    found = {name: re.search(rf"{name}: (\d+)", text) for name in ("Total frames rendered", "50th percentile", "90th percentile", "99th percentile")}
+    janky = re.search(r"Janky frames: \d+ \(([\d.]+)%\)", text)
+    return ", ".join(f"{name.lower()} {value[1]}" for name, value in found.items() if value) + (f", janky {janky[1]}%" if janky else "")
+
+
+def memory():
+    """In megabytes."""
+    found = re.search(r"TOTAL PSS:\s+(\d+)", device.shell(f"dumpsys meminfo {APP}", timeout=60))
+    return int(found[1]) // 1024 if found else None
+
+
+def many_pictures(evidence):
+    """Scrolls through hundreds of pictures. Without a graphics card, the times only tell one build from another."""
+    shot, before = evidence.shot, memory()
+    shot("pictures", "a chapter with hundreds of pictures")
+    device.shell(f"dumpsys gfxinfo {APP} reset")
+    for _ in range(15):
+        device.shell("input swipe 540 1700 540 500 150")
+        time.sleep(0.7)
+    evidence.log(f"scrolled through pictures: {frames()} ms | memory {before} MB before and {memory()} MB after")
+    time.sleep(1)
+    shot("pictures-scrolled", "further down, after scrolling fast")
+    if not any((node.get("text") or "").startswith("Picture ") for node in dump_screen()):
+        raise Failure("No picture is on screen")
 
 
 def expect_no_crash(evidence):
@@ -1183,8 +1342,7 @@ def steps(evidence):
     shot("empty-library", "fresh start")
     pick_package()
     shot("picker", "Android's file picker")
-    tap(PACKAGE)
-    wait_for("the package imported", shows(f"{BOOK} is in your Library"))
+    import_time(evidence)
     shot("imported", "the Book is in the Library")
     tap("Open")
     wait_for("the chapters", shows(TONE))
@@ -1347,12 +1505,18 @@ def steps(evidence):
     wait_for("the chapters again", shows(ENDING))
     tap(ENDING)
     wait_for("the reading screen", shows(sentence_text(1)))
+    illustrations(evidence)
     tap("Play")
     expect_progress()
     wait_for("the voice stopped at the end", lambda: (s := session()) and s[0] != "PLAYING", timeout=60)
     wait_for("the missing chapter named", shows("The voice stops here"))
     shot("missing-chapter", "the voice stops before a chapter that is not on the phone")
 
+    device.shell("input keyevent BACK")
+    wait_for("the chapters again", shows(ENDING))
+    tap(PICTURES)
+    wait_for("the reading screen", shows(sentence_text(1)))
+    many_pictures(evidence)
     device.shell("input keyevent BACK")
     wait_for("the chapters again", shows(ENDING))
     tap(OPENING)
@@ -1396,7 +1560,7 @@ COMMANDS = {
     "lock": (lock, "lock the phone with a PIN and show the lock screen"),
     "unlock": (unlock, "remove the PIN and unlock"),
     "panel": (open_panel, "open the quick settings panel, where the resume card is"),
-    "package": (push_package, "put a generated Book Package with 10 minutes of audio in Downloads"),
+    "package": (push_package, "put a generated Book Package with 10 minutes of audio and hundreds of pictures in Downloads"),
     "unplug": (unplug_headphones, "unplug the headphones"),
     "call": (call, "receive a call"),
     "hang-up": (hang_up, "end the call"),

@@ -38,6 +38,9 @@ internal class LookupControls(
     /** The sentence that the focus has to go back to. */
     var focusTo by mutableStateOf<Int?>(null)
 
+    /** The picture that the focus has to go back to. */
+    var focusToPicture by mutableStateOf<ImagePlace?>(null)
+
     /** Goes up when the page has to go where the voice is, although the voice did not move. */
     var settles by mutableIntStateOf(0)
         private set
@@ -57,6 +60,7 @@ internal class LookupControls(
     /** To call when the page changed. What is not on it any more is not open either. */
     fun check() {
         if ((state.card != null && found() == null) || (state.translation != null && opened() == null)) state.forget()
+        if (state.enlarged?.let { page().image(it) == null } == true) state.forget()
         folds.keep(opened())
     }
 
@@ -97,6 +101,27 @@ internal class LookupControls(
     fun closeCard() {
         if (state.card == null) return
         drop(focusSentence = true)
+        goOn()
+    }
+
+    /**
+     * Shows an image whole. With something open on the dock a touch only closes that, unless who asked for the image
+     * [meant] it, as with a screen reader.
+     */
+    fun enlarge(place: ImagePlace, meant: Boolean) {
+        if (state.onDock != null && !meant) return if (state.card != null) closeCard() else closeChoices()
+        hush()
+        drop(focusSentence = false)
+        closeChoices()
+        state.enlarged = place
+    }
+
+    /** Takes it away, and gives the focus back to what it came from. */
+    fun closeImage() {
+        val place = state.enlarged ?: return
+        state.enlarged = null
+        val sentence = page().sentenceOf(place)
+        if (sentence != null) focusTo = sentence else focusToPicture = place
         goOn()
     }
 
@@ -144,8 +169,9 @@ internal class LookupControls(
         if (state.tuning) state.onDock = null
     }
 
-    /** Back closes the card, and then the translation. */
+    /** Back closes the image, then the card, and then the translation. */
     fun back() {
+        if (state.enlarged != null) return closeImage()
         if (state.card != null) return closeCard()
         shut()
         goOn()
@@ -160,6 +186,7 @@ internal class LookupControls(
     fun leave() {
         drop(focusSentence = false)
         state.onDock = null
+        state.enlarged = null
         shut()
         goOn()
     }

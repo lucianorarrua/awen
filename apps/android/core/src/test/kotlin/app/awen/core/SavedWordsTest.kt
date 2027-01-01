@@ -42,6 +42,7 @@ class SavedWordsTest {
         val pronunciation: String? = null,
         val sentence: String,
         val sentenceTranslation: String? = null,
+        val scripts: List<Script> = emptyList(),
     )
 
     @Serializable
@@ -75,7 +76,7 @@ class SavedWordsTest {
             val text = """{"blocks":[{"type":"text","sentences":${cases.packages.getValue(name)}}]}"""
             val bytes = ByteArrayOutputStream()
             ZipOutputStream(bytes).use { zip ->
-                for ((path, content) in mapOf("awen.json" to index.toByteArray(), "chapters/10.json" to text.toByteArray(), "chapters/10.opus" to audio)) {
+                for ((path, content) in mapOf("awen.json" to index.toByteArray(), "chapters/10.json" to text.toByteArray(), "chapters/10.opus" to audio, "images/10-1.png" to ByteArray(9))) {
                     zip.putNextEntry(ZipEntry(path))
                     zip.write(content)
                 }
@@ -86,7 +87,7 @@ class SavedWordsTest {
         /** What the card of a word is about. */
         fun card(at: Int, word: Int, book: String = "a"): LookedUpWord {
             val chapter = library.book(fingerprint(book))!!.chapters.single().id
-            val sentence = library.paragraphs(chapter)!!.flatten().single { it.at == at }
+            val sentence = library.page(chapter)!!.paragraphs.flatten().single { it.at == at }
             return LookedUpWord(fingerprint(book), chapter, sentence, Lookups(sentence).of(word)!!)
         }
 
@@ -121,7 +122,7 @@ class SavedWordsTest {
                 }
             }
             repeat(2) {
-                assertEquals(case.words, phone.words.all.map { Kept(it.text, it.translation, it.pronunciation, it.sentence, it.sentenceTranslation) })
+                assertEquals(case.words, phone.words.all.map { Kept(it.text, it.translation, it.pronunciation, it.sentence, it.sentenceTranslation, it.scripts) })
                 for (card in case.cards) {
                     val word = phone.card(card.at, card.word, card.book)
                     val says = if (!word.canBeSaved) null else if (word.id in phone.words.all.map { it.id }) "Saved" else "Save"

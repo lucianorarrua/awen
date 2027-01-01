@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
 import app.awen.core.After
+import app.awen.core.Block
 import app.awen.core.Chapter
 import app.awen.core.ChapterState
 import app.awen.core.Sentence
@@ -86,7 +87,7 @@ class ReadingScreenTest {
         "en",
         null,
         12_000,
-        listOf((0..5).map { Sentence(at = it, text = "Sentence $it.", startMs = it * 2_000L, endMs = it * 2_000L + 2_000) }),
+        listOf(Block.Text((0..5).map { Sentence(at = it, text = "Sentence $it.", startMs = it * 2_000L, endMs = it * 2_000L + 2_000) })),
         After.Missing(missing),
         File("0.opus"),
         "es",
@@ -96,7 +97,7 @@ class ReadingScreenTest {
     private var opened: String? = null
 
     /** A chapter of sentences of 2 seconds, which does not fit on the screen. */
-    private val long = reading.copy(durationMs = 80_000, paragraphs = listOf(sentences(40)))
+    private val long = reading.copy(durationMs = 80_000, blocks = listOf(Block.Text(sentences(40))))
 
     private fun sentences(count: Int, text: String = "Sentence") =
         (0 until count).map { Sentence(at = it, text = "$text $it.", startMs = it * 2_000L, endMs = it * 2_000L + 2_000) }
@@ -328,7 +329,7 @@ class ReadingScreenTest {
             id = next.id,
             title = next.title,
             durationMs = 20_000,
-            paragraphs = listOf(sentences(10, "Tear")),
+            blocks = listOf(Block.Text(sentences(10, "Tear"))),
             after = After.Missing(missing.copy(title = "A Caucus-Race")),
         )
         player.playing = true
@@ -414,7 +415,7 @@ class ReadingScreenTest {
         val damaged = sentences(3).map { it.copy(at = 7, words = words, text = it.text + " and on".repeat(400)) }
         show(reading)
         for (language in listOf("", "not a language", "e")) {
-            compose.runOnIdle { library = listOf(reading.copy(language = language, paragraphs = listOf(damaged))) }
+            compose.runOnIdle { library = listOf(reading.copy(language = language, blocks = listOf(Block.Text(damaged)))) }
             player.position = 0
             settle()
             player.position = 1_500

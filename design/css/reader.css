@@ -93,6 +93,37 @@ html:not([data-controls="always"]) .leading .sentence:not(.opened) > button:not(
 .turned::before { content: ""; position: absolute; background: var(--voice); }
 .turned .original { position: relative; z-index: 1; }
 
+/* What a chapter shows between its paragraphs: the page's width without its margins, as no controls stand beside it. */
+.text { --note: calc(var(--read) * 0.7778); }
+.text figure { margin: 0 16px 24px; font-size: var(--note); line-height: 1.43; }
+.picture { display: grid; place-items: center; width: 100%; }
+.picture svg { display: block; width: 100%; max-width: 640px; max-height: 50dvh; }
+/* A formula follows the size of the text: this one has 32 of its units in each em. */
+.picture.formula { min-height: 48px; }
+.picture.formula svg { width: calc(var(--read) * 166 / 32); max-width: 100%; }
+.text figcaption { padding-top: 8px; text-align: center; }
+.table figcaption { text-align: start; }
+/* As tall as its em says, and centered on the small letters. Its line does not grow for it. */
+.inside svg { display: inline-block; height: 1.19em; margin-block: -0.4em; vertical-align: 0.065em; }
+.across { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.across table { width: max-content; border-collapse: collapse; }
+.across :is(th, td) { padding: 8px 12px 8px 0; text-align: start; vertical-align: top; max-width: 60vw; min-width: 4em; }
+.across th { font-weight: 600; }
+.across :is(th, td):last-child { padding-right: 0; }
+.across tr + tr { border-top: 1px solid var(--rule); }
+.seen { position: relative; height: 4px; margin-top: 4px; background: var(--rule); }
+.seen i { position: absolute; inset-block: 0; background: var(--quiet); }
+.seen[hidden] { display: none; }
+/* An image over the whole screen, with its button where play was. */
+.enlarged { position: fixed; inset: 0; z-index: 8; display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: var(--inset-top) var(--inset-right) 0 var(--inset-left); background: var(--ground); animation: appear 150ms; }
+.enlarged[hidden] { display: none; }
+.whole-image { display: grid; place-items: center; overflow: hidden; padding: 16px; touch-action: none; }
+.whole-image svg { width: 100%; height: 100%; }
+.whole-image svg[viewBox="0 0 44 38"] { max-width: 88px; }
+.under { display: flex; align-items: end; gap: 12px; width: 100%; max-width: 30rem; margin-inline: auto; padding: 12px 12px max(12px, var(--inset-bottom)) 16px; }
+.under p { flex: 1; margin: 0; max-height: 25dvh; overflow-y: auto; font-size: calc(var(--read) * 0.7778); line-height: 1.43; }
+.zoomed .under p { visibility: hidden; }
+.under button { width: 88px; height: 64px; border-radius: 4px; background: var(--press); color: var(--press-ink); font-size: var(--notice); font-weight: 600; }
 .cut, .missing { margin: 0 var(--gutter) 24px; font-size: 0.9375rem; line-height: 1.5333; }
 .missing { padding-top: 12px; }
 .missing strong { display: block; font-weight: 600; font-size: 1.125rem; margin-bottom: 4px; }
@@ -219,6 +250,10 @@ html.tuning .page { padding-bottom: 100dvh; }
 
 /* A phone on its side: the dock stands on the right, under the same thumb. */
 @media (orientation: landscape) and (max-height: 520px) {
+  .enlarged { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 168px; }
+  .under { flex-direction: column; justify-content: end; align-items: stretch; padding: 16px 8px 8px; }
+  .under p { flex: 0 1 auto; max-height: none; min-height: 0; }
+  .under button { width: 100%; flex: none; }
   body, .bar { padding-inline: var(--inset-left) calc(168px + var(--inset-right)); }
   html { scroll-padding-bottom: 16px; }
   .page { padding-bottom: 38dvh; }
