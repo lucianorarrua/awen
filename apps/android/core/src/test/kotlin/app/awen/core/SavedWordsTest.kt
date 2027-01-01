@@ -134,6 +134,22 @@ class SavedWordsTest {
     }
 
     @Test
+    fun `it keeps its sentence and its audio when its Book is deleted`() {
+        val phone = Phone()
+        phone.import("first")
+        phone.tap(10, 1)
+        val before = phone.words.all.single()
+        val sound = phone.words.audio(before).readBytes()
+
+        assertTrue(phone.library.delete(fingerprint("a"), 10))
+        phone.restart()
+
+        assertEquals(emptyList(), phone.library.books())
+        assertEquals(before, phone.words.all.single())
+        assertContentEquals(sound, phone.words.audio(before).readBytes())
+    }
+
+    @Test
     fun `it keeps the sound of its sentence and all that an import could change`() {
         val phone = Phone()
         phone.import("first")

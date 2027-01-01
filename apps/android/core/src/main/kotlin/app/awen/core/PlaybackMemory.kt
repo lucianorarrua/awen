@@ -29,6 +29,13 @@ class PlaybackMemory(private val storage: TextStorage) {
 
     fun finish(audio: String) = reach(audio, positionMs = 0)
 
+    /** The audio is not there any more. Any other stays. */
+    fun forget(audio: String) {
+        if (resumePoint?.audio != audio) return
+        resumePoint = null
+        storage.write("")
+    }
+
     private fun save(point: ResumePoint) {
         resumePoint = point
         storage.write(Json.encodeToString(point))

@@ -72,7 +72,7 @@ Besides the [reading position of each Book](library.md#reading-position), the re
 - The position is saved at every pause and every jump, and every 5 seconds while playing. If the app is killed while it plays, at most those 5 seconds are heard again.
 - Audio that played to its end, with no next chapter on the phone, starts over.
 - A file whose format does not allow jumping starts over, and its skip buttons do nothing.
-- A saved position that cannot be read counts as none.
+- A saved position that cannot be read counts as none, and so does one in a chapter that is not on the phone any more.
 
 The rules for what is remembered are in [`cases/playback-position.json`](cases/playback-position.json). Every reader runs them as tests. Each case starts with nothing saved, takes its `steps` in order and ends with the expected `resume`, where `null` means there is nothing to continue. The steps are:
 
@@ -82,4 +82,5 @@ The rules for what is remembered are in [`cases/playback-position.json`](cases/p
 | `reach` | Playback of an audio reports its position. |
 | `finish` | An audio plays to its end. |
 | `restart` | The app stops and starts again, keeping only what it saved. |
+| `forget` | An audio is deleted from the phone. |
 | `damage` | What the app saved becomes unreadable. |

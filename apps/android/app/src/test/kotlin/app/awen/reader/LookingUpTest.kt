@@ -907,7 +907,7 @@ class LookingUpTest {
 
     @Test
     fun `the way to a missing chapter closes what is open too`() {
-        val missing = Chapter("awen:a/90", 90, "Two", null, null, ChapterState.MISSING, 0)
+        val missing = Chapter("awen:a/90", 90, "Two", null, null, ChapterState.UNHEARD, 0)
         player.playing = true
         show(reading(sentences(3)).copy(after = After.Missing(missing)))
         touch(1, he)

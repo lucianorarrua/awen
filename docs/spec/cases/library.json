@@ -30,7 +30,7 @@
       { "do": "reach", "book": "a", "chapter": 20, "ms": 0 }
     ],
     "books": [
-      { "book": "a", "title": "Same", "heard": 33, "chapters": ["10 missing", "20 current", "30 unheard"], "edition": 2 },
+      { "book": "a", "title": "Same", "heard": 33, "chapters": ["10 heard missing", "20 current", "30 unheard"], "edition": 2 },
       { "book": "b", "title": "Same", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"], "edition": 1 },
       { "book": "c", "title": "Title c", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }
     ]
@@ -112,7 +112,7 @@
       { "do": "import", "book": "a", "chapters": [20, 30] },
       { "do": "finish", "book": "a", "chapter": 30 }
     ],
-    "books": [{ "book": "a", "title": "Title a", "heard": 100, "chapters": ["10 missing", "20 heard", "30 heard"], "finished": true, "continue": { "chapter": 20, "ms": 0 } }]
+    "books": [{ "book": "a", "title": "Title a", "heard": 100, "chapters": ["10 heard missing", "20 heard", "30 heard"], "finished": true, "continue": { "chapter": 20, "ms": 0 } }]
   },
   {
     "name": "a finished Book is not finished any more once it sounds again",
@@ -122,6 +122,136 @@
       { "do": "reach", "book": "a", "chapter": 10, "ms": 2000 }
     ],
     "books": [{ "book": "a", "title": "Title a", "heard": 6, "chapters": ["10 current", "20 unheard", "30 unheard"], "continue": { "chapter": 10, "ms": 2000 } }]
+  },
+  {
+    "name": "a chapter that is deleted is not on the phone any more, and the others stay",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "delete", "book": "a", "chapter": 10, "question": { "whole": false, "keepsPlace": false } }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["10 missing", "20 unheard", "30 missing"], "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "deleting the chapter of the place moves neither the place nor the share heard, and the Book waits for it",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20, 30] },
+      { "do": "reach", "book": "a", "chapter": 20, "ms": 7500 },
+      { "do": "delete", "book": "a", "chapter": 20, "question": { "whole": false, "keepsPlace": true } }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 58, "chapters": ["10 heard", "20 current missing", "30 unheard"], "continue": { "chapter": 20, "missing": true } }]
+  },
+  {
+    "name": "once the chapter of the place is back, the Book goes on at the same sentence",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "reach", "book": "a", "chapter": 20, "ms": 7500 },
+      { "do": "delete", "book": "a", "chapter": 20 },
+      { "do": "import", "book": "a", "chapters": [20], "sentenceMs": 6000, "expect": { "result": "imported", "added": 1 } }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 50, "chapters": ["10 heard", "20 current", "30 missing"], "place": { "chapter": 20, "ms": 6000 }, "continue": { "chapter": 20, "ms": 6000 } }]
+  },
+  {
+    "name": "the share heard stays too when the chapter of the place was narrated again before it was deleted",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "reach", "book": "a", "chapter": 10, "ms": 7500 },
+      { "do": "import", "book": "a", "chapters": [10], "sentenceMs": 6000 },
+      { "do": "delete", "book": "a", "chapter": 10, "question": { "whole": false, "keepsPlace": true } }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 16, "chapters": ["10 current missing", "20 unheard", "30 missing"], "continue": { "chapter": 10, "missing": true } }]
+  },
+  {
+    "name": "a chapter that was heard is still heard once it is deleted",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "reach", "book": "a", "chapter": 20, "ms": 5000 },
+      { "do": "delete", "book": "a", "chapter": 10, "question": { "whole": false, "keepsPlace": false } }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 50, "chapters": ["10 heard missing", "20 current", "30 missing"], "place": { "chapter": 20, "ms": 5000 } }]
+  },
+  {
+    "name": "deleting the chapter of the place once it ended leaves it heard, and the Book goes on with the next one",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "finish", "book": "a", "chapter": 10 },
+      { "do": "delete", "book": "a", "chapter": 10, "question": { "whole": false, "keepsPlace": true } }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 33, "chapters": ["10 heard missing", "20 unheard", "30 missing"], "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "a finished Book stays finished when its last chapter is deleted",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20, 30] },
+      { "do": "finish", "book": "a", "chapter": 30 },
+      { "do": "delete", "book": "a", "chapter": 30 },
+      { "do": "delete", "book": "a", "chapter": 10 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 100, "chapters": ["10 heard missing", "20 heard", "30 heard missing"], "finished": true, "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "playing another chapter moves the place away from a deleted one",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "reach", "book": "a", "chapter": 20, "ms": 5000 },
+      { "do": "delete", "book": "a", "chapter": 20 },
+      { "do": "reach", "book": "a", "chapter": 10, "ms": 5000 }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 16, "chapters": ["10 current", "20 missing", "30 missing"], "place": { "chapter": 10, "ms": 5000 } }]
+  },
+  {
+    "name": "a deleted chapter that holds the place stays when a later package leaves it out of the contents",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "reach", "book": "a", "chapter": 10, "ms": 5000 },
+      { "do": "delete", "book": "a", "chapter": 10 },
+      { "do": "import", "book": "a", "chapters": [30], "contents": [20, 30] }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 16, "chapters": ["10 current missing", "20 unheard", "30 unheard"], "continue": { "chapter": 10, "missing": true } }]
+  },
+  {
+    "name": "deleting the last chapter on the phone deletes the Book",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "import", "book": "b", "chapters": [10] },
+      { "do": "delete", "book": "a", "chapter": 10 },
+      { "do": "delete", "book": "a", "chapter": 20, "question": { "whole": true, "keepsPlace": false } }
+    ],
+    "books": [{ "book": "b", "title": "Title b", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }]
+  },
+  {
+    "name": "the place of a deleted Book is kept, and is there when the Book is imported again",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "import", "book": "b", "chapters": [10] },
+      { "do": "reach", "book": "a", "chapter": 20, "ms": 7500 },
+      { "do": "delete", "book": "a", "question": { "whole": true, "keepsPlace": true } },
+      { "do": "import", "book": "a", "chapters": [20], "expect": { "result": "imported", "added": 1, "newBook": true } }
+    ],
+    "books": [
+      { "book": "a", "title": "Title a", "heard": 50, "chapters": ["10 heard missing", "20 current", "30 missing"], "place": { "chapter": 20, "ms": 5000 } },
+      { "book": "b", "title": "Title b", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }
+    ]
+  },
+  {
+    "name": "a place in a chapter that a deleted Book does not list any more, once it is back, counts as none",
+    "steps": [
+      { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "reach", "book": "a", "chapter": 10, "ms": 5000 },
+      { "do": "delete", "book": "a" },
+      { "do": "import", "book": "a", "chapters": [20], "contents": [20, 30] },
+      { "do": "delete", "book": "a", "question": { "whole": true, "keepsPlace": false } },
+      { "do": "import", "book": "a", "chapters": [20], "contents": [20, 30] }
+    ],
+    "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["20 unheard", "30 missing"], "continue": { "chapter": 20, "ms": 0 } }]
+  },
+  {
+    "name": "a deleted Book is not in the Library, and the other one with its title has no edition any more",
+    "steps": [
+      { "do": "import", "book": "a", "title": "Same", "chapters": [10, 20] },
+      { "do": "import", "book": "b", "title": "Same", "chapters": [10], "expect": { "result": "imported", "added": 1, "newBook": true, "twin": true } },
+      { "do": "delete", "book": "a", "question": { "whole": true, "keepsPlace": false } }
+    ],
+    "books": [{ "book": "b", "title": "Same", "heard": 0, "chapters": ["10 unheard", "20 missing", "30 missing"] }]
   },
   {
     "name": "Books that were never read are in the order they were imported",

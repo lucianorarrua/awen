@@ -8,7 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -19,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.awen.core.Book
@@ -118,8 +122,30 @@ class MainActivity : ComponentActivity() {
                     openBook = it.fingerprint
                     app.importer.dismiss()
                 },
+                delete = { deletion -> app.deleter.delete(deletion).also { tick++ } },
             ),
+            sounding = sounding(controller),
         )
+    }
+
+    /** The chapter in which the voice is speaking, if it is. */
+    @OptIn(UnstableApi::class)
+    @Composable
+    private fun sounding(player: Player?): String? {
+        // Held for a moment, as while a screen reader speaks, it is still sounding.
+        fun now() = player?.currentMediaItem?.mediaId?.takeIf { !Util.shouldShowPlayButton(player, false) }
+        var id by remember(player) { mutableStateOf(now()) }
+        DisposableEffect(player) {
+            val listener = object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    id = now()
+                }
+            }
+            player?.addListener(listener)
+            id = now()
+            onDispose { player?.removeListener(listener) }
+        }
+        return id
     }
 
     override fun onStart() {

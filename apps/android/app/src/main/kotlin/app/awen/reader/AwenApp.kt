@@ -17,6 +17,8 @@ class AwenApp : Application() {
         private set
     lateinit var sleep: Sleep
         private set
+    lateinit var deleter: Deleter
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -30,5 +32,7 @@ class AwenApp : Application() {
         saving = Saving(words.all.map { it.id }.toSet(), words::toggle)
         settings = SettingsStore(PreferencesStorage(this, "settings", "settings"))
         sleep = Sleep(PreferencesStorage(this, "sleep", "ended"))
+        deleter = Deleter(playbackStorage(this), library, sleep)
+        deleter.forgetLost()
     }
 }
