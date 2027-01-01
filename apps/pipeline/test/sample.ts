@@ -1,4 +1,5 @@
 import { writePackage } from "../src/book-package.ts";
+import { narrateChapter } from "../src/chapter.ts";
 import { toBook } from "../src/book.ts";
 import { epubReader } from "../src/epub/reader.ts";
 import { opusEncoder } from "../src/opus.ts";
@@ -41,10 +42,7 @@ export async function makeSample(path: string): Promise<void> {
   await writePackage(path, {
     book: full,
     allChapters,
-    chapters: allChapters.slice(0, 2),
+    chapters: new Map(await Promise.all(allChapters.slice(0, 2).map(async (chapter) => [chapter, await narrateChapter(chapter, silence, opusEncoder(process.env))] as const))),
     details: { language: "en", translationLanguage: "es", cover: await content.cover(), binding: "woven" },
-    narration: silence,
-    encode: opusEncoder(process.env),
-    onChapter() {},
   });
 }

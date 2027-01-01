@@ -1,0 +1,115 @@
+import { visibleCharacters, type Section } from "./book.ts";
+import type { Terminal } from "./choose.ts";
+import { asRanges } from "./chapter-numbers.ts";
+import { printable } from "./listing.ts";
+import type { FinishedChapter } from "./ports.ts";
+import type { TranslationRun } from "./translation.ts";
+
+/** How much is shown of a passage to listen to, or of a sentence without a full translation: characters of its text and of each difference, and how many of these. */
+const SHOWN = { text: 200, words: 60, differences: 8 };
+
+export type Failure = { chapter: Section; reason: string };
+
+export type Outcome = {
+  /** Where the package is, with its size in bytes. Undefined when this run wrote none. */
+  output: { path: string; size: number } | undefined;
+  /** Those that were asked for, in order. */
+  asked: Section[];
+  numberOf(chapter: Section): number;
+  /** Those that are in the package, whichever run made them. */
+  made: ReadonlyMap<Section, FinishedChapter>;
+  failures: Failure[];
+  translation: TranslationRun;
+  /** Why translating stopped, if it did. */
+  translationStopped: string | undefined;
+  /** How long this run took to place words, and to listen and say again, in milliseconds. */
+  took: { aligning: number; checking: number };
+  /** The command that continues from here. */
+  command: string;
+};
+
+/** Says what a run made, what it did not and why, and what is worth listening to. Returns whether something is left to do. */
+export function report({ output, asked, numberOf, made, failures, translation, translationStopped, took, command }: Outcome, stdout: Terminal["stdout"]): boolean {
+  const say = (text: string) => void stdout.write(text);
+  const named = (chapters: Section[]) => `${chapters.length === 1 ? "chapter" : "chapters"} ${asRanges(chapters.map(numberOf))}`;
+  const finished = asked.filter((chapter) => made.has(chapter));
+  const failed = new Set(failures.map(({ chapter }) => chapter));
+  const unreached = asked.filter((chapter) => !made.has(chapter) && !failed.has(chapter));
+  const untranslated = finished.filter((chapter) => translation.unfinished.has(chapter));
+
+  say(`\nMade ${finished.length} of ${asked.length} ${asked.length === 1 ? "chapter" : "chapters"}${finished.length ? `: ${asRanges(finished.map(numberOf))}` : ""}.\n`);
+  if (output) say(`Saved ${printable(output.path)} (${(output.size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\n`);
+  if (failures.length) say("These failed:\n");
+  for (const { chapter, reason } of failures) say(`\n  Chapter ${numberOf(chapter)}  ${printable(chapter.title)}\n    ${reason}${made.has(chapter) ? "\n    The package has it as an earlier run made it." : ""}\n`);
+  if (failures.length) say("\n");
+  if (unreached.length) say(`The run ended before ${named(unreached)}.\n`);
+  if (translationStopped) say(`Translating stopped: ${translationStopped}\n`);
+  if (untranslated.length) say(`Made without full translation: ${named(untranslated)}.\n`);
+  const left = failures.length > 0 || unreached.length > 0 || untranslated.length > 0 || translationStopped !== undefined;
+  if (left) say(`To do what is left, run:\n  ${printable(command)}\n`);
+
+  reportTranslation(translation, numberOf, say);
+  const chapters = finished.map((chapter) => ({ number: numberOf(chapter), findings: made.get(chapter)!.findings }));
+  if (chapters.length) {
+    reportWords(chapters, took.aligning, say);
+    reportPassages(chapters, took.checking, say);
+  }
+  return left;
+}
+
+type Say = (text: string) => void;
+type Found = { number: number; findings: FinishedChapter["findings"] }[];
+const count = (n: number): string => n.toLocaleString("en");
+const total = (chapters: Found, value: (findings: Found[number]["findings"]) => number): number => chapters.reduce((sum, { findings }) => sum + value(findings), 0);
+
+/** What translating used, and what it could not complete. */
+function reportTranslation({ requests, tokens, incomplete }: TranslationRun, numberOf: Outcome["numberOf"], say: Say): void {
+  if (requests) say(`Translated in ${requests} ${requests === 1 ? "request" : "requests"}, which read ${count(tokens.input)} tokens and wrote ${count(tokens.output)}.\n`);
+  if (!incomplete.length) return;
+  say(`${incomplete.length === 1 ? "This sentence is" : `These ${incomplete.length} sentences are`} not fully translated:\n`);
+  for (const { chapter, text, missing } of incomplete) {
+    say(`\n  Chapter ${numberOf(chapter)}  ${printable(clipped(text, SHOWN.text))}\n    ${missing ? `no meaning for ${printable(clipped(missing.map((word) => `"${word}"`).join(", "), SHOWN.text))}` : "no translation"}\n`);
+  }
+}
+
+/** How many words the reader cannot follow, and the sentences where that is because the aligner failed. */
+function reportWords(chapters: Found, aligningMs: number, say: Say): void {
+  const [words, unplaced] = [total(chapters, (one) => one.words), total(chapters, (one) => one.unplaced)];
+  const found = unplaced ? `${count(unplaced)} of ${count(words)} words ${unplaced === 1 ? "has" : "have"} no place in the audio.` : "Every word was placed in the audio.";
+  say(`\n${found}${aligningMs ? ` Aligning took ${clock(aligningMs)}.` : ""}\n`);
+  const unaligned = chapters.flatMap(({ number, findings }) => findings.unaligned.map((text) => ({ number, text })));
+  if (!unaligned.length) return;
+  say(`The aligner could not work with ${unaligned.length === 1 ? "this sentence" : `these ${unaligned.length} sentences`}:\n`);
+  for (const { number, text } of unaligned) say(`\n  Chapter ${number}  ${printable(clipped(text, SHOWN.text))}\n`);
+}
+
+/** Which passages a person should listen to, and where they are. */
+function reportPassages(chapters: Found, checkingMs: number, say: Say): void {
+  const [passages, redone] = [total(chapters, (one) => one.passages), total(chapters, (one) => one.redone)];
+  const share = ((100 * redone) / Math.max(passages, 1)).toLocaleString("en", { maximumFractionDigits: 1 });
+  say(`\n${redone} of ${passages} passages ${redone === 1 ? "was" : "were"} said again (${share}%).${checkingMs ? ` Listening and saying again took ${clock(checkingMs)}.` : ""}\n`);
+  const toListen = chapters.flatMap(({ number, findings }) => findings.toListen.map((one) => ({ number, ...one })));
+  if (!toListen.length) return say("Every passage was heard as it is written.\n");
+  say(`Listen to ${toListen.length === 1 ? "this passage, which was" : `these ${toListen.length} passages, which were`} still not heard as written:\n`);
+  for (const { number, at, text, differences } of toListen) {
+    const found = differences.slice(0, SHOWN.differences).map((one) => {
+      const [written, heard] = [clipped(one.written, SHOWN.words), clipped(one.heard, SHOWN.words)];
+      return !heard ? `"${written}" not heard` : !written ? `"${heard}" added` : `"${written}" heard as "${heard}"`;
+    });
+    const more = differences.length - found.length;
+    if (more) found.push(`and ${more} more`);
+    // Rounded down, so that going there never misses how it starts.
+    say(`\n  Chapter ${number} at ${clock(Math.floor(at) * 1000)}  ${printable(clipped(text, SHOWN.text))}\n    ${printable(found.join(", "))}\n`);
+  }
+}
+
+function clipped(text: string, most: number): string {
+  const start = visibleCharacters(text, most + 1);
+  return start.length > most ? `${start.slice(0, most).join("").trimEnd()}…` : text;
+}
+
+export function clock(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  const pair = (value: number) => `${value}`.padStart(2, "0");
+  return `${Math.floor(seconds / 3600)}:${pair(Math.floor(seconds / 60) % 60)}:${pair(seconds % 60)}`;
+}

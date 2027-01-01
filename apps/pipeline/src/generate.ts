@@ -1,27 +1,28 @@
 import { stat } from "node:fs/promises";
-import { basename, extname, resolve } from "node:path";
-import { alignedNarration, type AlignedChapter } from "./alignment.ts";
+import { basename, dirname, extname, resolve } from "node:path";
+import type { Writable } from "node:stream";
 import { checkDestination, writePackage } from "./book-package.ts";
-import { toBook, visibleCharacters, type Book, type Section } from "./book.ts";
+import { countWords, toBook, visibleCharacters, type Book, type Section } from "./book.ts";
+import { asRanges, numbersIn, type Chapters } from "./chapter-numbers.ts";
+import { chapterMaker } from "./chapter-maker.ts";
 import { savedAnswer } from "./choice.ts";
 import { CANCELLED, choose, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
+import { ROOM, stopwatch, USUAL, type Work } from "./estimate.ts";
+import { checkSpace } from "./files.ts";
 import { languageTag } from "./language.ts";
 import { heading, printable, rowsOf } from "./listing.ts";
-import { narrationWith, type Told } from "./narration.ts";
 import { checkEncoder, type Environment } from "./opus.ts";
-import { estimator } from "./progress-line.ts";
+import { duration } from "./progress-line.ts";
+import { clock, report, type Failure } from "./report.ts";
 import { namesIn } from "./spoken-words.ts";
-import { translate, type TranslationRun } from "./translation.ts";
-import { Refusal, Unsayable, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type Translator, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
-
-/** Chapters are counted from 1, among those that are narrated. Both ends are included. */
-export type ChapterRange = { first: number; last: number };
+import { translating } from "./translation.ts";
+import { Refusal, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type FinishedChapter, type Translator, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
 
 export type GenerateOptions = {
   translationLanguage: string;
   language: string | undefined;
-  chapters: ChapterRange[] | undefined;
+  chapters: Chapters | undefined;
   output: string | undefined;
   binding: string | undefined;
   /** For the chapters of this run. By default, the one chosen for the Book. */
@@ -29,10 +30,14 @@ export type GenerateOptions = {
 };
 
 type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode };
+type Io = Terminal & { stderr: Writable; env: Environment };
 
-/** Translates and narrates chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
-  const { stdin, stdout } = terminal;
+/**
+ * Translates and narrates chapters of an inspected book into a Book Package, which has each one as soon as it is done. Without
+ * a terminal or numbers, it only lists them. What belongs to one chapter fails only that one, since nobody may be watching.
+ */
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode }: Tools, terminal: Io): Promise<number> {
+  const { stdin, stdout, stderr } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
   const narrated = await chosenBefore(book, progress, path);
@@ -44,7 +49,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
     const rows = rowsOf(narrated, (stdout.columns ?? 140) - 6).map((row, i) => `${`${i + 1}`.padStart(4)}  ${row}`);
     stdout.write(`${heading(book)}\n\n`);
     if (!stdin.isTTY || !stdout.isTTY) {
-      stdout.write(`${rows.join("\n")}\n\nSay which chapters to generate, such as --chapters 1 or --chapters 1,3-5.\n`);
+      stdout.write(`${rows.join("\n")}\n\nSay which chapters to generate, such as --chapters 1 or --chapters 1,3-5, or --chapters all.\n`);
       return 0;
     }
     const answer = await choose(rows.map((row) => ({ row, chosen: false, disabled: false })), { question: "Which chapters should be generated?", enter: "generate", one: "chapter" }, terminal);
@@ -69,172 +74,161 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   // Before asking the language model, which uses up a limit, and the narration, which takes hours.
   await checkDestination(output);
   const cover = await content.cover();
-  if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
   const chapters = numbers.map((number) => narrated[number - 1]!);
+  const numbered = new Map(narrated.map((chapter, i) => [chapter, i + 1]));
+  const numberOf = (chapter: Section) => numbered.get(chapter)!;
+
+  const watch = await stopwatch(progress);
+  // From the whole Book, so that which chapters are generated changes nothing.
+  const names = namesIn(book.sections.flatMap(({ blocks }) => blocks.flat().map(({ text }) => text)));
+  const maker = chapterMaker({ model, transcriber, aligner, encode, progress, watch }, { fingerprint: book.fingerprint, voice: narrator, decoder }, names, stdout);
+  /** Made by this run or by an earlier one. */
+  const finished = new Map<Section, FinishedChapter>();
+  for (const chapter of chapters) {
+    const saved = await maker.saved(chapter);
+    if (saved) finished.set(chapter, saved);
+  }
+  // What the aligner could not work with is tried again in each run.
+  const toNarrate = new Set(chapters.filter((chapter) => !finished.has(chapter) || finished.get(chapter)!.findings.unaligned.length));
+  const clearLine = () => {
+    if (stdout.isTTY) stdout.write("\r\x1b[K");
+  };
+  const translation = await translating({
+    book,
+    chapters,
+    language,
+    translationLanguage: options.translationLanguage,
+    translator,
+    progress,
+    onProgress(done, of) {
+      if (stdout.isTTY) stdout.write(`\r\x1b[K  ${done} of ${of} sentences translated${done === of ? "\n" : ""}`);
+      else if (done === of || done % 25 === 0) stdout.write(`  ${done} of ${of} sentences translated\n`);
+    },
+  });
+
+  const { toSay, work } = await maker.expect([...toNarrate]);
+  const asking: Work = { by: translator.id, usual: USUAL.translating };
+  await progress.checkSpace(toSay * ROOM.passages);
+  await checkSpace(dirname(output), chapters.reduce((sum, { words }) => sum + words, 0) * ROOM.packages);
+  if (translation.left.length) await cleaningUp(() => translator.close(), () => translator.check());
+
+  if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
   warnAboutOthers(chosen, narrated, chapters, stdout);
   stdout.write(`Generating ${numbers.length} of ${narrated.length} chapters, read by ${narrator}${decoder === "full" ? " with the full decoder" : ""}.\n`);
+  if (toNarrate.size < chapters.length) stdout.write(`${chapters.length - toNarrate.size} of them ${chapters.length - toNarrate.size === 1 ? "was" : "were"} already narrated.\n`);
+  const time = watch.estimate([...work, [asking, translation.left.reduce((sum, { text }) => sum + countWords(text), 0)]]);
+  if (time) stdout.write(`This will take about ${duration(time)}.\n`);
+  if (toNarrate.size || translation.left.length) stdout.write(`Each chapter can be read as soon as it is done, from ${printable(output)}\n`);
+  if (translation.left.length) stdout.write(`${translator.notice}\nTranslating ${translation.left.length} ${translation.left.length === 1 ? "sentence" : "sentences"}.\n`);
 
-  // Before the narration, which takes hours: a limit or a missing login is found out in minutes.
-  const translation = await cleaningUp(
-    () => {
-      translator.close();
-      // What comes next may be an error, which would follow the progress on its line.
-      if (stdout.isTTY) stdout.write("\r\x1b[K");
-    },
-    () =>
-      translate({
-        book,
-        chapters,
-        language,
-        translationLanguage: options.translationLanguage,
-        translator,
-        progress,
-        onStart: (left) => stdout.write(`${translator.notice}\nTranslating ${left} ${left === 1 ? "sentence" : "sentences"}.\n`),
-        onProgress: (done, of) => {
-          if (stdout.isTTY) stdout.write(`\r\x1b[K  ${done} of ${of} sentences translated${done === of ? "\n" : ""}`);
-          else if (done === of || done % 25 === 0) stdout.write(`  ${done} of ${of} sentences translated\n`);
-        },
-      }),
-  );
-  reportTranslation(translation, narrated, stdout);
+  /** Asks for what is left of a chapter, and says whether it asked anything. */
+  async function translate(chapter: Section): Promise<boolean> {
+    const { requests: before, stopped: already } = translation.run();
+    const start = performance.now();
+    const words = await translation.chapter(chapter);
+    const { requests, stopped } = translation.run();
+    await watch.took(asking, { ms: performance.now() - start, words });
+    if (stopped && !already) {
+      clearLine();
+      translationStopped = reasonOf(stopped.error, stderr);
+      stderr.write(`Translating stopped, and the rest goes on without it: ${translationStopped}\n`);
+    }
+    return requests > before;
+  }
 
-  const line = estimator(chapters.flatMap(({ blocks }) => blocks.flat()), stdout);
-  const check = checkList();
-  const said = narrationWith(model, progress, { fingerprint: book.fingerprint, voice: narrator, decoder }, {
-    transcriber,
-    // From the whole Book, so that which chapters are generated changes nothing.
-    names: namesIn(book.sections.flatMap(({ blocks }) => blocks.flat().map(({ text }) => text))),
-    onPassage(passage) {
-      line.passage(passage);
-      check.passage(passage);
-    },
-  });
-  const closeSpeech = () => {
-    model.close();
-    transcriber.close();
+  const failures: Failure[] = [];
+  let translationStopped: string | undefined;
+  /** What the package has, once this run has written it. */
+  let packaged: ReadonlyMap<Section, FinishedChapter> = new Map();
+  const deliver = async () => {
+    await recordChapters([...finished.keys()], { narrator, decoder }, chosen, book.fingerprint, progress);
+    await writePackage(output, {
+      book,
+      allChapters: narrated,
+      chapters: finished,
+      details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
+      translationOf: translation.translationOf,
+    });
+    packaged = new Map(finished);
   };
-  const aligned: AlignedChapter[] = [];
-  const narration = alignedNarration(said, aligner, progress, book.fingerprint, {
-    // Both start again by themselves for the next chapter. All three at once may not fit in memory.
-    beforeAligning() {
-      closeSpeech();
-      line.modelClosed();
-    },
-    onProgress(done, of) {
-      if (stdout.isTTY) stdout.write(`\r\x1b[K  words of ${done} of ${of} passages placed`);
-      else if (!done) stdout.write(`  Placing the words of ${of} ${of === 1 ? "passage" : "passages"}.\n`);
-    },
-    onChapter: (chapter) => aligned.push(chapter),
-  });
-  let done = 0;
+
+  let ended: { error: unknown } | undefined;
   await cleaningUp(
     () => {
-      closeSpeech();
-      aligner.close();
+      translator.close();
+      maker.close();
       // What comes next may be an error, which would follow the progress on its line.
-      line.clear();
+      clearLine();
     },
-    () =>
-      writePackage(output, {
-        book,
-        allChapters: narrated,
-        chapters,
-        details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
-        narration,
-        translationOf: translation.translationOf,
-        encode,
-        onChapter: (chapter, durationMs) => {
-          line.clear();
-          check.chapter(narrated.indexOf(chapter) + 1);
-          stdout.write(`${`${narrated.indexOf(chapter) + 1}`.padStart(4)}  ${printable(chapter.title)}, ${clock(durationMs)}\n`);
-          done++;
-        },
-      }).catch((error: unknown) => {
-        throw error instanceof Unsayable ? new Unsayable(error.reason, ` of chapter ${numbers[done]}${error.where}`) : error;
-      }),
-  );
-  // Read again: hours may have passed, and another Narrator may have been chosen meanwhile.
-  const latest = (await progress.loadNarration(book.fingerprint)) ?? chosen;
-  const made = new Set(chapters.map(({ start }) => start));
-  const others = latest.chapters.filter(({ start }) => !made.has(start));
-  await progress.saveNarration(book.fingerprint, { ...latest, chapters: [...others, ...[...made].map((start) => ({ start, narrator, decoder }))] });
-  const { size } = await stat(output);
-  stdout.write(`Saved ${printable(output)} (${(size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\n`);
-  reportAlignment(aligned, numbers, stdout);
-  check.report(stdout);
-  return 0;
-}
-
-/** How much is shown of a passage to listen to, or of a sentence without a full translation: characters of its text and of each difference, and how many of these. */
-const SHOWN = { text: 200, words: 60, differences: 8 };
-
-function clipped(text: string, most: number): string {
-  const start = visibleCharacters(text, most + 1);
-  return start.length > most ? `${start.slice(0, most).join("").trimEnd()}…` : text;
-}
-
-/** What translating used, and what it could not complete. */
-function reportTranslation({ requests, tokens, incomplete }: TranslationRun, narrated: Section[], stdout: Terminal["stdout"]): void {
-  const count = (n: number) => n.toLocaleString("en");
-  if (requests) stdout.write(`Translated in ${requests} ${requests === 1 ? "request" : "requests"}, which read ${count(tokens.input)} tokens and wrote ${count(tokens.output)}.\n`);
-  if (!incomplete.length) return;
-  const numberOf = new Map(narrated.map((chapter, i) => [chapter, i + 1]));
-  stdout.write(`${incomplete.length === 1 ? "This sentence is" : `These ${incomplete.length} sentences are`} not fully translated:\n`);
-  for (const { chapter, text, missing } of incomplete) {
-    stdout.write(`\n  Chapter ${numberOf.get(chapter)}  ${printable(clipped(text, SHOWN.text))}\n    ${missing ? `no meaning for ${printable(clipped(missing.map((word) => `"${word}"`).join(", "), SHOWN.text))}` : "no translation"}\n`);
-  }
-  stdout.write("\n");
-}
-
-/** How many words the reader cannot follow, and the sentences where that is because the aligner failed. */
-function reportAlignment(chapters: AlignedChapter[], numbers: number[], stdout: Terminal["stdout"]): void {
-  const total = (value: (chapter: AlignedChapter) => number) => chapters.reduce((sum, chapter) => sum + value(chapter), 0);
-  const count = (n: number) => n.toLocaleString("en");
-  const [words, unplaced, ms] = [total((chapter) => chapter.words), total((chapter) => chapter.unplaced), total((chapter) => chapter.ms ?? 0)];
-  const found = unplaced ? `${count(unplaced)} of ${count(words)} words ${unplaced === 1 ? "has" : "have"} no place in the audio.` : "Every word was placed in the audio.";
-  stdout.write(`\n${found}${ms ? ` Aligning took ${clock(ms)}.` : ""}\n`);
-  const failed = chapters.flatMap((chapter, i) => chapter.failed.map((text) => ({ number: numbers[i], text })));
-  if (!failed.length) return;
-  stdout.write(`The aligner could not work with ${failed.length === 1 ? "this sentence" : `these ${failed.length} sentences`}:\n`);
-  for (const { number, text } of failed) stdout.write(`\n  Chapter ${number}  ${printable(clipped(text, SHOWN.text))}\n`);
-}
-
-/** Gathers what checking found, to say at the end which passages a person should listen to, and where they are. */
-function checkList() {
-  let [passages, redone, checkMs, seconds] = [0, 0, 0, 0];
-  let chapter: { at: number; told: Told }[] = [];
-  const toListen: { number: number; at: number; told: Told }[] = [];
-  return {
-    passage(told: Told) {
-      passages++;
-      if (told.takes > 1) redone++;
-      checkMs += told.checkMs;
-      if (told.differences.length) chapter.push({ at: seconds, told });
-      seconds += told.seconds;
-    },
-    /** The passages told since the last one were of this chapter. */
-    chapter(number: number) {
-      toListen.push(...chapter.map((one) => ({ number, ...one })));
-      [chapter, seconds] = [[], 0];
-    },
-    report(stdout: Terminal["stdout"]) {
-      const share = ((100 * redone) / Math.max(passages, 1)).toLocaleString("en", { maximumFractionDigits: 1 });
-      const took = checkMs ? ` Listening and saying again took ${clock(checkMs)}.` : "";
-      stdout.write(`\n${redone} of ${passages} passages ${redone === 1 ? "was" : "were"} said again (${share}%).${took}\n`);
-      if (!toListen.length) return void stdout.write("Every passage was heard as it is written.\n");
-      stdout.write(`Listen to ${toListen.length === 1 ? "this passage, which was" : `these ${toListen.length} passages, which were`} still not heard as written:\n`);
-      for (const { number, at, told } of toListen) {
-        const found = told.differences.slice(0, SHOWN.differences).map((one) => {
-          const [written, heard] = [clipped(one.written, SHOWN.words), clipped(one.heard, SHOWN.words)];
-          return !heard ? `"${written}" not heard` : !written ? `"${heard}" added` : `"${written}" heard as "${heard}"`;
-        });
-        const more = told.differences.length - found.length;
-        if (more) found.push(`and ${more} more`);
-        // Rounded down, so that going there never misses how it starts.
-        stdout.write(`\n  Chapter ${number} at ${clock(Math.floor(at) * 1000)}  ${printable(clipped(told.text, SHOWN.text))}\n    ${printable(found.join(", "))}\n`);
+    async () => {
+      for (const chapter of chapters) {
+        let changed = false;
+        let failed = false;
+        try {
+          changed = await translate(chapter);
+          if (toNarrate.has(chapter)) {
+            finished.set(chapter, await maker.make(chapter));
+            changed = true;
+          }
+        } catch (error) {
+          if (endsTheRun(error)) throw error;
+          clearLine();
+          const reason = reasonOf(error, stderr);
+          failures.push({ chapter, reason });
+          stderr.write(`Chapter ${numberOf(chapter)} failed: ${reason}\n`);
+          failed = true;
+        }
+        if (changed && finished.has(chapter)) await deliver();
+        clearLine();
+        if (!failed) stdout.write(`${`${numberOf(chapter)}`.padStart(4)}  ${printable(chapter.title)}, ${clock(finished.get(chapter)!.durationMs)}\n`);
       }
+      // Everything may have been done by earlier runs.
+      if (finished.size && !packaged.size) await deliver();
     },
-  };
+  ).catch((error: unknown) => (ended = { error }));
+
+  const size = packaged.size ? (await stat(output)).size : 0;
+  const left = report(
+    {
+      output: packaged.size ? { path: output, size } : undefined,
+      asked: chapters,
+      numberOf,
+      made: packaged,
+      failures,
+      translation: translation.run(),
+      translationStopped,
+      took: maker.took,
+      command: commandFor(path, numbers, narrated.length, options),
+    },
+    stdout,
+  );
+  if (ended) throw ended.error;
+  return left ? 1 : 0;
+}
+
+/** Without room to save anything, no other chapter would do better. Writing the package is not asked here: it always ends the run. */
+const endsTheRun = (error: unknown): boolean => ["ENOSPC", "EDQUOT", "EROFS"].includes((error as NodeJS.ErrnoException | undefined)?.code ?? "");
+
+/** What went wrong, as a person can read it. Something that nobody expected leaves its trace too. */
+function reasonOf(error: unknown, stderr: Writable): string {
+  if (error instanceof Refusal) return printable(error.message);
+  const { message, stack } = error instanceof Error ? error : new Error(String(error));
+  if (error instanceof Error && "syscall" in error) return printable(message);
+  stderr.write(`${stack}\n`);
+  return `something unexpected happened: ${printable(message)}`;
+}
+
+/** Keeps who read each chapter. What was saved is read again: hours may have passed, and another Narrator may have been chosen meanwhile. */
+async function recordChapters(made: Section[], how: { narrator: string; decoder: Decoder }, before: BookNarration, fingerprint: string, progress: Progress): Promise<void> {
+  const latest = (await progress.loadNarration(fingerprint)) ?? before;
+  const starts = new Set(made.map(({ start }) => start));
+  await progress.saveNarration(fingerprint, { ...latest, chapters: [...latest.chapters.filter(({ start }) => !starts.has(start)), ...[...starts].map((start) => ({ start, ...how }))] });
+}
+
+/** The same that was asked for, with the chapters that were chosen, so that it writes the same package. */
+function commandFor(path: string, numbers: number[], count: number, { translationLanguage, language, output, binding, decoder }: GenerateOptions): string {
+  const values = { "translate-to": translationLanguage, chapters: numbers.length === count ? "all" : asRanges(numbers), output, language, binding, decoder };
+  return ["awen generate", quoted(path), ...Object.entries(values).flatMap(([name, value]) => (value === undefined ? [] : [`--${name}`, quoted(value)]))].join(" ");
 }
 
 /** A Book should sound the same from one chapter to the next, so a change of Narrator is said. */
@@ -274,21 +268,6 @@ export async function chosenBefore({ fingerprint, sections }: Book, progress: Pr
 /** A path as it can be pasted in a shell. */
 const quoted = (path: string): string => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
 
-/** Reads a list such as `1,3-5`. */
-export function parseChapters(text: string): ChapterRange[] {
-  return text.split(",").map((part) => {
-    const [, from, to = from] = /^\s*(\d{1,6})(?:\s*-\s*(\d{1,6}))?\s*$/.exec(part) ?? [];
-    if (!from || Number(from) < 1 || Number(to) < Number(from)) throw new TypeError(`"${text}" does not say which chapters. Use numbers such as 2 or 1,3-5.`);
-    return { first: Number(from), last: Number(to) };
-  });
-}
-
-function numbersIn(ranges: ChapterRange[], count: number): number[] {
-  const last = Math.max(...ranges.map(({ last }) => last));
-  if (last > count) throw new Refusal(`There is no chapter ${last}: the book has ${count}. Leave out --chapters to see them.`);
-  return Array.from({ length: count }, (_, i) => i + 1).filter((number) => ranges.some(({ first, last }) => number >= first && number <= last));
-}
-
 /** Named after the EPUB and the chapters. Most systems take up to 255 bytes, and the draft needs some. */
 function defaultName(path: string, numbers: number[], count: number): string {
   const list = asRanges(numbers);
@@ -296,21 +275,4 @@ function defaultName(path: string, numbers: number[], count: number): string {
   let bytes = 0;
   const book = visibleCharacters(basename(path, extname(path))).filter((character) => (bytes += Buffer.byteLength(character)) <= 180);
   return `${book.join("")}${chapters}.awen`;
-}
-
-/** The opposite of `parseChapters`, for numbers in order. */
-function asRanges(numbers: number[]): string {
-  const ranges: ChapterRange[] = [];
-  for (const number of numbers) {
-    const previous = ranges.at(-1);
-    if (previous?.last === number - 1) previous.last = number;
-    else ranges.push({ first: number, last: number });
-  }
-  return ranges.map(({ first, last }) => (first === last ? `${first}` : `${first}-${last}`)).join(",");
-}
-
-function clock(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  const pair = (value: number) => `${value}`.padStart(2, "0");
-  return `${Math.floor(seconds / 3600)}:${pair(Math.floor(seconds / 60) % 60)}:${pair(seconds % 60)}`;
 }

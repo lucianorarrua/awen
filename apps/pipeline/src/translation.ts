@@ -12,7 +12,7 @@ const CONTEXT = 3;
 const TRIES = 3;
 /** How many requests the sentences of one may end up taking, split and asked again. */
 const REQUESTS = 10;
-/** How many requests in a row may give nothing that can be used, in one batch or in several, before the run stops. */
+/** How many requests in a row may give nothing that can be used, in one batch or in several, before no more is asked. */
 const WASTED = 20;
 
 /** Words that may be left without a meaning of their own, in English. Any other one that is left out is asked for again. */
@@ -33,13 +33,30 @@ type Asked = Sentence & {
   refused: boolean;
 };
 
+/** What was asked in a run, and what it could not complete. */
 export type TranslationRun = {
-  /** Of the sentence at a position. Undefined when the model gave none that fits. */
-  translationOf(at: number): ContextualTranslation | undefined;
-  /** The sentences that are not complete: without a translation at all, or with words that have none. */
-  incomplete: { chapter: Section; text: string; missing: string[] | undefined }[];
   requests: number;
   tokens: Tokens;
+  /** Why nothing more was asked before every sentence had its turn. Undefined when nothing went wrong. */
+  stopped: { error: unknown } | undefined;
+  /** The chapters that still have sentences to ask for, because of that. */
+  unfinished: Set<Section>;
+  /** The sentences of the other chapters that are not complete: without a translation at all, or with words that have none. */
+  incomplete: { chapter: Section; text: string; missing: string[] | undefined }[];
+};
+
+export type Translating = {
+  /** The sentences still to be asked for when the run started. */
+  left: Sentence[];
+  /**
+   * Asks for what is left of a chapter, and says how many words that was. Zero when there was nothing, or when the language
+   * model failed before: whatever makes it fail, asking again in the same run would only use more of its limit.
+   */
+  chapter(chapter: Section): Promise<number>;
+  /** Of the sentence at a position. Undefined when there is none that fits. */
+  translationOf(at: number): ContextualTranslation | undefined;
+  /** What was asked up to now. */
+  run(): TranslationRun;
 };
 
 type Job = {
@@ -50,15 +67,20 @@ type Job = {
   translationLanguage: string;
   translator: Translator;
   progress: Progress;
-  /** Told before the first request, and then as sentences are done. */
-  onStart(left: number): void;
+  /** Told as sentences are done, counting those of every chapter. */
   onProgress(done: number, of: number): void;
 };
 
-/** Translates the sentences of some chapters in context, and their words. What was already translated is not asked again. */
-export async function translate({ book, chapters, language, translationLanguage, translator, progress, onStart, onProgress }: Job): Promise<TranslationRun> {
+/** The language model will not answer any other request either. */
+class NoMore extends Error {}
+
+/**
+ * Translates the sentences of some chapters in context, and their words, one chapter at a time. What was already translated is
+ * not asked again. A failure of the language model ends the translating, and never rejects.
+ */
+export async function translating({ book, chapters, language, translationLanguage, translator, progress, onProgress }: Job): Promise<Translating> {
   const all: Asked[] = [];
-  const left: Asked[] = [];
+  const left = new Map<Section, Asked[]>();
   for (const chapter of chapters) {
     const first = all.length;
     for (const { at, text } of chapter.blocks.flat()) {
@@ -68,13 +90,28 @@ export async function translate({ book, chapters, language, translationLanguage,
       const best = saved && checked(saved.translation, saved.wordTranslations ?? [], words, language);
       const sentence: Asked = { at, text, key, chapter, words, before: all.slice(Math.max(all.length - CONTEXT, first)), tries: saved?.tries ?? 0, best, refused: false };
       all.push(sentence);
-      if (!saved || saved.tries !== undefined) left.push(sentence);
+      if (saved && saved.tries === undefined) continue;
+      const others = left.get(chapter);
+      if (others) others.push(sentence);
+      else left.set(chapter, [sentence]);
     }
   }
+  const asking = [...left.values()].flat();
+  const sentenceAt = new Map(all.map((sentence) => [sentence.at, sentence]));
 
   let requests = 0;
   const tokens: Tokens = { input: 0, output: 0 };
   let failure = "";
+  let stopped: { error: unknown } | undefined;
+  let done = 0;
+  /** How many requests in a row, up to the last one, gave nothing that can be used. */
+  let wasted = 0;
+  const stop = (error: unknown) => {
+    stopped = { error };
+    return new NoMore();
+  };
+  const nothing = () => new Refusal(`The language model gave no translation that could be used${failure ? `: ${failure}` : "."}`);
+
   /** What was answered for some sentences. Undefined when the request got no answer that can be used. */
   const ask = async (sentences: Asked[]): Promise<(Translated | undefined)[] | undefined> => {
     requests++;
@@ -94,22 +131,14 @@ export async function translate({ book, chapters, language, translationLanguage,
       add(tokens, answered.tokens);
       return answered.sentences;
     } catch (error) {
-      if (!(error instanceof UnusableAnswer)) throw error;
+      if (!(error instanceof UnusableAnswer)) throw stop(error);
       add(tokens, error.tokens);
       failure = error.message;
       return undefined;
     }
   };
-  const stop = () => new Refusal(`The language model gave no translation that could be used${failure ? `: ${failure}` : "."}`);
 
-  if (left.length) {
-    await translator.check();
-    onStart(left.length);
-  }
-  let done = 0;
-  /** How many requests in a row, up to the last one, gave nothing that can be used. */
-  let wasted = 0;
-  for (const batch of batchesOf(left)) {
+  async function askFor(batch: Asked[]): Promise<void> {
     let groups = [batch];
     let again: Asked[] = [];
     for (let asked = 0; asked < REQUESTS; asked++) {
@@ -124,7 +153,7 @@ export async function translate({ book, chapters, language, translationLanguage,
         // The same request would fail the same way. The first half goes first, so what is wrong in it is known by the second.
         const half = Math.ceil(group.length / 2);
         if (group.length > 1) groups.unshift(group.slice(0, half), group.slice(half));
-        else onProgress(++done, left.length);
+        else onProgress(++done, asking.length);
       } else {
         for (const [i, sentence] of group.entries()) {
           const answer = answers[i];
@@ -135,23 +164,40 @@ export async function translate({ book, chapters, language, translationLanguage,
           const finished = ++sentence.tries >= TRIES || best?.missing.length === 0;
           // Saved at once, complete or not: the next request may be the one that reaches the limit.
           if (best) await progress.saveTranslation(book.fingerprint, sentence.key, finished ? best.translation : { ...best.translation, tries: sentence.tries });
-          if (finished) onProgress(++done, left.length);
+          if (finished) onProgress(++done, asking.length);
           else again.push(sentence);
         }
       }
       if (useful) [wasted, failure] = [0, ""];
-      else if (++wasted === WASTED) throw stop();
+      else if (++wasted === WASTED) throw stop(nothing());
     }
-    for (const _ of [...groups.flat(), ...again]) onProgress(++done, left.length);
+    for (const _ of [...groups.flat(), ...again]) onProgress(++done, asking.length);
   }
-  if (left.length && !all.some(({ best }) => best)) throw stop();
 
-  const translations = new Map(all.map(({ at, best }) => [at, best?.translation]));
   return {
-    translationOf: (at) => translations.get(at),
-    incomplete: all.filter(({ best }) => !best || best.missing.length).map(({ chapter, text, best }) => ({ chapter, text, missing: best?.missing })),
-    requests,
-    tokens,
+    left: asking,
+    async chapter(chapter) {
+      const sentences = left.get(chapter);
+      if (!sentences || stopped) return 0;
+      try {
+        for (const batch of batchesOf(sentences)) await askFor(batch);
+      } catch (error) {
+        if (error instanceof NoMore) return 0;
+        throw error;
+      }
+      left.delete(chapter);
+      // Every sentence had its turn, and not one of the run has a translation.
+      if (!left.size && !all.some(({ best }) => best)) stop(nothing());
+      return sentences.reduce((sum, { words }) => sum + words.length, 0);
+    },
+    translationOf: (at) => sentenceAt.get(at)?.best?.translation,
+    run: () => ({
+      requests,
+      tokens,
+      stopped,
+      unfinished: new Set(left.keys()),
+      incomplete: all.filter(({ best, chapter }) => !left.has(chapter) && (!best || best.missing.length)).map(({ chapter, text, best }) => ({ chapter, text, missing: best?.missing })),
+    }),
   };
 }
 

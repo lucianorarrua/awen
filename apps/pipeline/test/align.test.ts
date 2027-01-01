@@ -85,21 +85,20 @@ test("needs the aligner before it generates", async () => {
   assert.equal((await requests(data)).asked.length, 0);
 });
 
-test("stops when the aligner does, and keeps what was said", async () => {
+test("fails only the chapter when the aligner stops, and keeps what was said", async () => {
   const { data, generate } = await ready();
   for (const fault of ["crash", "nonsense", "short"] as const) {
     await scriptAligner(data, { fault });
     const result = await generate();
     assert.equal(result.code, 1);
-    assert.match(result.err, /^The aligner .*What it said is in .*aligner\.log\. Run the same command again to continue\.\n$/);
+    assert.match(result.err, /^(Chapter [12] failed: The aligner .*What it said is in .*aligner\.log\. Run the same command again to continue\.\n){2}$/);
     assert.match(await readFile(layout(data).log, "utf8"), /on CPU/);
     assert.deepEqual(await ownFiles(data), []);
   }
   await scriptAligner(data, {});
   const said = (await requests(data)).asked.length;
   assert.equal((await generate()).code, 0);
-  // Only the second chapter, which was never reached.
-  assert.equal((await requests(data)).asked.length, said + 2);
+  assert.equal((await requests(data)).asked.length, said);
 });
 
 test("does not wait forever for an aligner that never ends", async () => {

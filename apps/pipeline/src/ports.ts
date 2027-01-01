@@ -1,4 +1,5 @@
 import type { Book } from "./book.ts";
+import type { Difference } from "./comparison.ts";
 
 /** Reads a file into its text, in reading order. */
 export interface BookReader {
@@ -132,6 +133,37 @@ export type BookNarration = {
   /** Chapters are known by where they start in the Book. */
   chapters: { start: number; narrator: string; decoder: Decoder }[];
 };
+
+/** A chapter read aloud, as a Book Package carries it, except for its Contextual Translations. */
+export type NarratedChapter = {
+  durationMs: number;
+  blocks: { type: "text"; sentences: NarratedSentence[] }[];
+  /** Which of its files is the audio. */
+  audio: string;
+  files: ChapterFile[];
+};
+/** Times are in milliseconds from the start of the chapter's audio. */
+export type NarratedSentence = { at: number; text: string; startMs: number; endMs: number; words: (Range & { startMs?: number; endMs?: number })[] };
+/** `path` is where it goes inside the package. It is only read when it is needed: a Book has hundreds of megabytes of them. */
+export type ChapterFile = { path: string; read(): Promise<Buffer> };
+
+/** Nothing of it has to be made again, and what a person should know about it is still known. */
+export type FinishedChapter = NarratedChapter & { findings: Findings };
+export type Findings = {
+  passages: number;
+  /** How many of them were said more than once. */
+  redone: number;
+  /** The passages that were still not heard as written, and where they start in the audio, in seconds. */
+  toListen: { at: number; text: string; differences: Difference[] }[];
+  words: number;
+  /** How many of them have no place in the audio. */
+  unplaced: number;
+  /** The sentences that the aligner could not work with. */
+  unaligned: string[];
+};
+
+/** How long some work took in earlier runs. */
+export type Speed = { ms: number; words: number };
 
 /** Turns one channel of samples into a file. */
 export type Encode = (samples: AsyncIterable<Int16Array>, sampleRate: number) => Promise<Buffer>;
@@ -269,6 +301,14 @@ export interface Progress {
   /** What a sentence means, so that it is only asked once. Undefined when it was not asked yet. */
   loadTranslation(fingerprint: string, key: string): Promise<SavedTranslation | undefined>;
   saveTranslation(fingerprint: string, key: string, translation: SavedTranslation): Promise<void>;
+  /** A chapter made by an earlier run, or by this one. Undefined when it was not finished, or not all of it is there. */
+  loadChapter(fingerprint: string, key: string): Promise<FinishedChapter | undefined>;
+  saveChapter(fingerprint: string, key: string, chapter: FinishedChapter): Promise<void>;
+  /** By what did the work. It is the same for every Book. Empty when nothing was measured yet. */
+  loadSpeeds(): Promise<Record<string, Speed>>;
+  saveSpeeds(speeds: Record<string, Speed>): Promise<void>;
+  /** Rejects with `Refusal` when there is no room to keep that many bytes more. */
+  checkSpace(bytes: number): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */

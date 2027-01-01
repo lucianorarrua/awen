@@ -50,7 +50,7 @@ test("every sentence and word is translated in its chapter, after saying where t
   assert.equal(result.err, "");
   assert.equal(result.code, 0);
   assert.match(result.out, /sent to Anthropic.*usage credits.*\nTranslating 5 sentences\.\n/);
-  assert.match(result.out, /Anthropic[^]*\nTranslating[^]* sentences translated\n[^]*Translated in[^]*\n +1 {2}One, /);
+  assert.match(result.out, /Anthropic[^]*\nTranslating[^]*\n +1 {2}One, [^]* sentences translated\n[^]*\n +2 {2}Two, [^]*Translated in/);
   assert.match(result.out, /Translated in 2 requests, which read 2,200 tokens and wrote 1,000\./);
   assert.doesNotMatch(result.out, /not fully translated/);
 
@@ -104,7 +104,7 @@ test("it does not start without a subscription", async () => {
   assert.deepEqual(await claude.calls(), []);
 });
 
-test("at the plan's limit it stops, says when it renews, and continues from there", async () => {
+test("at the plan's limit it stops translating, says when it renews, and continues from there", async () => {
   const { claude, generate, sentences } = await prepared();
   const limit = "You've hit your session limit · resets 3:45pm";
   await claude.plan({ replies: [{}, { result: { is_error: true, api_error_status: 429, result: limit, modelUsage: {} } }] });
@@ -118,7 +118,7 @@ test("at the plan's limit it stops, says when it renews, and continues from ther
   assert.equal((await sentences()).filter((one) => one.translation).length, 5);
 });
 
-test("an answer from another model stops the run, and nothing of it is kept", async () => {
+test("an answer from another model stops the translating, and nothing of it is kept", async () => {
   const { claude, data, generate } = await prepared();
   const usage = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
   await claude.plan({ replies: [{ result: { modelUsage: { "claude-opus-5-6": usage } } }] });
@@ -222,7 +222,7 @@ const many = (count: number) => bookOf(Object.fromEntries(Array.from({ length: c
 /** An answer without any of the sentences. */
 const nothing: Reply = { sentences: { 1: null, 2: null } };
 
-test("answers that never fit stop the run after twenty requests, and what came before is kept", async () => {
+test("answers that never fit stop the translating after twenty requests, and what came before is kept", async () => {
   const { claude, data, generate } = await prepared(many(9), "1-9");
   await claude.plan({ replies: [{}, ...Array(40).fill(nothing)] });
   const result = await generate();
@@ -232,7 +232,7 @@ test("answers that never fit stop the run after twenty requests, and what came b
   assert.equal((await translations(data)).length, 2);
 });
 
-test("small batches that are refused stop the run after twenty requests", async () => {
+test("small batches that are refused stop the translating after twenty requests", async () => {
   const { claude, generate } = await prepared(many(9), "1-9");
   // All but the first chapter. Each takes three requests: both sentences, and then one by one.
   await claude.plan({ flagged: "Part [2-9]|said [2-9] " });
@@ -262,7 +262,7 @@ test("refused sentences of several chapters, all that is left, do not stop the n
   assert.deepEqual(asked(await claude.calls()).slice(before), [["Something forbidden."], ["Another forbidden thing."]]);
 });
 
-test("a run that gets nothing it can use stops, without asking for the same again", async () => {
+test("a run that gets nothing it can use says so, without asking for the same again", async () => {
   const { claude, generate } = await prepared();
   const none: Reply = { result: { subtype: "error_max_structured_output_retries", is_error: true, structured_output: null } };
   await claude.plan({ replies: Array(20).fill(none) });
@@ -356,7 +356,7 @@ test("in a terminal, an error does not follow the progress on its line", async (
   await claude.plan({ replies: [{}, { result: { is_error: true, api_error_status: 429, result: "You've hit your limit", modelUsage: {} } }] });
   const result = await generate({}, { keys: [] });
   assert.equal(result.code, 1);
-  assert.match(result.out, /3 of 5 sentences translated\r\x1b\[K$/);
+  assert.match(result.out, /3 of 5 sentences translated\r\x1b\[K/);
 });
 
 test("of a very long sentence without a full translation it shows the start", async () => {

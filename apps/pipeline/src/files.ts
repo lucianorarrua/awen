@@ -1,7 +1,7 @@
-import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type Progress, type SavedTranslation, type WordTimes } from "./ports.ts";
+import { DECODERS, Refusal, UnreadableChoice, type BookNarration, type Choice, type FinishedChapter, type Progress, type SavedTranslation, type Speed, type WordTimes } from "./ports.ts";
 import { readWav, wav } from "./wav.ts";
 
 const CHOICE_VERSION = 1;
@@ -28,6 +28,8 @@ export function progressIn(folder: string): Progress {
   const heardOf = (fingerprint: string, key: string, transcriber: string) => pathOf(fingerprint, join("passages", `${key}.${transcriber.replace(/\W+/g, "-")}.txt`));
   const translationOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("translations", `${key}.json`));
   const wordTimesOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("words", `${key}.json`));
+  const chapterOf = (fingerprint: string, key: string, file: string) => pathOf(fingerprint, join("chapters", key, file));
+  const speeds = join(folder, "speeds.json");
   return {
     saveBook: (book) => saveJson(pathOf(book.fingerprint, "book.json"), book),
     saveChoice: (fingerprint, sections) => saveJson(pathOf(fingerprint, "choice.json"), { version: CHOICE_VERSION, sections }),
@@ -47,16 +49,49 @@ export function progressIn(folder: string): Progress {
     },
     saveWordTimes: (fingerprint, key, times) => saveJson(wordTimesOf(fingerprint, key), times.map((time) => time ?? null)),
     async loadTranslation(fingerprint, key) {
-      const content = await readIfThere(translationOf(fingerprint, key));
       // One that cannot be read is asked for again.
-      try {
-        return content && (JSON.parse(content.toString("utf8")) as SavedTranslation);
-      } catch {
-        return undefined;
-      }
+      return parsed<SavedTranslation>(await readIfThere(translationOf(fingerprint, key)));
     },
     saveTranslation: (fingerprint, key, translation) => saveJson(translationOf(fingerprint, key), translation),
+    async loadChapter(fingerprint, key) {
+      const saved = parsed<SavedChapter>(await readIfThere(chapterOf(fingerprint, key, "chapter.json")));
+      if (!saved) return undefined;
+      const files = saved.files.map(({ path, bytes }) => ({ path, bytes, place: chapterOf(fingerprint, key, path) }));
+      for (const { place, bytes } of files) if ((await stat(place).catch(() => undefined))?.size !== bytes) return undefined;
+      return { ...saved, files: files.map(({ path, place }) => ({ path, read: () => readFile(place) })) };
+    },
+    async saveChapter(fingerprint, key, chapter) {
+      const files: SavedChapter["files"] = [];
+      for (const { path, read } of chapter.files) {
+        const content = await read();
+        await saveFile(chapterOf(fingerprint, key, path), content);
+        files.push({ path, bytes: content.length });
+      }
+      // Last, because it is what says that the chapter is finished.
+      await saveJson(chapterOf(fingerprint, key, "chapter.json"), { ...chapter, files } satisfies SavedChapter);
+    },
+    loadSpeeds: async () => parsed<Record<string, Speed>>(await readIfThere(speeds)) ?? {},
+    saveSpeeds: (value) => saveJson(speeds, value),
+    checkSpace: (bytes) => checkSpace(folder, bytes),
   };
+}
+
+type SavedChapter = Omit<FinishedChapter, "files"> & { files: { path: string; bytes: number }[] };
+
+/** Undefined when it cannot be read, for what can be worked out again. */
+function parsed<Value>(content: Buffer | undefined): Value | undefined {
+  try {
+    return content && (JSON.parse(content.toString("utf8")) as Value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Rejects when a folder has no room for that many bytes. */
+export async function checkSpace(folder: string, bytes: number): Promise<void> {
+  const { bavail, bsize } = await statfs(folder);
+  const inGb = (amount: number) => (amount / 1e9).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+  if (bavail * bsize < bytes) throw new Refusal(`This needs about ${inGb(bytes)} GB in ${folder}, and only ${inGb(bavail * bsize)} GB are free.`);
 }
 
 /** Whether every one of some files is there. */

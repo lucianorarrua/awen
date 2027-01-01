@@ -5,6 +5,9 @@ import { resembles, soundKey, soundsOf, wordsOf, type SpokenWord } from "./spoke
  * so a word only differs when it could not be that way of writing the same sounds.
  */
 
+/** Goes up when the same text and what was heard could be judged differently, here or in `spoken-words.ts`: finished chapters are then checked again. */
+export const COMPARISON = 1;
+
 /** A run of words that do not match, as written and as heard. One side is empty when words were added or left out. */
 export type Difference = { written: string; heard: string; /** How many words are wrong. */ words: number };
 
