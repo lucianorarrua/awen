@@ -11,9 +11,10 @@ import { main } from "../src/main.ts";
 import { layout } from "../src/zonos3/layout.ts";
 import type { Release } from "../src/setup.ts";
 import { layout as transcriber } from "../src/parakeet/layout.ts";
+import { layout as aligner } from "../src/fusealign/layout.ts";
 import { tempFolder } from "./run.ts";
 
-const contents: Record<string, string> = { "backbone.gguf": "the backbone of the model", "voices/a.npy": "a voice", "full.gguf": "the full decoder", "hear.gguf": "the transcriber" };
+const contents: Record<string, string> = { "backbone.gguf": "the backbone of the model", "voices/a.npy": "a voice", "full.gguf": "the full decoder", "hear.gguf": "the transcriber", "place.gguf": "the aligner" };
 const asked: [string, string | undefined][] = [];
 let damaged = false;
 const server = createServer((request, response) => {
@@ -32,6 +33,7 @@ const fileAt = (path: string) => ({ path, size: contents[path]!.length, sha256: 
 const release: Release = {
   voice: { filesAt, files: ["backbone.gguf", "voices/a.npy", "full.gguf"].map(fileAt), repository: "https://example.org/model", commit: "abc", submodules: ["ggml"] },
   transcriber: { filesAt, files: ["hear.gguf"].map(fileAt), repository: "https://example.org/runtime", commit: "def", submodules: [] },
+  aligner: { filesAt, files: ["place.gguf"].map(fileAt), repository: "https://example.org/aligner", commit: "ghi", submodules: ["ggml/ggml"] },
 };
 
 /** Programs that note how they were called and leave what the real ones would. */
@@ -41,7 +43,7 @@ async function tools(names = ["git", "cmake", "cargo", "c++", "ffmpeg"], cargo =
   const does: Record<string, string> = {
     git: `case "$3" in checkout) mkdir -p "$2/assets/laci_heads" && : > "$2/assets/laci_heads/zonos3_mini_heads.json";; esac`,
     cargo: `echo '${cargo}'`,
-    cmake: `case "$1" in --build) if [ "$4" = zonos3-server ]; then : > "$2/zonos3-server"; else mkdir -p "$2/bin" && : > "$2/bin/$4"; fi;; *) mkdir -p "$4";; esac`,
+    cmake: `case "$1" in --build) if [ "$4" != audiocpp_server ]; then : > "$2/$4"; else mkdir -p "$2/bin" && : > "$2/bin/$4"; fi;; *) mkdir -p "$4";; esac`,
   };
   for (const name of names) await writeFile(join(folder, name), `#!/bin/sh\necho "${name} $*" >> '${log}'\nPATH=/usr/bin:/bin\n${does[name] ?? ""}\n`, { mode: 0o755 });
   return { path: folder, calls: async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter((call) => call && call !== "cargo --version") };
@@ -57,17 +59,19 @@ async function setup(data: string, path: string, ...args: string[]): Promise<{ c
   return { code, out, err };
 }
 
-test("gets the voice and the transcriber, builds their servers, and does nothing twice", async () => {
+test("gets the voice, the transcriber and the aligner, builds what runs them, and does nothing twice", async () => {
   const data = await tempFolder();
   const { path, calls } = await tools();
   asked.length = 0;
   const result = await setup(data, path);
   assert.equal(result.err, "");
-  assert.match(result.out, /The voice model is set up in .*: 2 files, 0 MB, all complete, and the server\./);
-  assert.match(result.out, /The transcriber model is set up in .*: 1 file, 0 MB, all complete, and the server\./);
+  assert.match(result.out, /The voice model is set up in .*: 2 files, 0 MB, all complete, and its program\./);
+  assert.match(result.out, /The transcriber model is set up in .*: 1 file, 0 MB, all complete, and its program\./);
+  assert.match(result.out, /The aligner model is set up in .*: 1 file, 0 MB, all complete, and its program\./);
+  assert.equal(await readFile(join(aligner(data).models, "place.gguf"), "utf8"), "the aligner");
   assert.equal(await readFile(join(transcriber(data).models, "hear.gguf"), "utf8"), "the transcriber");
   assert.equal(await readFile(join(layout(data).models, "voices/a.npy"), "utf8"), "a voice");
-  assert.deepEqual(asked.map(([file]) => file), ["backbone.gguf", "voices/a.npy", "hear.gguf"]);
+  assert.deepEqual(asked.map(([file]) => file), ["backbone.gguf", "voices/a.npy", "hear.gguf", "place.gguf"]);
   const done = await calls();
   assert.ok(done.some((call) => call.includes("fetch --depth 1 https://example.org/model abc")));
   assert.ok(done.some((call) => call.endsWith("submodule update --init --depth 1 --force -- ggml")));
@@ -75,14 +79,18 @@ test("gets the voice and the transcriber, builds their servers, and does nothing
   assert.ok(done.some((call) => call.includes("fetch --depth 1 https://example.org/runtime def")));
   assert.ok(done.some((call) => call.includes("-DAUDIOCPP_MODELS=parakeet_tdt")));
   assert.ok(done.some((call) => /^cmake --build .* --target audiocpp_server/.test(call)));
-  assert.equal(done.filter((call) => call.includes("submodule")).length, 1);
+  assert.ok(done.some((call) => call.includes("fetch --depth 1 https://example.org/aligner ghi")));
+  assert.ok(done.some((call) => call.endsWith("submodule update --init --depth 1 --force -- ggml/ggml")));
+  assert.ok(done.some((call) => /^cmake -S \S+\/ggml -B .* -DBUILD_SHARED_LIBS=OFF$/.test(call)));
+  assert.ok(done.some((call) => /^cmake --build .* --target fusealign-cli/.test(call)));
+  assert.equal(done.filter((call) => call.includes("submodule")).length, 2);
 
   assert.equal((await setup(data, path)).code, 0);
-  assert.equal(asked.length, 3);
+  assert.equal(asked.length, 4);
   assert.deepEqual(await calls(), done);
 
   await setup(data, path, "--full-decoder");
-  assert.deepEqual(asked.map(([file]) => file).slice(3), ["full.gguf"]);
+  assert.deepEqual(asked.map(([file]) => file).slice(4), ["full.gguf"]);
 });
 
 test("continues an interrupted download, and replaces what is not whole", async () => {

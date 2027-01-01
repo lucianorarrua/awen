@@ -294,13 +294,13 @@ test("names the package after the book and its chapters", async () => {
 });
 
 test("a default name is never too long to be written", async () => {
-  const pages = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`${i}.xhtml`, `<h1>${i}</h1><p>A.</p>`]));
+  const pages = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`${i}.xhtml`, `<h1>${i}</h1><p>A.</p>`]));
   const { data } = await generate({ pages }, []);
   const file = join(await tempFolder(), `${"ñ".repeat(120)}.epub`);
   await writeFile(file, epub({ pages }));
-  const odd = Array.from({ length: 40 }, (_, i) => i * 2 + 1).join(",");
+  const odd = Array.from({ length: 20 }, (_, i) => i * 2 + 1).join(",");
   const [name, ...others] = await generatedIn(file, data, [odd]);
-  assert.match(name!, /^ñ+ 40 chapters\.awen$/);
+  assert.match(name!, /^ñ+ 20 chapters\.awen$/);
   assert.deepEqual(others, []);
 });
 

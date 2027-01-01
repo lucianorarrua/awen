@@ -4,10 +4,10 @@ A Book is read aloud by a speech model on the laptop, [ZONOS3-Mini](../adr/0007-
 
 ## Setting up
 
-`setup` gets the voice model, and the transcriber that [checks what it says](#checking-what-was-said), from where they are published, and builds the programs that run them. It is done once, and keeps everything in the data folder. The transcriber is [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), run by [audio.cpp](https://github.com/0xShug0/audio.cpp).
+`setup` gets the voice model, the transcriber that [checks what it says](#checking-what-was-said) and the aligner that [places each word](#placing-the-words), from where they are published, and builds the programs that run them. It is done once, and keeps everything in the data folder. The transcriber is [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), run by [audio.cpp](https://github.com/0xShug0/audio.cpp). The aligner is [FuseAlign multilingual v2](https://huggingface.co/Zyphra/zyphra-fusealign-v2), run by [its own program](https://github.com/Zyphra/fusealign-multilingual).
 
-- It downloads about 2 GB: the voice model, its small decoder, the codes of its English voices and the transcriber (0.9 GB). `--full-decoder` adds the full decoder, another 2.2 GB.
-- It then gets the source of the two servers and builds them, which takes several minutes. That needs `git`, a C++ compiler, Rust's `cargo` 1.88 or later, `cmake` (or [uv](https://docs.astral.sh/uv), which provides it) and `ffmpeg`. It names everything that is missing, or too old in the case of `cargo`, before it downloads anything.
+- It downloads about 2.5 GB: the voice model, its small decoder, the codes of its English voices, the transcriber (0.9 GB) and the aligner (0.5 GB). `--full-decoder` adds the full decoder, another 2.2 GB.
+- It then gets the source of the three programs and builds them, which takes several minutes. That needs `git`, a C++ compiler, Rust's `cargo` 1.88 or later, `cmake` (or [uv](https://docs.astral.sh/uv), which provides it) and `ffmpeg`. It names everything that is missing, or too old in the case of `cargo`, before it downloads anything.
 - Every file is checked against its size and its SHA-256, so a later run says whether they are still whole and gets again only what is not. The exception is a damaged full decoder: without `--full-decoder` it is not downloaded again, and `setup` finishes the rest, says so and gives the command that gets it. A download that was interrupted continues where it stopped.
 - The versions of the models and of the sources are fixed, so the same command always gets the same voice.
 
@@ -37,7 +37,7 @@ The Narrator is kept in `narration.json`, in the Book's folder, with who read ea
 
 ## Passages
 
-Each sentence is a passage: the model says it on its own. So where every sentence starts and ends is known, and where each word is said is not.
+Each sentence is a passage: the model says it on its own. So where every sentence starts and ends is known exactly, and only its words have to be [looked for](#placing-the-words).
 
 - The silence that the model leaves around a passage is cut, and a pause follows: 0.3 seconds, or 0.6 after the last sentence of a paragraph, heading and so on.
 - A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, the voice could not say the sentence: nothing of it is kept, and it is said again with another seed, up to 3 tries in all. When none works, `narrator` or `generate` stops and says how the sentence starts, and `generate` also its chapter. Any other failure of the model stops it at once.
@@ -83,3 +83,15 @@ These are the same and still count as a difference, so the sentence is said agai
 - A small raised number and its name, such as "x²" and "x squared".
 
 Any other word that is added, left out or changed is a difference.
+
+## Placing the words
+
+The voice does not say when it says each word. So once all the sentences of a chapter are said and checked, the aligner listens to each one, knowing its text, and finds where each word starts and ends. Samples for choosing the Narrator are not aligned.
+
+- It is given each [word](book-package.md#a-chapter) with the signs that touch it, such as "dear!”". What is written together and holds several words, such as "added—at", is cut where each one starts.
+- The start and the end of a sentence are those of its passage, whatever the aligner says.
+- A word that the aligner does not find has no start or end. Its place is never guessed from the words around it. The aligner seldom notices that a word was not said, so a word with a place may still be one that the voice left out: [checking](#checking-what-was-said) is what finds those.
+- Two words that share up to 50 ms meet in the middle. When they share more, or the second starts before the first, one of them is wrong and neither keeps its place. A word up to 50 ms outside its sentence is brought inside, and one further out has no place. Nor has one shorter than 2 ms.
+- A sentence that the aligner cannot work with leaves its words without a place, and the run goes on. An aligner that stops, or answers something else, ends the run. What was done is kept.
+- The voice and the transcriber are closed while it works, and start again for the next chapter, so that they are never all in memory. The audio of the chapter is, at about 320 MB for each hour.
+- What it found is kept in the data folder, named after the sound, the words and the version of the aligner, and saved every 30 sentences. So running again looks only for what is missing and for the sentences it could not work with.

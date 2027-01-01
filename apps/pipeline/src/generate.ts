@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
+import { alignedNarration, type AlignedChapter } from "./alignment.ts";
 import { checkDestination, writePackage } from "./book-package.ts";
 import { toBook, visibleCharacters, type Book, type Section } from "./book.ts";
 import { savedAnswer } from "./choice.ts";
@@ -12,7 +13,7 @@ import { checkEncoder, type Environment } from "./opus.ts";
 import { estimator } from "./progress-line.ts";
 import { namesIn } from "./spoken-words.ts";
 import { translate, type TranslationRun } from "./translation.ts";
-import { Refusal, Unsayable, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type Translator, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
+import { Refusal, Unsayable, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type Translator, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
 
 /** Chapters are counted from 1, among those that are narrated. Both ends are included. */
 export type ChapterRange = { first: number; last: number };
@@ -27,10 +28,10 @@ export type GenerateOptions = {
   decoder: Decoder | undefined;
 };
 
-type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; translator: Translator; encode: Encode };
+type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode };
 
 /** Translates and narrates chapters of an inspected book into a Book Package. Without a terminal or numbers, it only lists them. */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, translator, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode }: Tools, terminal: Terminal & { env: Environment }): Promise<number> {
   const { stdin, stdout } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
@@ -61,6 +62,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   const decoder = options.decoder ?? chosen.decoder;
   await model.check(language, decoder);
   await transcriber.check();
+  await aligner.check();
   await checkEncoder(terminal.env);
 
   const output = resolve(options.output ?? defaultName(path, numbers, narrated.length));
@@ -98,7 +100,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
 
   const line = estimator(chapters.flatMap(({ blocks }) => blocks.flat()), stdout);
   const check = checkList();
-  const narration = narrationWith(model, progress, { fingerprint: book.fingerprint, voice: narrator, decoder }, {
+  const said = narrationWith(model, progress, { fingerprint: book.fingerprint, voice: narrator, decoder }, {
     transcriber,
     // From the whole Book, so that which chapters are generated changes nothing.
     names: namesIn(book.sections.flatMap(({ blocks }) => blocks.flat().map(({ text }) => text))),
@@ -107,11 +109,27 @@ export async function generate(path: string, options: GenerateOptions, { reader,
       check.passage(passage);
     },
   });
+  const closeSpeech = () => {
+    model.close();
+    transcriber.close();
+  };
+  const aligned: AlignedChapter[] = [];
+  const narration = alignedNarration(said, aligner, progress, book.fingerprint, {
+    // Both start again by themselves for the next chapter. All three at once may not fit in memory.
+    beforeAligning: closeSpeech,
+    onProgress(done, of) {
+      if (stdout.isTTY) stdout.write(`\r\x1b[K  words of ${done} of ${of} passages placed`);
+      else if (!done) stdout.write(`  Placing the words of ${of} ${of === 1 ? "passage" : "passages"}.\n`);
+    },
+    onChapter: (chapter) => aligned.push(chapter),
+  });
   let done = 0;
   await cleaningUp(
     () => {
-      model.close();
-      transcriber.close();
+      closeSpeech();
+      aligner.close();
+      // What comes next may be an error, which would follow the progress on its line.
+      line.clear();
     },
     () =>
       writePackage(output, {
@@ -139,6 +157,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   await progress.saveNarration(book.fingerprint, { ...latest, chapters: [...others, ...[...made].map((start) => ({ start, narrator, decoder }))] });
   const { size } = await stat(output);
   stdout.write(`Saved ${printable(output)} (${(size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\n`);
+  reportAlignment(aligned, numbers, stdout);
   check.report(stdout);
   return 0;
 }
@@ -162,6 +181,19 @@ function reportTranslation({ requests, tokens, incomplete }: TranslationRun, nar
     stdout.write(`\n  Chapter ${numberOf.get(chapter)}  ${printable(clipped(text, SHOWN.text))}\n    ${missing ? `no meaning for ${printable(clipped(missing.map((word) => `"${word}"`).join(", "), SHOWN.text))}` : "no translation"}\n`);
   }
   stdout.write("\n");
+}
+
+/** How many words the reader cannot follow, and the sentences where that is because the aligner failed. */
+function reportAlignment(chapters: AlignedChapter[], numbers: number[], stdout: Terminal["stdout"]): void {
+  const total = (value: (chapter: AlignedChapter) => number) => chapters.reduce((sum, chapter) => sum + value(chapter), 0);
+  const count = (n: number) => n.toLocaleString("en");
+  const [words, unplaced, ms] = [total((chapter) => chapter.words), total((chapter) => chapter.unplaced), total((chapter) => chapter.ms ?? 0)];
+  const found = unplaced ? `${count(unplaced)} of ${count(words)} words ${unplaced === 1 ? "has" : "have"} no place in the audio.` : "Every word was placed in the audio.";
+  stdout.write(`\n${found}${ms ? ` Aligning took ${clock(ms)}.` : ""}\n`);
+  const failed = chapters.flatMap((chapter, i) => chapter.failed.map((text) => ({ number: numbers[i], text })));
+  if (!failed.length) return;
+  stdout.write(`The aligner could not work with ${failed.length === 1 ? "this sentence" : `these ${failed.length} sentences`}:\n`);
+  for (const { number, text } of failed) stdout.write(`\n  Chapter ${number}  ${printable(clipped(text, SHOWN.text))}\n`);
 }
 
 /** Gathers what checking found, to say at the end which passages a person should listen to, and where they are. */

@@ -22,6 +22,16 @@ type Server = {
   timeLimit?: number;
 };
 
+/** Starts a program that runs a model, in a way that leaves the laptop usable. What it says goes to a log. */
+export function startModel(program: string, args: string[], env: Environment, log: string): ChildProcess {
+  const output = openSync(log, "w");
+  // Waiting threads sleep instead of spinning.
+  const child = spawn(program, args, { env: { OMP_WAIT_POLICY: "passive", ...env }, stdio: ["ignore", output, output] });
+  closeSync(output);
+  if (child.pid) setPriority(child.pid, 10);
+  return child;
+}
+
 /** A model's own server on this computer, which starts the first time it is needed. */
 export function localServer({ program, args, ready, env, log, name, timeLimit }: Server) {
   let url: Promise<string> | undefined;
@@ -29,14 +39,10 @@ export function localServer({ program, args, ready, env, log, name, timeLimit }:
 
   async function start(): Promise<string> {
     const port = await freePort();
-    const output = openSync(log, "w");
-    // Waiting threads sleep instead of spinning, which leaves the laptop usable.
-    child = spawn(program, await args(port), { env: { OMP_WAIT_POLICY: "passive", ...env }, stdio: ["ignore", output, output] });
-    closeSync(output);
+    child = startModel(program, await args(port), env, log);
     let failed: Error | undefined;
     child.on("error", (error) => (failed = error));
     await Promise.race([once(child, "spawn"), once(child, "error")]).catch(() => {});
-    if (child.pid) setPriority(child.pid, 10);
     const address = `http://127.0.0.1:${port}`;
     for (const started = Date.now(); Date.now() - started < 180_000; await sleep(50)) {
       if (failed || child.exitCode !== null || child.signalCode !== null) break;

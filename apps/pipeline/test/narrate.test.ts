@@ -119,10 +119,9 @@ test("narrates each sentence with the Narrator, all of them equally loud", async
   const { index, chapters, files } = await openPackage(output);
   const samples = await decoded(files.get(index.contents[0]!.chapter!.audio)!);
   const sentences = chapters[0]!.blocks.flatMap((block) => block.sentences);
-  for (const { startMs, endMs, words, text } of sentences) {
+  for (const { startMs, endMs, text } of sentences) {
     const level = loudness(samples.subarray(startMs * 48, endMs * 48), 48_000);
     assert.ok(Math.abs(level + 20) < 1, `${text} is at ${level}`);
-    assert.ok(words.every((word) => word.startMs === undefined));
   }
   // The silence that the model left around is gone, and a pause follows, longer after a paragraph.
   const [heading, first, second] = sentences as [(typeof sentences)[0], (typeof sentences)[0], (typeof sentences)[0]];
@@ -149,7 +148,8 @@ test("continues where it stopped, without saying anything twice", async () => {
   assert.equal((await generate(["--chapters", "1,2"])).code, 0);
   const { starts, asked } = await requests(data);
   assert.equal(asked.length, texts.length);
-  assert.equal(starts.length, 2);
+  // Once in the first run, and once for each chapter of the second, since it is closed to align the one before.
+  assert.equal(starts.length, 3);
 });
 
 test("says a very long sentence in pieces that are still one passage", async () => {
