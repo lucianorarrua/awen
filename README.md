@@ -62,7 +62,7 @@ node apps/pipeline/src/cli.ts inspect book.epub
 
 This shows the sections of a book and lets you choose which to narrate. What it keeps goes to `~/.local/share/awen`, or to the folder in `AWEN_DATA_DIR`. [What it does in detail](docs/spec/inspect.md).
 
-The voice is [ZONOS3-Mini](https://huggingface.co/Zyphra/ZONOS3-Mini), which runs on the laptop with no graphics card. [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) checks what it says, and passages that do not match the text are said again. Set both up once, which downloads about 2 GB and builds their servers. It needs `git`, a C++ compiler, [Rust](https://rustup.rs) and `cmake` or [uv](https://docs.astral.sh/uv):
+The voice is [ZONOS3-Mini](https://huggingface.co/Zyphra/ZONOS3-Mini), which runs on the laptop with no graphics card. [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) checks what it says, and passages that do not match the text are said again. [FuseAlign](https://huggingface.co/Zyphra/zyphra-fusealign-v2) finds where each word is said. Set them up once, which downloads about 2.5 GB and builds the programs that run them. It needs `git`, a C++ compiler, [Rust](https://rustup.rs) and `cmake` or [uv](https://docs.astral.sh/uv):
 
 ```sh
 node apps/pipeline/src/cli.ts setup

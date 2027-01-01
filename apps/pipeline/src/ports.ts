@@ -97,6 +97,26 @@ export interface Transcriber {
   close(): void;
 }
 
+/** Finds where each word is in what was said. */
+export interface Aligner {
+  /** Changes whenever it could place the same words elsewhere. */
+  readonly id: string;
+  /** Rejects with `Refusal` when it is not set up, so that a long job fails before it starts. */
+  check(): Promise<void>;
+  /**
+   * One answer for each clip, in the same order, and undefined for one that it could not work with. Rejects with
+   * `Refusal` when it does not answer for all of them.
+   */
+  align(clips: ToAlign[]): Promise<(WordTimes | undefined)[]>;
+  /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
+  close(): void;
+}
+
+/** One channel of speech, and each of its words as it is written there, with the signs that touch it. */
+export type ToAlign = { samples: Int16Array; sampleRate: number; tokens: string[] };
+/** One for each token, in seconds and as the aligner says them, which may overlap. Undefined when it did not find it. */
+export type WordTimes = ({ start: number; end: number } | undefined)[];
+
 export type Voice = { name: string; description: string; suggestedFor?: "nonfiction" | "novels" };
 
 /** What turns the model's output into sound: the full one is slightly clearer and about three times slower. */
@@ -243,6 +263,9 @@ export interface Progress {
   /** What a transcriber heard in a saved passage, so that it listens only once. */
   loadHeard(fingerprint: string, key: string, transcriber: string): Promise<string | undefined>;
   saveHeard(fingerprint: string, key: string, transcriber: string, text: string): Promise<void>;
+  /** Where the words of a passage are, so that they are only looked for once. Undefined when they were not yet. */
+  loadWordTimes(fingerprint: string, key: string): Promise<WordTimes | undefined>;
+  saveWordTimes(fingerprint: string, key: string, times: WordTimes): Promise<void>;
   /** What a sentence means, so that it is only asked once. Undefined when it was not asked yet. */
   loadTranslation(fingerprint: string, key: string): Promise<SavedTranslation | undefined>;
   saveTranslation(fingerprint: string, key: string, translation: SavedTranslation): Promise<void>;

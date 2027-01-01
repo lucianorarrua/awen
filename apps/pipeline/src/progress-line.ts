@@ -5,10 +5,10 @@ import type { Terminal } from "./choose.ts";
 const EVERY_MS = 30_000;
 
 /**
- * Says how many passages are done and how long is left, from how fast the ones of this run were said, leaving out the first.
+ * Says how many passages are done and how long is left, from how fast the ones of this run were said, leaving out those that wait for the model to start.
  * In a terminal it writes over its own line.
  */
-export function estimator(sentences: { text: string }[], stdout: Terminal["stdout"], now = () => performance.now()): { passage(told: Pick<Told, "characters" | "ms">): void; clear(): void } {
+export function estimator(sentences: { text: string }[], stdout: Terminal["stdout"], now = () => performance.now()): { passage(told: Pick<Told, "characters" | "ms">): void; clear(): void; /** The next one said will wait for it to start again. */ modelClosed(): void } {
   let left = sentences.reduce((sum, { text }) => sum + text.length, 0);
   let [done, characters, spent] = [0, 0, 0];
   let written = -Infinity;
@@ -18,12 +18,13 @@ export function estimator(sentences: { text: string }[], stdout: Terminal["stdou
   };
   return {
     clear,
+    modelClosed: () => void (started = false),
     passage({ characters: length, ms }) {
       done++;
       left -= length;
       // What had already been said takes no time, so it says nothing about how fast the rest will go.
       if (ms === undefined) return;
-      // The first one said also waits for the model to start, which only happens once.
+      // The first one said also waits for the model to start.
       if (!started) {
         started = true;
         return;

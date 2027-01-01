@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { allThere } from "../files.ts";
 import type { Environment } from "../opus.ts";
 import { Refusal, Unheard, type Transcriber } from "../ports.ts";
-import { localServer } from "../server.ts";
+import { localServer, threads } from "../server.ts";
 import { wav } from "../wav.ts";
 import { layout } from "./layout.ts";
 import { PARAKEET, WEIGHTS } from "./release.ts";
@@ -27,9 +26,8 @@ export function parakeet(dataFolder: string, env: Environment, timeLimit = TIME_
     program: paths.server,
     args(port) {
       const model = { id: "asr", family: "parakeet_tdt", task: "asr", mode: "offline", path: weights };
-      // Half the threads of the laptop, which are its cores, as the voice uses.
       // At once, like the clip below, so that being stopped cannot leave it behind.
-      writeFileSync(paths.serverConfig, JSON.stringify({ host: "127.0.0.1", port, backend: "cpu", threads: Math.max(Math.floor(availableParallelism() / 2), 1), models: [model] }));
+      writeFileSync(paths.serverConfig, JSON.stringify({ host: "127.0.0.1", port, backend: "cpu", threads: threads(), models: [model] }));
       return ["--config", paths.serverConfig];
     },
     ready: "/v1/models",

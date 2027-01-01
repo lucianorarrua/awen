@@ -1,6 +1,6 @@
 # Generating chapters
 
-`generate <book.epub> --translate-to <language>` translates and narrates chapters of a Book into one [Book Package](book-package.md). The Book has to be [inspected](inspect.md) first, because its chapters are the sections that the person chose to narrate. The voice and the transcriber have to be [set up](narration.md#setting-up), and the Narrator [chosen](narration.md#choosing-the-narrator).
+`generate <book.epub> --translate-to <language>` translates and narrates chapters of a Book into one [Book Package](book-package.md). The Book has to be [inspected](inspect.md) first, because its chapters are the sections that the person chose to narrate. The voice, the transcriber and the aligner have to be [set up](narration.md#setting-up), and the Narrator [chosen](narration.md#choosing-the-narrator).
 
 ## Choosing chapters
 
@@ -20,9 +20,9 @@ Chapters are numbered from 1, counting only what is narrated.
 
 ## What it does
 
-First it checks that the package can be written where it goes, and that `ffmpeg`, which writes its audio, is there. Then the chapters are [translated](#translating). After that the Narrator reads them, [sentence by sentence](narration.md#passages), and each passage is [checked against its text](narration.md#checking-what-was-said). It shows how many passages are done and about how long is left, going by how long those of this run took, except the first, which also waits for the model to start. Then each chapter as it is done, with its length, and at the end where the package is and its size.
+First it checks that the package can be written where it goes, and that `ffmpeg`, which writes its audio, is there. Then the chapters are [translated](#translating). After that the Narrator reads them, [sentence by sentence](narration.md#passages), and each passage is [checked against its text](narration.md#checking-what-was-said). When all the passages of a chapter are said, [each word is placed](narration.md#placing-the-words) in its audio. It shows how many passages are done and about how long is left, going by how long those of this run took, except the first of each chapter, which also waits for the model to start. That does not count placing the words, whose progress is shown apart when a chapter gets there. Then each chapter as it is done, with its length, and at the end where the package is and its size.
 
-After that it says how many passages were said again, their share, and how long transcribing and saying again took in this run. Then it lists the passages a person should listen to, those that still differ: for each, the chapter, where it starts in the chapter's audio, rounded down to the second, its text, and which words were added, not heard or heard as others. Of a very long passage it shows the start, and the first of its differences.
+After that it says whether every word has a place in the audio, or how many have none, and how long aligning took in this run, and lists the sentences that the aligner could not work with. It also says how many passages were said again, their share, and how long transcribing and saying again took in this run. Then it lists the passages a person should listen to, those that still differ: for each, the chapter, where it starts in the chapter's audio, rounded down to the second, its text, and which words were added, not heard or heard as others. Of a very long passage it shows the start, and the first of its differences.
 
 When chapters generated before were read by another Narrator, and are not among those of this run, it warns and lists them. An existing package with the same name is replaced, but only once the new one is complete: when something fails or the command is stopped, the old one stays as it was and nothing else is left behind. What was already translated and the passages that were already said are kept, so running it again continues from there.
 
@@ -56,10 +56,10 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | There is no chapter with that number | how many there are |
 | No Narrator was chosen | to choose it first, and the command for it |
 | The Narrator that was chosen is not a voice of the model any more | which one it is, to choose another, and the command for it |
-| The voice or the transcriber is not set up, or a file is missing | to run `setup` |
+| The voice, the transcriber or the aligner is not set up, or a file is missing | to run `setup` |
 | The full decoder is asked for and is not there | its size, and the command that gets it |
 | The Book is not in English | that only English can be narrated for now |
-| A model stops, or cannot say or hear a sentence | what happened, with how the sentence starts when it could not be said, or where to read it |
+| A model stops or gives an answer that makes no sense, or the voice or the transcriber cannot say or hear a sentence | what happened, with how the sentence starts when it could not be said, or where to read it |
 | Claude Code is not installed, or is not on a subscription | that, and how to sign in |
 | The plan's limit is reached | when it renews, as Claude Code says it, and to run the same command again |
 | Another model than the one asked for answers | which one, and nothing of that answer is kept |

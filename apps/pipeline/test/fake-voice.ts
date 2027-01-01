@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { BACKBONE, DECODER_FILES, VOICES, voiceCodes } from "../src/zonos3/release.ts";
 import { layout } from "../src/zonos3/layout.ts";
 import { layout as transcriber } from "../src/parakeet/layout.ts";
+import { layout as aligner } from "../src/fusealign/layout.ts";
+import { WEIGHTS as ALIGNER_WEIGHTS } from "../src/fusealign/release.ts";
 import { WEIGHTS } from "../src/parakeet/release.ts";
 
 /**
@@ -103,6 +105,51 @@ export async function listened(data: string): Promise<{ text: string; seed: numb
   return text.split("\n").filter(Boolean).map((line) => JSON.parse(line));
 }
 
+/**
+ * Answers as the real aligner did when it was tried: a line for each clip with every word, in seconds, and exit code 1
+ * when a clip fails, which has an `error` instead. It gives every word the same time, and the clip whose first word is in
+ * `fails` fails. Words in `unplaced` get the time the real one makes up for them. A file called `fault` makes it stop,
+ * leave out a clip, answer something else, or never end.
+ */
+const ALIGNER = `#!${process.execPath}
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const folder = join(__dirname, "..");
+const args = process.argv.slice(2);
+const after = (name) => args[args.indexOf(name) + 1];
+const script = existsSync(join(folder, "script.json")) ? JSON.parse(readFileSync(join(folder, "script.json"))) : {};
+console.error("fusealign-cli: on CPU");
+if (script.fault === "crash") process.exit(1);
+if (script.fault === "silence") return console.error("as process " + process.pid), setInterval(() => {}, 1000);
+const rows = readFileSync(after("--batch"), "utf8").split("\\n").filter(Boolean).map((line) => JSON.parse(line));
+appendFileSync(join(folder, "aligned.jsonl"), JSON.stringify({ args, tokens: rows.map(({ tokens }) => tokens) }) + "\\n");
+let failed = false;
+const answers = rows.map(({ clip_id, audio, tokens }) => {
+  const sound = readFileSync(audio);
+  if (tokens.some((token) => !token || /\\s/.test(token))) throw new Error("tokens must be non-empty strings without whitespace");
+  if (tokens[0] === script.fails) {
+    failed = true;
+    return { clip_id, error: "out of memory" };
+  }
+  const each = (sound.length - 44) / 2 / sound.readUInt32LE(24) / tokens.length;
+  const words = tokens.map((word, i) => ({ end: (i + 1) * each, placed: word !== script.unplaced, presence: word === script.unplaced ? 0.01 : 0.99, start: i * each, word }));
+  return { clip_id, words: script.fault === "nonsense" ? words.slice(1) : words };
+});
+if (script.fault === "short") answers.pop();
+writeFileSync(after("-o"), answers.map((answer) => JSON.stringify(answer) + "\\n").join(""));
+process.exit(failed ? 1 : 0);
+`;
+
+/** How the fake aligner behaves. */
+export type AlignerScript = { fails?: string; unplaced?: string; fault?: "crash" | "silence" | "nonsense" | "short" };
+export const scriptAligner = (data: string, script: AlignerScript): Promise<void> => writeFile(join(aligner(data).folder, "script.json"), JSON.stringify(script));
+
+/** What the aligner was run with each time. */
+export async function alignments(data: string): Promise<{ args: string[]; tokens: string[][] }[]> {
+  const text = await readFile(join(aligner(data).folder, "aligned.jsonl"), "utf8").catch(() => "");
+  return text.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+}
+
 /** A table of two rows of ten 32-bit integers, as NumPy writes it. */
 function codes(): Buffer {
   const header = "{'descr': '<i4', 'fortran_order': False, 'shape': (2, 10), }".padEnd(117) + "\n";
@@ -111,7 +158,7 @@ function codes(): Buffer {
   return Buffer.concat([start, Buffer.from(header), Buffer.from(Int32Array.from({ length: 20 }, (_, i) => i).buffer)]);
 }
 
-/** Puts in a data folder what `setup` would, with the server above and empty weights. */
+/** Puts in a data folder what `setup` would, with the programs above and empty weights. */
 export async function installVoice(data: string, { fullDecoder = false } = {}): Promise<void> {
   const paths = layout(data);
   await mkdir(join(paths.models, "voices", "English"), { recursive: true });
@@ -126,6 +173,11 @@ export async function installVoice(data: string, { fullDecoder = false } = {}): 
   await mkdir(join(hearing.models, WEIGHTS, ".."), { recursive: true });
   await writeFile(hearing.server, TRANSCRIBER, { mode: 0o755 });
   await writeFile(join(hearing.models, WEIGHTS), "");
+  const placing = aligner(data);
+  await mkdir(placing.build, { recursive: true });
+  await mkdir(placing.models, { recursive: true });
+  await writeFile(placing.program, ALIGNER, { mode: 0o755 });
+  await writeFile(join(placing.models, ALIGNER_WEIGHTS), "");
 }
 
 export type Request = { args?: string[]; text: string; seed: number; decoder: string; speaker_reference_codes: number[][] };

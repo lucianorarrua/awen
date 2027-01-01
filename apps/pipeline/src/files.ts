@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type Progress, type SavedTranslation } from "./ports.ts";
+import { DECODERS, UnreadableChoice, type BookNarration, type Choice, type Progress, type SavedTranslation, type WordTimes } from "./ports.ts";
 import { readWav, wav } from "./wav.ts";
 
 const CHOICE_VERSION = 1;
@@ -27,6 +27,7 @@ export function progressIn(folder: string): Progress {
   }
   const heardOf = (fingerprint: string, key: string, transcriber: string) => pathOf(fingerprint, join("passages", `${key}.${transcriber.replace(/\W+/g, "-")}.txt`));
   const translationOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("translations", `${key}.json`));
+  const wordTimesOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("words", `${key}.json`));
   return {
     saveBook: (book) => saveJson(pathOf(book.fingerprint, "book.json"), book),
     saveChoice: (fingerprint, sections) => saveJson(pathOf(fingerprint, "choice.json"), { version: CHOICE_VERSION, sections }),
@@ -40,6 +41,11 @@ export function progressIn(folder: string): Progress {
     savePassage: (fingerprint, key, samples, sampleRate) => saveFile(passageOf(fingerprint, key), wav(samples, sampleRate)),
     loadHeard: async (fingerprint, key, transcriber) => (await readIfThere(heardOf(fingerprint, key, transcriber)))?.toString("utf8"),
     saveHeard: (fingerprint, key, transcriber, text) => saveFile(heardOf(fingerprint, key, transcriber), text),
+    async loadWordTimes(fingerprint, key) {
+      const content = await readIfThere(wordTimesOf(fingerprint, key));
+      return content && parseWordTimes(content.toString("utf8"));
+    },
+    saveWordTimes: (fingerprint, key, times) => saveJson(wordTimesOf(fingerprint, key), times.map((time) => time ?? null)),
     async loadTranslation(fingerprint, key) {
       const content = await readIfThere(translationOf(fingerprint, key));
       // One that cannot be read is asked for again.
@@ -81,6 +87,16 @@ function parseChoice(text: string): Choice | undefined {
     const { version, sections } = JSON.parse(text);
     const valid = (section: Choice[number]) => Number.isInteger(section.start) && Number.isInteger(section.end) && typeof section.narrate === "boolean";
     return version === CHOICE_VERSION && sections.every(valid) ? sections : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Undefined when it cannot be read, and then they are looked for again. */
+function parseWordTimes(text: string): WordTimes | undefined {
+  try {
+    const times = JSON.parse(text) as (NonNullable<WordTimes[number]> | null)[];
+    return times.every((time) => time === null || (Number.isFinite(time.start) && Number.isFinite(time.end))) ? times.map((time) => time ?? undefined) : undefined;
   } catch {
     return undefined;
   }
