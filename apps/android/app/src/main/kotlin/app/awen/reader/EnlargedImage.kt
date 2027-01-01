@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,10 +103,17 @@ internal class Zoom {
 
     val fitted get() = scale <= 1.001f
 
-    /** Zooms [times] around a point of the room, and moves by [pan]. It never leaves an empty edge that it could fill. */
-    fun change(point: Offset, pan: Offset, times: Float) = show((scale * times).coerceIn(1f, MOST), point, pan)
+    /** Counts what moved it. What is still gliding stops when something else does. */
+    private var moves = 0
 
-    private fun show(to: Float, point: Offset, pan: Offset) {
+    /** The zoom that it glides to, or has. */
+    private var goal = 1f
+
+    /** Zooms [times] around a point of the room, and moves by [pan]. It never leaves an empty edge that it could fill. */
+    fun change(point: Offset, pan: Offset, times: Float) {
+        moves++
+        val to = (scale * times).coerceIn(1f, MOST)
+        goal = to
         val from = point - Offset(room.width / 2, room.height / 2)
         moved = within(to, from + (moved - from) * (to / scale) + pan)
         scale = to
@@ -118,18 +126,22 @@ internal class Zoom {
     }
 
     /** From fitted to [NEAR] around this point, and back from any other. */
-    suspend fun toggle(point: Offset) = glide(if (fitted) NEAR else 1f, point)
+    suspend fun toggle(point: Offset) = glide(if (goal <= 1.001f) NEAR else 1f, point)
 
     /** A step in or out around the middle, for who cannot pinch. */
-    suspend fun step(times: Float) = glide((scale * times).coerceIn(1f, MOST), Offset(room.width / 2, room.height / 2))
+    suspend fun step(times: Float) = glide((goal * times).coerceIn(1f, MOST), Offset(room.width / 2, room.height / 2))
 
     private suspend fun glide(to: Float, point: Offset) {
+        val mine = ++moves
+        goal = to
         val (from, start) = scale to moved
         val middle = point - Offset(room.width / 2, room.height / 2)
         val end = within(to, middle + (start - middle) * (to / from))
         Animatable(0f).animateTo(1f, tween(GLIDE_MS, easing = TURN_EASING)) {
-            scale = lerp(from, to, value)
-            moved = lerp(start, end, value)
+            if (moves == mine) {
+                scale = lerp(from, to, value)
+                moved = lerp(start, end, value)
+            }
         }
     }
 
@@ -295,9 +307,10 @@ private fun Whole(image: Image, reading: Reading, zoom: Zoom, modifier: Modifier
         val room = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val fits = with(density) {
             val around = 2 * 16.dp.toPx()
-            val its = image.pixels() ?: Size(4f, 3f)
+            val known = image.pixels() ?: (pixels as? Pixels.Here)?.whole
+            val its = known ?: UNKNOWN
             // A small one is not blown up until nothing can be told in it.
-            val most = if (image.pixels() == null) Float.MAX_VALUE else 2.dp.toPx()
+            val most = if (known == null) Float.MAX_VALUE else 2.dp.toPx()
             its * minOf(most, (room.width - around).coerceAtLeast(1f) / its.width, (room.height - around).coerceAtLeast(1f) / its.height)
         }
         zoom.room = room
@@ -307,7 +320,7 @@ private fun Whole(image: Image, reading: Reading, zoom: Zoom, modifier: Modifier
                 Modifier.fillMaxSize().drawBehind {
                     val shown = fits * zoom.scale
                     val corner = Offset((size.width - shown.width) / 2, (size.height - shown.height) / 2)
-                    image(its.bitmap, corner + zoom.moved, shown)
+                    image(its.bitmap, Rect(corner + zoom.moved, shown))
                 },
             )
             Pixels.Unreadable -> Text(stringResource(R.string.image_unreadable), Modifier.padding(16.dp), color = palette.ink, style = words(15f, 23f))

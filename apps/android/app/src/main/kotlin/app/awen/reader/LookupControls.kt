@@ -114,14 +114,17 @@ internal class LookupControls(
         drop(focusSentence = false)
         closeChoices()
         state.enlarged = place
+        state.imageTakesFocus = meant
     }
 
     /** Takes it away, and gives the focus back to what it came from. */
     fun closeImage() {
         val place = state.enlarged ?: return
         state.enlarged = null
-        val sentence = page().sentenceOf(place)
-        if (sentence != null) focusTo = sentence else focusToPicture = place
+        if (state.imageTakesFocus) {
+            val sentence = page().sentenceOf(place)
+            if (sentence != null) focusTo = sentence else focusToPicture = place
+        }
         goOn()
     }
 

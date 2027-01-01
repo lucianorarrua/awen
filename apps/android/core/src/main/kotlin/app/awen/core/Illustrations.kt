@@ -114,9 +114,7 @@ internal object BlockSerializer : JsonContentPolymorphicSerializer<Block>(Block:
 }
 
 /** What a chapter has on the page. The paths of its images start in [folder]. */
-class ChapterPage(val blocks: List<Block>, val folder: File) {
-    val paragraphs: List<List<Sentence>> get() = blocks.paragraphs()
-}
+class ChapterPage(val blocks: List<Block>, val folder: File)
 
 /** The sentences of each block of text. */
 fun List<Block>.paragraphs(): List<List<Sentence>> = filterIsInstance<Block.Text>().map { it.sentences }
@@ -223,7 +221,9 @@ private fun Script.shown(length: Int, start: (Int) -> Int, end: (Int) -> Int): S
 fun List<Script>.shownIn(text: String, to: (Int) -> Int = { it }): List<ShownScript> {
     if (isEmpty()) return emptyList()
     val length = text.codePointCount(0, text.length)
-    fun offset(point: Int) = to(text.offsetByCodePoints(0, point))
+    val offsets = IntArray(length + 1)
+    for (point in 1..length) offsets[point] = text.offsetByCodePoints(offsets[point - 1], 1)
+    fun offset(point: Int) = to(offsets[point])
     return mapNotNull { it.shown(length, ::offset, ::offset) }
 }
 
@@ -233,7 +233,7 @@ fun Sentence.read(nameOf: (Image) -> String): String {
     val shown = Shown(this)
     val names = shown.images.associate { it.at to nameOf(it.image) }
     val pieces = shown.scripts.mapNotNull { piece ->
-        voiced(shown.text.substring(piece.from, piece.to), piece.raised)?.let { piece.from to (piece.to to it) }
+        voiced(shown.text, piece)?.let { piece.from to (piece.to to it) }
     }.toMap()
     return buildString {
         var at = 0
@@ -248,7 +248,7 @@ fun Sentence.read(nameOf: (Image) -> String): String {
                     val next = shown.text.getOrNull(at + 1)
                     if (next != null && (next == Shown.IMAGE || next.isLetterOrDigit())) append(' ')
                 }
-                at in shown.gaps -> if (!last().isWhitespace()) append(' ')
+                at in shown.gaps -> if (isNotEmpty() && !last().isWhitespace()) append(' ')
                 else -> append(shown.text[at])
             }
             at = piece?.first ?: (at + 1)
@@ -258,18 +258,29 @@ fun Sentence.read(nameOf: (Image) -> String): String {
 
 /** What a screen reader says of a text with raised and lowered pieces: with the characters that exist for them. */
 fun readOf(text: String, scripts: List<Script>): String {
-    val read = StringBuilder(text)
-    for (piece in scripts.shownIn(text).sortedByDescending { it.from }) {
-        voiced(text.substring(piece.from, piece.to), piece.raised)?.let { read.replace(piece.from, piece.to, it) }
+    if (scripts.isEmpty()) return text
+    return buildString {
+        var at = 0
+        for (piece in scripts.shownIn(text).sortedBy { it.from }) {
+            // No text is raised twice.
+            if (piece.from < at) continue
+            append(text, at, piece.from)
+            append(voiced(text, piece) ?: text.substring(piece.from, piece.to))
+            at = piece.to
+        }
+        append(text, at, text.length)
     }
-    return read.toString()
 }
 
 /** Null when there is not one for each: some raised and the rest not would say something else. */
-private fun voiced(text: String, raised: Boolean): String? {
-    val plain = if (raised) RAISED else LOWERED
-    val small = if (raised) RAISED_SIGNS else LOWERED_SIGNS
-    return text.map { char -> small.getOrNull(plain.indexOf(if (char == '−') '-' else char)) ?: return null }.joinToString("")
+private fun voiced(text: String, piece: ShownScript): String? {
+    val plain = if (piece.raised) RAISED else LOWERED
+    val small = if (piece.raised) RAISED_SIGNS else LOWERED_SIGNS
+    return buildString {
+        for (i in piece.from until piece.to) {
+            append(small.getOrNull(plain.indexOf(if (text[i] == '−') '-' else text[i])) ?: return null)
+        }
+    }
 }
 
 // Only digits, signs and the letters that mathematics uses. The other raised letters are phonetic signs, which voices skip.
@@ -285,7 +296,10 @@ class Grid(table: Block.Table) {
     class Placed(val cell: Cell, val row: Int, val column: Int, val rows: Int, val columns: Int)
 
     /** The fewest rows together that no cell goes across the edge of. [cells] count their rows from the first of them. */
-    class Band(val rows: Int, val cells: List<Placed>, /** What a screen reader says. */ val reads: String)
+    class Band(val rows: Int, val cells: List<Placed>, says: () -> String) {
+        /** What a screen reader says. It is worked out for the rows in sight, since it has all their headings again. */
+        val reads by lazy(says)
+    }
 
     /** From the first row to the last, without those that have nothing. */
     val bands: List<Band>
@@ -293,7 +307,7 @@ class Grid(table: Block.Table) {
     val columns: Int
 
     init {
-        val placed = mutableListOf<Placed>()
+        val wide = mutableListOf<Placed>()
         // The row where each column is free again.
         val free = IntArray(MAX_COLUMNS)
         table.rows.forEachIndexed { r, row ->
@@ -304,19 +318,31 @@ class Grid(table: Block.Table) {
                 if (column == MAX_COLUMNS) break
                 val rows = cell.rows.coerceIn(1, table.rows.size - r)
                 val columns = cell.columns.coerceIn(1, MAX_COLUMNS - column)
-                placed += Placed(cell, r, column, rows, columns)
+                wide += Placed(cell, r, column, rows, columns)
                 free.fill(r + rows, column, column + columns)
                 column += columns
             }
         }
-        columns = placed.maxOfOrNull { it.column + it.columns } ?: 0
-        // The first rows, as long as they only have headings.
-        val headed = table.rows.indexOfFirst { row -> row.cells.isEmpty() || !row.cells.all { it.header } }.let { if (it < 0) table.rows.size else it }
-        val headings = Array(columns) { mutableListOf<String>() }
-        for (cell in placed) {
-            val said = readOf(cell.cell.text, cell.cell.scripts)
-            if (cell.row < headed && said.isNotBlank()) for (c in cell.column until cell.column + cell.columns) headings[c] += said
+        // A column where no cell starts is only part of wider cells, and would be an empty one.
+        val begins = BooleanArray(MAX_COLUMNS).also { for (cell in wide) it[cell.column] = true }
+        val before = begins.runningFold(0) { count, one -> if (one) count + 1 else count }
+        columns = before.last()
+        val placed = wide.map {
+            val column = before[it.column]
+            Placed(it.cell, it.row, column, it.rows, before[it.column + it.columns] - column)
         }
+        // The first rows, as long as they only have headings. The corner over the headings of the rows can be empty.
+        val headed = table.rows.indexOfFirst { row ->
+            val cells = row.cells.dropWhile { !it.header && it.text.isBlank() }
+            cells.isEmpty() || !cells.all { it.header }
+        }.let { if (it < 0) table.rows.size else it }
+        val over = Array(columns) { mutableListOf<String>() }
+        for (cell in placed) {
+            if (cell.row >= headed || cell.cell.text.isBlank()) continue
+            val said = readOf(cell.cell.text, cell.cell.scripts)
+            for (c in cell.column until cell.column + cell.columns) over[c] += said
+        }
+        val headings = over.map { it.joinToString(" ") }
         val byRow = placed.groupBy { it.row }
         bands = buildList {
             var first = 0
@@ -331,12 +357,15 @@ class Grid(table: Block.Table) {
                     }
                     r++
                 }
-                val says = cells.mapNotNull { cell ->
-                    val said = readOf(cell.cell.text, cell.cell.scripts).ifBlank { return@mapNotNull null }
-                    val heading = if (first + cell.row < headed) "" else headings[cell.column].joinToString(" ")
-                    if (heading.isEmpty()) said else "$heading: $said"
+                val top = first
+                val band = Band(end - first, cells) {
+                    cells.filter { it.cell.text.isNotBlank() }.joinToString { cell ->
+                        val said = readOf(cell.cell.text, cell.cell.scripts)
+                        val heading = if (top + cell.row < headed) "" else headings[cell.column]
+                        if (heading.isEmpty()) said else "$heading: $said"
+                    }
                 }
-                if (cells.isNotEmpty()) add(Band(end - first, cells, says.joinToString()))
+                if (cells.isNotEmpty()) add(band)
                 first = end
             }
         }

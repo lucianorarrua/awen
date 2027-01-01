@@ -41,6 +41,7 @@ internal class LookingUp(
     heldAt: MutableState<Long>,
     cardTakesFocus: MutableState<Boolean>,
     enlarged: MutableState<ImagePlace?>,
+    imageTakesFocus: MutableState<Boolean>,
 ) {
     var onDock by onDock
 
@@ -52,6 +53,9 @@ internal class LookingUp(
 
     /** The image that is shown whole, over all the rest. */
     var enlarged by enlarged
+
+    /** Whether the image was opened without a touch. Then the focus goes back to what it came from. */
+    var imageTakesFocus by imageTakesFocus
 
     private var resume by resume
 
@@ -100,6 +104,7 @@ internal fun rememberLookingUp() = LookingUp(
     rememberSaveable { mutableLongStateOf(0) },
     rememberSaveable { mutableStateOf(false) },
     rememberSaveable(stateSaver = ImageSaver) { mutableStateOf(null) },
+    rememberSaveable { mutableStateOf(false) },
 )
 
 /** A voice that is paused can still move a little. */

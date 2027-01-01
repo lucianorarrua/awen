@@ -410,6 +410,8 @@ fun ReadingScreen(
     var chapters by remember { mutableStateOf(emptyList<Reading>()) }
     val looking = rememberLookingUp()
     val currentLoad by rememberUpdatedState(load)
+    // The version of the Library that the files of every chapter on the page are of.
+    var filesOf by remember { mutableStateOf(version) }
     LaunchedEffect(id, version) {
         val reading = id?.let { currentLoad(it) }
         if (reading == null) {
@@ -434,6 +436,14 @@ fun ReadingScreen(
         // The next one is there ahead of the voice, so that the page glides into it in time.
         val next = (reading.after as? After.Here)?.let { currentLoad(it.chapter.id) }
         show(now.followedBy(next, reading.id))
+        // An import moves the files of the chapters that were read before these too.
+        for (known in if (version == filesOf) emptyList() else chapters) {
+            if (known.id == reading.id || known.id == next?.id) continue
+            val its = currentLoad(known.id) ?: continue
+            val at = chapters.indexOfFirst { it.id == its.id }
+            if (at >= 0 && its.folder != chapters[at].folder && its.blocks == chapters[at].blocks) chapters = chapters.updating(at, its)
+        }
+        filesOf = version
     }
     val page = remember(chapters) { Page(chapters) }
     val reader = Reader(
@@ -712,7 +722,7 @@ private fun Following(
         val (overWord, underWord, underTranslation) = with(density) { Triple(16.dp.toPx(), 32.dp.toPx(), 24.dp.toPx()) }
 
         /** The part of the page the voice is at: a sentence, or in one that does not fit, its line. */
-        fun words(index: Int, formulas: Boolean = false): Spot? {
+        fun spotAlone(index: Int, formulas: Boolean = false): Spot? {
             val now = listening()
             val character = if (index == spoken && index >= 0) {
                 currentPage.line(index).sentence.characterAt(now.positionMs)
@@ -723,12 +733,12 @@ private fun Following(
         }
 
         /** The same, with the formulas that the voice reads after that sentence. They have to be in sight with it. */
-        fun spot(index: Int) = words(index, formulas = true)
+        fun spot(index: Int) = spotAlone(index, formulas = true)
         fun comfortable(spot: Spot) = spot.top >= highest() - 1 && spot.bottom <= lowest() + 1
 
         /** Whether what is being said is whole on the page, or its line in a sentence that is too long. */
         fun inSight(): Boolean {
-            val spot = if (coming() == currentPage.lines.size) currentGeometry.end(currentPage.rows.lastIndex) else words(spoken)
+            val spot = if (coming() == currentPage.lines.size) currentGeometry.end(currentPage.rows.lastIndex) else spotAlone(spoken)
             return spot != null && spot.top >= (if (looking.tuning) statusBar else barHeight) - 1 && spot.bottom <= floor() + 1
         }
         fun rowOf(index: Int) = if (index < currentPage.lines.size) currentPage.lines[index] else currentPage.rows.lastIndex
@@ -931,7 +941,8 @@ private fun Following(
             if (looking.interrupts) reader.follow = false
             tuned++
         }
-        BackHandler(tuning) { closeSettings() }
+        // The image goes over the settings, and closes first.
+        BackHandler(tuning && looking.enlarged == null) { closeSettings() }
         val currentBarShown by rememberUpdatedState(barShown)
         LaunchedEffect(tuned) {
             if (tuned == 0) return@LaunchedEffect
@@ -988,7 +999,7 @@ private fun Following(
                 // Read so that it is asked again when the page moves.
                 list.layoutInfo
                 if (spoken < 0) return@derivedStateOf 0
-                val spot = words(spoken)
+                val spot = spotAlone(spoken)
                 when {
                     spot == null -> if (page.lines[spoken] < list.firstVisibleItemIndex) -1 else 1
                     spot.top < barHeight -> -1
@@ -1356,12 +1367,13 @@ private class Geometry(
     fun of(index: Int, character: Int, room: Float, formulas: Boolean): Spot? {
         val spot = of(index, character, room) ?: return null
         if (!formulas || spot.tall) return spot
-        val under = after(index)
-        return if (under > 0 && spot.bottom - spot.top + under <= room) spot.copy(bottom = spot.bottom + under) else spot
+        val left = room - (spot.bottom - spot.top)
+        val under = after(index, left)
+        return if (under > 0 && under <= left) spot.copy(bottom = spot.bottom + under) else spot
     }
 
-    /** How far down the formulas reach that come right after a sentence, captions aside. */
-    private fun after(index: Int): Float {
+    /** How far down the formulas reach that come right after a sentence, captions aside, or anything over [most]. */
+    private fun after(index: Int, most: Float): Float {
         var reach = 0f
         var height = 0f
         for (position in page.lines[index] + 1..page.rows.lastIndex) {
@@ -1374,6 +1386,7 @@ private class Geometry(
             }
             val whole = row(position)?.size?.toFloat() ?: (its + 2 * gap)
             reach = height + 2 * gap + its
+            if (reach > most) break
             height += whole
         }
         return reach

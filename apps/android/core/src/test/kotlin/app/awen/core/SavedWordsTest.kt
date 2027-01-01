@@ -87,7 +87,7 @@ class SavedWordsTest {
         /** What the card of a word is about. */
         fun card(at: Int, word: Int, book: String = "a"): LookedUpWord {
             val chapter = library.book(fingerprint(book))!!.chapters.single().id
-            val sentence = library.page(chapter)!!.paragraphs.flatten().single { it.at == at }
+            val sentence = library.page(chapter)!!.blocks.paragraphs().flatten().single { it.at == at }
             return LookedUpWord(fingerprint(book), chapter, sentence, Lookups(sentence).of(word)!!)
         }
 

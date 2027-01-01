@@ -8,6 +8,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -55,7 +57,7 @@ internal fun Image.pixels(): Size? {
     return Size(width.toFloat(), height.toFloat()).takeIf { width in 1..MAX_SIDE && height in 1..MAX_SIDE }
 }
 
-private val UNKNOWN = Size(4f, 3f)
+internal val UNKNOWN = Size(4f, 3f)
 
 /** Its size on a page of [width], at most half a screen tall, with letters of [em]. One of its pixels is never larger than a [dp]. */
 internal fun Image.sizeOnPage(width: Float, half: Float, em: Float, dp: Float): Size {
@@ -82,7 +84,15 @@ private fun Image.perEm() = pixelsPerEm?.takeIf { it.isFinite() && it > 0 }
 internal sealed interface Pixels {
     data object Waiting : Pixels
 
-    class Here(val bitmap: ImageBitmap) : Pixels
+    /** [whole] is the size of its file, which [bitmap] can be smaller than, and in another proportion. */
+    class Here(val bitmap: ImageBitmap, val whole: Size) : Pixels {
+        /** Where it goes in the room of an [image]: all of it, unless nothing said before which shape it has. */
+        fun within(room: Rect, image: Image): Rect {
+            if (image.pixels() != null) return room
+            val its = whole * minOf(room.width / whole.width, room.height / whole.height)
+            return Rect(room.center - Offset(its.width / 2, its.height / 2), its)
+        }
+    }
 
     data object Unreadable : Pixels
 }
@@ -107,8 +117,8 @@ internal class Images(
     suspend fun open(file: File, size: Size, coloring: Coloring, keep: Boolean = true): Pixels {
         val key = key(file, size, coloring)
         kept[key]?.let { return it }
-        val bitmap = withContext(opener) { openImage(file, key.width, key.height, coloring) } ?: return Pixels.Unreadable
-        return Pixels.Here(bitmap.asImageBitmap()).also { if (keep) kept.put(key, it) }
+        val its = withContext(opener) { openImage(file, key.width, key.height, coloring) } ?: return Pixels.Unreadable
+        return its.also { if (keep) kept.put(key, it) }
     }
 
     private companion object {
@@ -128,7 +138,7 @@ internal fun pixelsOf(file: File, size: Size, coloring: Coloring): State<Pixels>
 }
 
 /** Null when it cannot be. It is at most [width] by [height]. */
-internal fun openImage(file: File, width: Int, height: Int, coloring: Coloring): Bitmap? = try {
+internal fun openImage(file: File, width: Int, height: Int, coloring: Coloring): Pixels.Here? = try {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, options)
     val (wide, high) = options.outWidth to options.outHeight
@@ -141,7 +151,7 @@ internal fun openImage(file: File, width: Int, height: Int, coloring: Coloring):
         options.inJustDecodeBounds = false
         BitmapFactory.decodeFile(file.path, options)
             ?.let { if (it.width > width || it.height > height) it.scale(minOf(it.width, width), minOf(it.height, height)) else it }
-            ?.let { color(it, coloring) }
+            ?.let { Pixels.Here(color(it, coloring).asImageBitmap(), Size(wide.toFloat(), high.toFloat())) }
     }
 } catch (_: OutOfMemoryError) {
     null

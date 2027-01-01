@@ -266,7 +266,7 @@ The voice. It appears only where the voice is, or where the reader stops to deci
 - **voice-quiet**: icons on the block, and the thread along a woven edge.
 - **voice-aside**: the translation on the block.
 - **edge**: the teeth of a woven edge. The same as `voice`, or a little lighter where `voice` and `ground` are too close to tell apart.
-- **press** / **press-ink**: the one filled button of a dock: play and pause, or in the Library a word: "Import", "Delete" or "Import a book".
+- **press** / **press-ink**: the one filled button of a dock: play and pause, or in the Library a word: "Import", "Delete" or "Import a book". Over an enlarged image, which covers the dock, it is "Close".
 
 ### Neutral
 - **ground** / **ink**: the page and its words.
@@ -359,7 +359,7 @@ The Library belongs to no Book, so its form is that of a Book that suggests noth
 
 ## Elevation & Depth
 
-Flat. There are no shadows, no blur and no transparency. Depth is color: the dock is darker than the page, and the spoken block is opaque and painted over the text. From back to front: page, spoken block, translation, top bar, dock, settings panel.
+Flat. There are no shadows, no blur and no transparency. Depth is color: the dock is darker than the page, and the spoken block is opaque and painted over the text. From back to front: page, spoken block, translation, top bar, dock, settings panel, enlarged image.
 
 In Compose, set tonal and shadow elevation to 0 and do not use the ripple in the text; a plain change of color is enough.
 
@@ -432,7 +432,7 @@ Rows with a 1dp `rule` between them and no other line, 8dp above and below each 
 The whole screen in `ground`, over everything, with the image in the colors of the page. It starts whole, 16dp from the edges and at most 2dp for each of its pixels, and zooms up to 8 times. "Close" is in `press`, 88 by 64dp, where play was under the thumb; on its side, in a column as wide as the dock. The caption is at its left, or over it on its side, and goes out of sight while the image is zoomed.
 
 ### Dock controls
-A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`; in the Library a word can take the place of its icon. For 2 seconds after a tap, Repeat says "Previous".
+A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`; in the Library a word can take the place of its icon, and in the enlarged image "Close" is where it was. For 2 seconds after a tap, Repeat says "Previous".
 
 ### Choices
 They open on top of the dock and close when one is taken. The chosen one differs by fill, weight and lines, not only by color. Sleep starts with a line that says what it does.

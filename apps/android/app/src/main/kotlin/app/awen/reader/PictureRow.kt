@@ -21,8 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -112,6 +113,7 @@ internal fun PictureRow(
     val focus = remember { FocusRequester() }
     LaunchedEffect(takesFocus) { if (takesFocus) focus.requestFocus() }
     val enlarge = stringResource(R.string.enlarge)
+    val around = row.around(caption = picture.caption != null)
     Column(modifier.padding(start = look.start, end = look.end), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
@@ -130,8 +132,8 @@ internal fun PictureRow(
                 .clickable(source, indication = null, onClick = { current.touch(false) })
                 .focusOutline(palette.ink, isFocused, inside = 2.dp)
                 // The room around it answers too, since a formula can be one line tall.
-                .padding(row.around(caption = picture.caption != null))
-                .sizeIn(minWidth = TARGET, minHeight = if (size.height < TARGET / 2) TARGET / 2 else 0.dp),
+                .padding(around)
+                .sizeIn(minWidth = TARGET, minHeight = TARGET - around.calculateTopPadding() - around.calculateBottomPadding()),
             contentAlignment = Alignment.Center,
         ) {
             if (pixels is Pixels.Unreadable) {
@@ -140,7 +142,7 @@ internal fun PictureRow(
                     BasicText(stringResource(R.string.image_unreadable), style = captionStyle(look, null).copy(textAlign = TextAlign.Center))
                 }
             } else {
-                Box(Modifier.size(size).drawBehind { (pixels as? Pixels.Here)?.let { image(it.bitmap, Offset.Zero, this.size) } })
+                Box(Modifier.size(size).drawBehind { (pixels as? Pixels.Here)?.let { image(it.bitmap, it.within(this.size.toRect(), picture)) } })
             }
         }
         Caption(picture.caption, picture.captionScripts, look, row.reading.language, row.closes, centered = true, silent = true)
@@ -216,11 +218,11 @@ internal fun unnamed(): (Image) -> String {
     return remember(formula, image) { { if (it.formula) formula else image } }
 }
 
-internal fun DrawScope.image(bitmap: ImageBitmap, topLeft: Offset, size: Size, tint: ColorFilter? = null) {
+internal fun DrawScope.image(bitmap: ImageBitmap, place: Rect, tint: ColorFilter? = null) {
     drawImage(
         bitmap,
-        dstOffset = IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()),
-        dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+        dstOffset = IntOffset(place.left.roundToInt(), place.top.roundToInt()),
+        dstSize = IntSize(place.width.roundToInt().coerceAtLeast(1), place.height.roundToInt().coerceAtLeast(1)),
         colorFilter = tint,
         filterQuality = FilterQuality.Medium,
     )

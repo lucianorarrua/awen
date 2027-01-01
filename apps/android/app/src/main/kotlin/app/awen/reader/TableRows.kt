@@ -47,17 +47,23 @@ import kotlinx.coroutines.launch
 
 // A table, as rows of the page: a long one is laid out as it comes into sight, and all of it moves sideways together.
 
+/** The columns of a table in a page of [room]: how wide each is, and where it starts. */
+internal class Columns(val widths: IntArray, gap: Int, val room: Int) {
+    val starts = widths.runningFold(0) { x, width -> x + width + gap }
+    val total = widths.sum() + gap * (widths.size - 1)
+}
+
 /** What the rows of one table share: how far it was moved sideways, and how wide its columns are. */
 internal class ShownTable(private val table: Block.Table) {
     val scroll = ScrollState(0)
-    private var known: Triple<TextStyle, Int, IntArray>? = null
+    private var known: Pair<TextStyle, Columns>? = null
 
     /**
-     * The width of each column, in a page of [room]. They are as wide as their longest cell up to 60% of it. When that is
+     * They are as wide as their longest cell up to 60% of it. When that is
      * wider than the page and narrower columns would fit, the wide ones share what the others leave.
      */
-    fun widths(measurer: TextMeasurer, style: TextStyle, room: Int, gap: Int): IntArray {
-        known?.let { (itsStyle, itsRoom, widths) -> if (itsStyle == style && itsRoom == room) return widths }
+    fun columns(measurer: TextMeasurer, style: TextStyle, room: Int, gap: Int): Columns {
+        known?.let { (itsStyle, columns) -> if (itsStyle == style && columns.room == room) return columns }
         val grid = table.grid
         val longest = Array(grid.columns) { mutableListOf<Cell>() }
         val words = Array(grid.columns) { mutableListOf<Pair<String, Boolean>>() }
@@ -76,7 +82,7 @@ internal class ShownTable(private val table: Block.Table) {
             val whole = longest[column].maxOfOrNull { measured(it.text, it.header) } ?: 0
             whole.coerceAtMost(widest).coerceAtLeast(needed[column])
         }
-        return fitted(natural, needed, room - gap * (grid.columns - 1)).also { known = Triple(style, room, it) }
+        return Columns(fitted(natural, needed, room - gap * (grid.columns - 1)), gap, room).also { known = style to it }
     }
 
     private fun <T> MutableList<T>.keep(item: T, length: (T) -> Int) {
@@ -118,9 +124,7 @@ internal fun TableRow(row: PageRow.TableRows, shown: ShownTable, look: Illustrat
     val gap = with(density) { BETWEEN_COLUMNS.roundToPx() }
     val over = with(density) { OVER_CELL.roundToPx() }
     val line = with(density) { LINE.toPx() }
-    val widths = shown.widths(rememberTextMeasurer(), style, room, gap)
-    val total = widths.sum() + gap * (widths.size - 1)
-    val starts = remember(widths) { widths.runningFold(0) { x, width -> x + width + gap } }
+    val columns = shown.columns(rememberTextMeasurer(), style, room, gap)
     val band = row.block.grid.bands[row.band]
     val says = remember(band, row.reading.language) { buildAnnotatedString { withStyle(inLanguage(row.reading.language)) { append(band.reads) } } }
     val source = remember { MutableInteractionSource() }
@@ -140,8 +144,8 @@ internal fun TableRow(row: PageRow.TableRows, shown: ShownTable, look: Illustrat
                 true
             }
             // A table that does not fit moves with the keyboard from its first row.
-            .focusable(row.band == 0 && total > room, source)
-            .drawBehind { if (row.band > 0) drawRect(palette.rule, size = Size(minOf(total, room).toFloat(), line)) }
+            .focusable(row.band == 0 && columns.total > room, source)
+            .drawBehind { if (row.band > 0) drawRect(palette.rule, size = Size(minOf(columns.total, room).toFloat(), line)) }
             .focusOutline(palette.ink, isFocused, inside = 0.dp)
             .horizontalScroll(shown.scroll, overscrollEffect = null),
     ) {
@@ -150,7 +154,7 @@ internal fun TableRow(row: PageRow.TableRows, shown: ShownTable, look: Illustrat
                 for (placed in band.cells) {
                     val cell = placed.cell
                     // The line over a row that another cell goes across stops at that cell.
-                    val last = placed.column + placed.columns == widths.size
+                    val last = placed.column + placed.columns == columns.widths.size
                     val ruled = Modifier.drawBehind {
                         if (placed.row > 0) drawRect(palette.rule, Offset(0f, -over.toFloat()), Size(size.width + if (last) 0 else gap, line))
                     }
@@ -165,7 +169,7 @@ internal fun TableRow(row: PageRow.TableRows, shown: ShownTable, look: Illustrat
             val cells = measurables.mapIndexed { i, measurable ->
                 val placed = band.cells[i]
                 val end = placed.column + placed.columns - 1
-                val width = starts[end] + widths[end] - starts[placed.column]
+                val width = columns.starts[end] + columns.widths[end] - columns.starts[placed.column]
                 measurable.measure(Constraints(minWidth = width, maxWidth = width))
             }
             val heights = IntArray(band.rows)
@@ -176,8 +180,8 @@ internal fun TableRow(row: PageRow.TableRows, shown: ShownTable, look: Illustrat
                 if (missing > 0) heights[end] += missing
             }
             val tops = heights.runningFold(0) { y, height -> y + height }
-            layout(maxOf(total, room), tops.last()) {
-                band.cells.forEachIndexed { i, placed -> cells[i].place(starts[placed.column], tops[placed.row] + over) }
+            layout(maxOf(columns.total, room), tops.last()) {
+                band.cells.forEachIndexed { i, placed -> cells[i].place(columns.starts[placed.column], tops[placed.row] + over) }
             }
         }
     }
@@ -191,15 +195,14 @@ internal fun TableEnd(row: PageRow.TableEnd, shown: ShownTable, look: Illustrati
     val style = captionStyle(look, row.reading.language)
     val room = with(density) { look.width.roundToPx() }
     val gap = with(density) { BETWEEN_COLUMNS.roundToPx() }
-    val widths = shown.widths(rememberTextMeasurer(), style, room, gap)
-    val total = widths.sum() + gap * (widths.size - 1)
+    val columns = shown.columns(rememberTextMeasurer(), style, room, gap)
     Column(modifier.padding(start = look.start, end = look.end)) {
-        if (total > room) {
+        if (columns.total > room) {
             Spacer(
                 Modifier.padding(top = 4.dp).width(look.width).height(4.dp).drawBehind {
                     drawRect(palette.rule)
-                    val seen = size.width * room / total
-                    drawRect(palette.quiet, Offset((size.width - seen) * shown.scroll.value / (total - room), 0f), Size(seen, size.height))
+                    val seen = size.width * room / columns.total
+                    drawRect(palette.quiet, Offset((size.width - seen) * shown.scroll.value / (columns.total - room), 0f), Size(seen, size.height))
                 },
             )
         }

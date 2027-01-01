@@ -32,14 +32,15 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,8 @@ import androidx.core.graphics.set
 import app.awen.core.After
 import app.awen.core.Block
 import app.awen.core.Cell
+import app.awen.core.Chapter
+import app.awen.core.ChapterState
 import app.awen.core.PaletteName
 import app.awen.core.Row
 import app.awen.core.Script
@@ -100,6 +103,9 @@ class IllustrationsScreenTest {
     private var shown: Reading? by mutableStateOf(null)
     private var version by mutableStateOf(0)
 
+    /** Another chapter on the phone. */
+    private var other: Reading? by mutableStateOf(null)
+
     /** Ink all over, so that where it is drawn can be told. */
     private fun draw(name: String, width: Int, height: Int, to: File = folder.root) {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -141,7 +147,7 @@ class IllustrationsScreenTest {
             input = LocalInputModeManager.current
             ReadingScreen(
                 player,
-                { id -> shown?.takeIf { it.id == id } },
+                { id -> listOfNotNull(shown, other).find { it.id == id } },
                 version,
                 {},
                 {},
@@ -486,6 +492,77 @@ class IllustrationsScreenTest {
 
         val (x, y) = bounds("A wide pool. The pool").middle()
         assertTrue(near(ink, pixels().at(x, y)))
+    }
+
+    @Test
+    fun `an import moves the files of a chapter that was read before, too`() {
+        val two = Chapter("awen:a/10", 10, "Two", 200_000, File("/10.opus"), ChapterState.UNHEARD, 0)
+        show(text(sentence(0)), figure)
+        compose.runOnIdle {
+            shown = shown!!.copy(after = After.Here(two))
+            other = reading(text(sentence(10, "The second chapter."))).copy(id = two.id, title = "Two")
+            version++
+        }
+        settle()
+        compose.runOnIdle { player.change { id = two.id } }
+        settle()
+        val moved = folder.newFolder("moved")
+        draw("figure.png", 600, 300, moved)
+        folder.root.listFiles()!!.filter { it.isFile }.forEach { it.delete() }
+
+        compose.runOnIdle {
+            shown = shown!!.copy(folder = moved)
+            version++
+        }
+        settle()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("A wide pool. The pool"))
+        settle()
+        enlarge()
+
+        val (x, y) = bounds("A wide pool. The pool").middle()
+        assertTrue(near(ink, pixels().at(x, y)))
+    }
+
+    @Test
+    fun `an image that was opened by touch leaves no focus behind`() {
+        show(text(sentence(0, "This is , so.", root)), text(sentence(1)))
+        val its = bounds("This is the root of two, so.")
+        val y = ((its.top + 12.dp + 15.dp).value * 2).toInt()
+        val screen = pixels()
+        val solid = (0 until 720).filter { x -> (y - 12..y + 4).all { near(ink, screen[x, it]) } }
+        compose.onRoot().performTouchInput { click(Offset(solid.average().toFloat(), y.toFloat())) }
+        settle()
+        assertTrue(isEnlarged())
+
+        back()
+
+        assertEquals(0, compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `back closes the image before the settings under it`() {
+        exploreByTouch()
+        show(text(sentence(0)), figure, text(sentence(1)))
+        compose.onNode(hasContentDescription("Settings")).performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        compose.onNode(hasText("A wide pool. The pool")).performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        assertTrue(isEnlarged())
+
+        back()
+
+        assertFalse(isEnlarged())
+        compose.onNode(hasText("Done")).assertExists()
+    }
+
+    @Test
+    fun `steps asked for while it still zooms add up`() {
+        show(text(sentence(0)), figure, text(sentence(1)))
+        enlarge()
+        val action = compose.onNode(hasStateDescription("1x")).fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Zoom in" }
+        compose.runOnIdle { repeat(2) { action.action() } }
+        settle()
+        compose.onNode(hasStateDescription("4x")).assertExists()
     }
 
     private fun cells(vararg texts: String, header: Boolean = false) = Row(texts.map { Cell(it, header = header) })

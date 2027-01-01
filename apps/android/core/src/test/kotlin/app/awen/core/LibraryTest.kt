@@ -238,7 +238,7 @@ class LibraryTest {
         val book = assertIs<ImportResult.Imported>(sample.inputStream().use { library.import(it) }).book
         assertEquals(listOf("es", "es", null), book.chapters.map { it.translationLanguage })
 
-        val sentences = book.chapters.take(2).flatMap { library.page(it.id)!!.paragraphs.flatten() }.associateBy { it.at }
+        val sentences = book.chapters.take(2).flatMap { library.page(it.id)!!.blocks.paragraphs().flatten() }.associateBy { it.at }
         fun says(at: Int) = Lookups(sentences.getValue(at)).all.associate { it.text to it.meaning }
         assertEquals(Meaning.None, says(43)["the"])
         assertEquals(Meaning.Here("tan… que", "səʊ ðət"), says(454)["so … that"])
@@ -438,7 +438,7 @@ class LibraryTest {
         val kept = Library(temp)
         kept.cleanUp()
         assertEquals(before - gone.toSet(), folderContents())
-        assertTrue(kept.page(kept.books().single().chapters[1].id)!!.paragraphs.isNotEmpty())
+        assertTrue(kept.page(kept.books().single().chapters[1].id)!!.blocks.paragraphs().isNotEmpty())
     }
 
     @Test

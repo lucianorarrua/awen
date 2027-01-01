@@ -2,7 +2,9 @@ package app.awen.reader
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.get
 import androidx.core.graphics.set
@@ -67,13 +69,13 @@ class ImagesTest {
     fun `an image is opened no larger than it is drawn`() {
         val large = file(1000, 600) { x, _ -> if (x < 500) Color.BLACK else Color.WHITE }
 
-        val opened = openImage(large, 100, 60, Coloring.Drawing(Color.YELLOW, Color.BLUE))!!
+        val opened = openImage(large, 100, 60, Coloring.Drawing(Color.YELLOW, Color.BLUE))!!.bitmap.asAndroidBitmap()
 
         assertEquals(100 to 60, opened.width to opened.height)
         assertEquals(Color.BLUE, opened[10, 30])
         assertEquals(Color.YELLOW, opened[90, 30])
         // It is not made larger either.
-        assertEquals(1000, openImage(large, 3000, 1800, Coloring.Plain)!!.width)
+        assertEquals(1000, openImage(large, 3000, 1800, Coloring.Plain)!!.bitmap.asAndroidBitmap().width)
     }
 
     @Test
@@ -81,8 +83,8 @@ class ImagesTest {
         val opaque = file(4, 1, Bitmap.CompressFormat.JPEG) { _, _ -> Color.WHITE }
         val clear = file(3, 1) { x, _ -> listOf(Color.TRANSPARENT, Color.BLACK, Color.WHITE)[x] }
 
-        assertTrue((openImage(opaque, 4, 1, Coloring.Mask)!![1, 0] ushr 24) <= 2)
-        val mask = openImage(clear, 3, 1, Coloring.Mask)!!
+        assertTrue((openImage(opaque, 4, 1, Coloring.Mask)!!.bitmap.asAndroidBitmap()[1, 0] ushr 24) <= 2)
+        val mask = openImage(clear, 3, 1, Coloring.Mask)!!.bitmap.asAndroidBitmap()
         assertEquals(listOf(0, 255, 0), (0..2).map { mask[it, 0] ushr 24 })
     }
 
@@ -90,9 +92,9 @@ class ImagesTest {
     fun `a photograph keeps its colors in the light and is dimmed in the dark`() {
         val white = file(4, 4) { _, _ -> Color.WHITE }
 
-        assertEquals(Color.WHITE, openImage(white, 4, 4, Coloring.Plain)!![1, 1])
+        assertEquals(Color.WHITE, openImage(white, 4, 4, Coloring.Plain)!!.bitmap.asAndroidBitmap()[1, 1])
         // A quarter of the light there is, which is 64 of 255.
-        assertTrue(abs(Color.red(openImage(white, 4, 4, Coloring.Dimmed)!![1, 1]) - 64) <= 1)
+        assertTrue(abs(Color.red(openImage(white, 4, 4, Coloring.Dimmed)!!.bitmap.asAndroidBitmap()[1, 1]) - 64) <= 1)
     }
 
     @Test
@@ -155,5 +157,16 @@ class ImagesTest {
         // It would not fit in any way, or only in columns too narrow to read.
         assertEquals(listOf(180, 180), fitted(listOf(180, 180), listOf(150, 150), 200))
         assertEquals(List(6) { 180 }, fitted(List(6) { 180 }, List(6) { 10 }, 200))
+    }
+
+    @Test
+    fun `an image of a shape that nobody said is shown in its own, inside its room`() {
+        val tall = File(folder.root, "tall.png")
+        Bitmap.createBitmap(30, 90, Bitmap.Config.ARGB_8888).let { its -> tall.outputStream().use { its.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val opened = openImage(tall, 400, 300, Coloring.Plain)!!
+
+        val room = Rect(0f, 0f, 400f, 300f)
+        assertEquals(Rect(150f, 0f, 250f, 300f), opened.within(room, SentenceImage(0, "tall.png")))
+        assertEquals(room, opened.within(room, SentenceImage(0, "tall.png", 400, 300)))
     }
 }

@@ -333,6 +333,8 @@ private fun Original(
         buildAnnotatedString { withStyle(inLanguage(row.reading.language)) { append(read) } }
     }
     val images = row.shown.images.size
+    // Enter looks a word up, or without any shows the first image.
+    val takesFocus = canLookUp || images > 0
     val enlarge = stringResource(R.string.enlarge_image)
     val enlargeOne = List(if (images > 1) images else 0) { stringResource(R.string.enlarge_image_of, it + 1, images) }
     val context = LocalContext.current
@@ -365,12 +367,12 @@ private fun Original(
             }
             .onKeyEvent { event ->
                 val enters = event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.DirectionCenter
-                if (!enters || !canLookUp) return@onKeyEvent false
-                if (event.type == KeyEventType.KeyUp) actions.lookUp()
+                if (!enters || !takesFocus) return@onKeyEvent false
+                if (event.type == KeyEventType.KeyUp) if (canLookUp) actions.lookUp() else actions.enlarge(0)
                 true
             }
             .focusRequester(focus)
-            .focusable(canLookUp, source),
+            .focusable(takesFocus, source),
     ) {
         SentenceText(row.shown, style, modifier, onLayout)
     }

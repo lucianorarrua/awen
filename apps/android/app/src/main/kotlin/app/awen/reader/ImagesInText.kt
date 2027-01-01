@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import app.awen.core.Image
 import app.awen.core.Shown
 import java.io.File
 import kotlin.math.hypot
@@ -87,13 +88,13 @@ internal fun Rect.distanceTo(point: Offset) =
     hypot(maxOf(left - point.x, 0f, point.x - right), maxOf(top - point.y, 0f, point.y - bottom))
 
 /** The images of a sentence once they are open, to be painted over its words. */
-internal class ImagesInText(private val boxes: List<Rect>, private val pixels: List<State<Pixels>>, private val drawings: List<Boolean>) {
+internal class ImagesInText(private val boxes: List<Rect>, private val pixels: List<State<Pixels>>, private val images: List<Image>) {
     /** With the words at [topLeft], in their [ink]. */
     fun DrawScope.draw(ink: Color, topLeft: Offset) {
         boxes.forEachIndexed { i, box ->
             when (val its = pixels[i].value) {
                 is Pixels.Here ->
-                    image(its.bitmap, box.topLeft + topLeft, box.size, if (drawings[i]) ColorFilter.tint(ink) else null)
+                    image(its.bitmap, its.within(box.translate(topLeft), images[i]), if (images[i].drawing) ColorFilter.tint(ink) else null)
                 // There is no room to say it.
                 Pixels.Unreadable -> drawRect(ink, box.topLeft + topLeft, box.size, style = Stroke(1.dp.toPx()))
                 Pixels.Waiting -> {}
@@ -115,5 +116,5 @@ internal fun imagesIn(row: PageRow.Line, layout: TextLayoutResult?): ImagesInTex
             pixelsOf(File(row.reading.folder, its.image.image), boxes[i].size, coloring)
         }
     }
-    return remember(boxes, pixels) { ImagesInText(boxes, pixels, shown.images.map { it.image.drawing }) }
+    return remember(boxes, pixels) { ImagesInText(boxes, pixels, shown.images.map { it.image }) }
 }

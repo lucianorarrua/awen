@@ -2,6 +2,9 @@ package app.awen.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 class IllustrationsTest {
     private fun cell(text: String, header: Boolean = false, columns: Int = 1, rows: Int = 1) =
@@ -94,7 +97,8 @@ class IllustrationsTest {
         val grid = Grid(table(listOf(cell("a", columns = 2_000_000_000, rows = 2_000_000_000)), listOf(cell("b"))))
 
         assertEquals(listOf(2), grid.bands.map { it.rows })
-        assertEquals(Grid.MAX_COLUMNS, grid.columns)
+        assertEquals(1, grid.columns)
+        assertEquals(Grid.MAX_COLUMNS, Grid(table(List(300) { cell("a") })).columns)
     }
 
     @Test
@@ -121,5 +125,48 @@ class IllustrationsTest {
         assertEquals("door, Size before: 2, Size after: 15", headed.bands.last().reads)
 
         assertEquals(listOf("a, b"), Grid(table(listOf(cell("a"), cell("b")))).bands.map { it.reads })
+    }
+
+    @Test
+    fun `an empty corner over the headings of the rows does not hide those of the columns`() {
+        val grid = Grid(
+            table(
+                listOf(cell(""), cell("Before", header = true), cell("After", header = true)),
+                listOf(cell("door", header = true), cell("2"), cell("15")),
+            ),
+        )
+        assertEquals("door, Before: 2, After: 15", grid.bands.last().reads)
+    }
+
+    @Test
+    fun `a column where no cell starts takes no room`() {
+        val grid = Grid(
+            table(
+                listOf(cell("All the sizes", header = true, columns = 100)),
+                listOf(cell("door"), cell("2", columns = 3), cell("15")),
+            ),
+        )
+        assertEquals(3, grid.columns)
+        assertEquals(listOf(0 to 3, 0 to 1, 1 to 1, 2 to 1), grid.bands.flatMap { it.cells }.map { it.column to it.columns })
+    }
+
+    @Test
+    fun `a formula with no text before the first letter is nothing`() {
+        assertEquals("Words.", Sentence(0, "Words.", 0, 1, formulas = listOf(SentenceFormula(0, ""))).read { "" })
+    }
+
+    @Test
+    fun `pieces over each other are read once`() {
+        assertEquals("x¹²", readOf("x12", listOf(Script(1, 3, "sup"), Script(2, 3, "sup"))))
+    }
+
+    @Test
+    fun `a table with thousands of headings and a text with thousands of pieces do not take forever`() {
+        val many = 20_000
+        val started = TimeSource.Monotonic.markNow()
+        val grid = Grid(Block.Table(List(many) { Row(listOf(cell("heading", header = true))) } + List(many) { Row(listOf(cell("one"))) }))
+        assertEquals(many * 2, grid.bands.size)
+        assertEquals("¹".repeat(many * 5), readOf("1".repeat(many * 5), List(many * 5) { Script(it, it + 1, "sup") }))
+        assertTrue(started.elapsedNow() < 5.seconds)
     }
 }
