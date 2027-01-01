@@ -95,3 +95,5 @@ The voice does not say when it says each word. So once all the sentences of a ch
 - A sentence that the aligner cannot work with leaves its words without a place, and the run goes on. An aligner that stops, answers something else, or takes more than 20 times what it listens to plus 5 minutes, ends the run. What was done is kept.
 - The voice and the transcriber are closed while it works, and start again for the next chapter, so that they are never all in memory. The audio of the chapter is, at about 320 MB for each hour.
 - What it found is kept in the data folder, named after the sound, the words and the version of the aligner, and saved every 30 sentences. So running again looks only for what is missing and for the sentences it could not work with.
+- Why it could not work with a sentence is kept in `aligner.log`, in its folder, until another run aligns something.
+- The audio it is given is in a folder of its own, which each run removes when it ends. What a run that was killed left there is removed by the next one that aligns something, and a run still going keeps its own.

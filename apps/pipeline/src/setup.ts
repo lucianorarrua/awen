@@ -39,7 +39,9 @@ export type Release = { voice: Part; transcriber: Part; aligner: Part };
 /** Where a part goes and how its program is built. */
 type Building = {
   what: string;
-  paths: { folder: string; models: string; source: string; build: string; program: string; buildLog: string };
+  paths: { folder: string; models: string; source: string; build: string; buildLog: string };
+  /** What is built, which runs the model. */
+  program: string;
   cmakeLists: string;
   options: string[];
   target: string;
@@ -53,7 +55,7 @@ export async function setup(dataFolder: string, release: Release, { fullDecoder 
   const voice = voiceLayout(dataFolder);
   const damaged = await install(
     release.voice,
-    { what: "voice", paths: { ...voice, program: voice.server }, cmakeLists: join("servers", "ggml"), options: ["-DBUILD_TESTING=OFF", `-DCARGO=${tools.cargo}`], target: "zonos3-server" },
+    { what: "voice", paths: voice, program: voice.server, cmakeLists: join("servers", "ggml"), options: ["-DBUILD_TESTING=OFF", `-DCARGO=${tools.cargo}`], target: "zonos3-server" },
     fullDecoder,
     tools,
     env,
@@ -62,15 +64,16 @@ export async function setup(dataFolder: string, release: Release, { fullDecoder 
   if (!(await exists(voice.alignmentHeads))) throw new Refusal(`The source is not complete: ${voice.alignmentHeads} is missing. Delete ${voice.source} and run setup again.`);
   const options = ["-DENGINE_ENABLE_NATIVE_CPU=ON", "-DAUDIOCPP_MODEL_SET=custom", "-DAUDIOCPP_MODELS=parakeet_tdt"];
   const transcriber = transcriberLayout(dataFolder);
-  await install(release.transcriber, { what: "transcriber", paths: { ...transcriber, program: transcriber.server }, cmakeLists: "", options, target: "audiocpp_server" }, fullDecoder, tools, env, stdout);
-  await install(release.aligner, { what: "aligner", paths: alignerLayout(dataFolder), cmakeLists: "ggml", options: ["-DBUILD_SHARED_LIBS=OFF"], target: "fusealign-cli" }, fullDecoder, tools, env, stdout);
+  await install(release.transcriber, { what: "transcriber", paths: transcriber, program: transcriber.server, cmakeLists: "", options, target: "audiocpp_server" }, fullDecoder, tools, env, stdout);
+  const aligner = alignerLayout(dataFolder);
+  await install(release.aligner, { what: "aligner", paths: aligner, program: aligner.program, cmakeLists: "ggml", options: ["-DBUILD_SHARED_LIBS=OFF"], target: "fusealign-cli" }, fullDecoder, tools, env, stdout);
   // Said at the end, once the rest is set up.
   if (damaged) throw new Refusal(`The full decoder is damaged, and the rest is complete. To download it again (${megabytes(damaged.size)}), run: awen setup --full-decoder`);
   return 0;
 }
 
 /** Gives the full decoder when it is damaged and was not asked for, which leaves the rest done. */
-async function install(part: Part, { what, paths, cmakeLists, options, target }: Building, fullDecoder: boolean, tools: Tools, env: Environment, stdout: Out): Promise<ReleaseFile | undefined> {
+async function install(part: Part, { what, paths, program, cmakeLists, options, target }: Building, fullDecoder: boolean, tools: Tools, env: Environment, stdout: Out): Promise<ReleaseFile | undefined> {
   const files = part.files.filter(({ decoder }) => !decoder || fullDecoder);
   // The full decoder is only downloaded when asked for, but one that is already there is checked with the rest.
   const there: ReleaseFile[] = [];
@@ -80,7 +83,7 @@ async function install(part: Part, { what, paths, cmakeLists, options, target }:
   for (const file of files) await get(part.filesAt + file.path, join(paths.models, file.path), file, stdout);
 
   const built = join(paths.build, "commit");
-  if ((await readFile(built, "utf8").catch(() => "")) !== part.commit || !(await exists(paths.program))) {
+  if ((await readFile(built, "utf8").catch(() => "")) !== part.commit || !(await exists(program))) {
     stdout.write(`Getting the source of the program that runs the ${what}.\n`);
     await mkdir(paths.source, { recursive: true });
     const git = (...args: string[]) => runLogged("git", ["-C", paths.source, ...args], what, env, paths.buildLog);
@@ -94,7 +97,7 @@ async function install(part: Part, { what, paths, cmakeLists, options, target }:
     const cmake = (...args: string[]) => runLogged(tools.cmake[0]!, [...tools.cmake.slice(1), ...args], what, env, paths.buildLog);
     await cmake("-S", join(paths.source, cmakeLists), "-B", paths.build, "-DCMAKE_BUILD_TYPE=Release", ...options);
     await cmake("--build", paths.build, "--target", target, "--parallel", `${Math.max(Math.floor(cpus().length / 3), 1)}`);
-    if (!(await exists(paths.program))) throw new Refusal(`The build did not make the program that runs the ${what}. See ${paths.buildLog}.`);
+    if (!(await exists(program))) throw new Refusal(`The build did not make the program that runs the ${what}. See ${paths.buildLog}.`);
     await writeFile(built, part.commit);
   }
 

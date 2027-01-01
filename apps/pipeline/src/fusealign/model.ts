@@ -1,14 +1,13 @@
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { allThere } from "../files.ts";
 import type { Environment } from "../opus.ts";
-import { Refusal, type Aligner, type ToAlign, type WordTimes } from "../ports.ts";
-import { startModel } from "../server.ts";
+import { Refusal, startOf, type Aligner, type ToAlign, type WordTimes } from "../ports.ts";
+import { isRunning, startModel, threads } from "../server.ts";
 import { wav } from "../wav.ts";
 import { layout } from "./layout.ts";
 import { FUSEALIGN, WEIGHTS } from "./release.ts";
@@ -26,7 +25,16 @@ export function fusealign(dataFolder: string, env: Environment, limitOf = timeLi
   const weights = join(paths.models, WEIGHTS);
   let child: ChildProcess | undefined;
   // Tried again, because a program that was just killed may still be writing there.
-  const clear = () => rmSync(paths.exchange, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  const remove = (folder: string) => rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  const clear = () => remove(paths.exchange);
+  /** What runs that were killed could not remove. Another one may be going on now, and keeps its own. */
+  const clearLeftovers = () => {
+    for (const name of readdirSync(paths.folder)) {
+      const [, pid] = /^run-(\d+)$/.exec(name) ?? [];
+      if (pid && !isRunning(Number(pid))) remove(join(paths.folder, name));
+    }
+  };
+  let started = false;
 
   return {
     id: `fusealign ${MODEL.slice(0, 12)}`,
@@ -36,6 +44,7 @@ export function fusealign(dataFolder: string, env: Environment, limitOf = timeLi
     async align(clips) {
       const [asked, answered] = [join(paths.exchange, "clips.jsonl"), join(paths.exchange, "words.jsonl")];
       try {
+        clearLeftovers();
         // Written at once, so that being stopped cannot leave any behind.
         mkdirSync(paths.exchange, { recursive: true });
         const rows: string[] = [];
@@ -45,9 +54,8 @@ export function fusealign(dataFolder: string, env: Environment, limitOf = timeLi
           rows.push(JSON.stringify({ clip_id: `${i}`, audio, tokens }));
         }
         writeFileSync(asked, `${rows.join("\n")}\n`);
-        // Half the threads of the laptop, which are its cores, as the other models use.
-        const threads = Math.max(Math.floor(availableParallelism() / 2), 1);
-        child = startModel(paths.program, ["-m", weights, "-d", "cpu", "-t", `${threads}`, "--batch", asked, "-o", answered], env, paths.log);
+        child = startModel(paths.program, ["-m", weights, "-d", "cpu", "-t", `${threads()}`, "--batch", asked, "-o", answered], env, paths.log, { goOn: started });
+        started = true;
         // How it exits says little: it is 1 also when a single clip failed. What counts is whether every answer is there.
         const limit = setTimeout(() => child?.kill("SIGKILL"), limitOf(clips));
         await once(child, "close").catch(() => {});
@@ -65,20 +73,24 @@ export function fusealign(dataFolder: string, env: Environment, limitOf = timeLi
   };
 }
 
-/** What the program answered for each clip: a line with its words, or with an error. */
+/** What the program answered for each clip: a line with its words, or with an error, which goes to the log. */
 function timesIn(answer: string, clips: ToAlign[], log: string): (WordTimes | undefined)[] {
-  const rows = new Map<unknown, unknown>();
+  const rows = new Map<unknown, { error?: unknown; words?: unknown }>();
   for (const line of answer.split("\n").filter(Boolean)) {
     try {
-      const { clip_id, error, words } = JSON.parse(line);
-      rows.set(clip_id, error === undefined ? words : null);
+      const { clip_id, ...row } = JSON.parse(line);
+      rows.set(clip_id, row);
     } catch {
       // A line cut in the middle is one that is not there.
     }
   }
   return clips.map(({ tokens }, i) => {
-    const words = rows.get(`${i}`);
-    if (words === null) return undefined;
+    const { error, words } = rows.get(`${i}`) ?? {};
+    if (error !== undefined) {
+      // The program only says it by its number in this list.
+      appendFileSync(log, `Could not align a sentence (${startOf(tokens.join(" "))}): ${error}\n`);
+      return undefined;
+    }
     if (words === undefined) throw new Refusal(`The aligner stopped. What it said is in ${log}. Run the same command again to continue.`);
     if (!Array.isArray(words) || words.length !== tokens.length || !words.every(isWord)) {
       throw new Refusal(`The aligner gave an answer that was not understood. What it said is in ${log}. Run the same command again to continue.`);

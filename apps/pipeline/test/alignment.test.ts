@@ -22,13 +22,13 @@ test("cuts what holds several words where each one starts, and leaves out signs 
 
 /** A thousand samples a second, so that samples and milliseconds are the same. */
 const RATE = 1000;
-/** Each sentence starts 200 ms into its passage and lasts a second, and each passage sounds different. */
-const narration: Narration = {
+/** Each sentence starts 200 ms into its passage and lasts a second, and each passage sounds different. Another voice says them all differently. */
+const saidBy = (voice: number): Narration => ({
   sampleRate: RATE,
   async *narrate(sentences) {
-    for (const [i, { words }] of sentences.entries()) yield { samples: new Int16Array(1500).fill(i + 1), spoken: { from: 200, to: 1200 }, words: words.map(() => undefined) };
+    for (const [i, { words }] of sentences.entries()) yield { samples: new Int16Array(1500).fill(1000 * voice + i + 1), spoken: { from: 200, to: 1200 }, words: words.map(() => undefined) };
   },
-};
+});
 /** Answers with what it is told for each sentence, known by its first word, and notes what it is asked. */
 function scripted(answers: Record<string, WordTimes | undefined>, id = "scripted"): Aligner & { asked: string[][] } {
   const asked: string[][] = [];
@@ -47,9 +47,9 @@ function scripted(answers: Record<string, WordTimes | undefined>, id = "scripted
 const at = (start: number, end: number) => ({ start: start / 1000, end: end / 1000 });
 const sentences = (...texts: string[]) => toNarrate([texts.map((text, i) => ({ at: i, text }))]);
 
-async function wordsPlaced(aligner: Aligner, texts: string[], more: { data?: string; told?: (chapter: AlignedChapter) => void; before?: () => void } = {}): Promise<([number, number] | undefined)[][]> {
+async function wordsPlaced(aligner: Aligner, texts: string[], more: { data?: string; told?: (chapter: AlignedChapter) => void; before?: () => void; voice?: number } = {}): Promise<([number, number] | undefined)[][]> {
   const placed = [];
-  const aligned = alignedNarration(narration, aligner, progressIn(more.data ?? (await tempFolder())), "1-a", { beforeAligning: more.before, onChapter: more.told });
+  const aligned = alignedNarration(saidBy(more.voice ?? 0), aligner, progressIn(more.data ?? (await tempFolder())), "1-a", { beforeAligning: more.before, onChapter: more.told });
   for await (const { words, spoken, samples } of aligned.narrate(sentences(...texts))) {
     assert.deepEqual([spoken, samples.length], [{ from: 200, to: 1200 }, 1500]);
     placed.push(words.map((word) => word && ([word.from, word.to] as [number, number])));
@@ -101,6 +101,22 @@ test("looks for the words of a passage once, unless the aligner changes or could
   const other = scripted(answers, "another");
   await wordsPlaced(other, ["Alice sat."], { data });
   assert.deepEqual(other.asked, [["Alice sat."]]);
+});
+
+test("looks for the same words again when they sound different", async () => {
+  const data = await tempFolder();
+  await wordsPlaced(scripted({ Alice: [at(0, 400), at(500, 900)] }), ["Alice sat."], { data });
+  const again = scripted({ Alice: [at(0, 300), at(300, 800)] });
+  assert.deepEqual(await wordsPlaced(again, ["Alice sat."], { data, voice: 1 }), [[[200, 500], [500, 1000]]]);
+  assert.deepEqual(again.asked, [["Alice sat."]]);
+});
+
+test("frees the memory of the other models before the aligner starts", async () => {
+  const events: string[] = [];
+  const aligner = scripted({ Alice: [at(0, 400), at(500, 900)] });
+  const noted: Aligner = { ...aligner, align: (clips) => (events.push("align"), aligner.align(clips)) };
+  await wordsPlaced(noted, ["Alice sat."], { before: () => events.push("free") });
+  assert.deepEqual(events, ["free", "align"]);
 });
 
 test("keeps what was found when the aligner stops in the middle of a long chapter", async () => {

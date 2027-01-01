@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { layout } from "../src/fusealign/layout.ts";
 import { fusealign } from "../src/fusealign/model.ts";
+import { isRunning } from "../src/server.ts";
 import { alignments, installVoice, requests, scriptAligner } from "./fake-voice.ts";
 import { epub } from "./make-epub.ts";
 import { openPackage, wordsOf, type SentenceInFile } from "./packages.ts";
@@ -112,9 +114,50 @@ test("leaves nothing of the aligner behind when it is stopped", async () => {
   const { data, args } = await ready();
   await scriptAligner(data, { fault: "silence" });
   const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: withClaude(), AWEN_DATA_DIR: data } });
-  while (!(await readFile(layout(data).log, "utf8").catch(() => "")).includes("on CPU")) await new Promise((resolve) => setTimeout(resolve, 20));
+  let said = "";
+  child.stderr.on("data", (chunk) => (said += chunk));
+  let aligner = 0;
+  while (!aligner) {
+    assert.deepEqual([child.exitCode, child.signalCode], [null, null], `it ended before it was stopped: ${said}`);
+    await sleep(20);
+    aligner = Number(/as process (\d+)\n/.exec(await readFile(layout(data).log, "utf8").catch(() => ""))?.[1] ?? 0);
+  }
   assert.deepEqual(await ownFiles(data), [`run-${child.pid}`]);
   child.kill("SIGTERM");
   assert.deepEqual(await once(child, "exit"), [143, null]);
   assert.deepEqual(await ownFiles(data), []);
+  // A process that was just killed takes a moment to be gone.
+  for (let tries = 0; isRunning(aligner) && tries < 100; tries++) await sleep(20);
+  const survived = isRunning(aligner);
+  if (survived) process.kill(aligner, "SIGKILL");
+  assert.ok(!survived, "the aligner is still running");
+});
+
+const clip = (...tokens: string[]) => ({ samples: new Int16Array(100), sampleRate: 44_100, tokens });
+
+test("removes what a run that was killed left, and nothing of one that is still going", async () => {
+  const { data } = await ready();
+  const dead = spawn(process.execPath, ["--version"]);
+  await once(dead, "exit");
+  // This one belongs to somebody else, so it cannot even be asked.
+  const going = [1, process.ppid].map((pid) => `run-${pid}`);
+  for (const name of [`run-${dead.pid}`, ...going]) {
+    await mkdir(join(layout(data).folder, name));
+    await writeFile(join(layout(data).folder, name, "0.wav"), "");
+  }
+  await fusealign(data, { PATH: process.env.PATH }).align([clip("Alice")]);
+  assert.deepEqual((await ownFiles(data)).sort(), going.sort());
+});
+
+test("keeps why a sentence could not be aligned for the whole run", async () => {
+  const { data } = await ready();
+  await scriptAligner(data, { fails: "She" });
+  const aligner = fusealign(data, { PATH: process.env.PATH });
+  const log = () => readFile(layout(data).log, "utf8");
+  assert.deepEqual((await aligner.align([clip("Alice"), clip("She", "slept.")])).map(Boolean), [true, false]);
+  await aligner.align([clip("Alice")]);
+  assert.match(await log(), /^Could not align a sentence \(it starts with "She slept\."\): out of memory$/m);
+  // Another run tries it again, so it starts its own.
+  await fusealign(data, { PATH: process.env.PATH }).align([clip("Alice")]);
+  assert.doesNotMatch(await log(), /out of memory/);
 });

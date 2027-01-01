@@ -64,7 +64,7 @@ function levels(samples: Int16Array, sampleRate: number): number[] {
   });
 }
 
-export const percentile = (values: number[], share: number): number => values.toSorted((a, b) => a - b)[Math.ceil(share * values.length) - 1] ?? NaN;
+const percentile = (values: number[], share: number): number => values.toSorted((a, b) => a - b)[Math.ceil(share * values.length) - 1] ?? NaN;
 
 /** When the voice starts in what was said of one sentence, in seconds: its first frame that is loud enough. */
 export function onsetOf(speech: Int16Array, sampleRate: number, voice = VOICE): number {
@@ -74,18 +74,18 @@ export function onsetOf(speech: Int16Array, sampleRate: number, voice = VOICE): 
 }
 
 /** `error` is how late the first word was placed, in seconds, and undefined when it was not. */
-export type Found = { clip: number; sentence: number; error: number | undefined; fromCut: number | undefined; hit: boolean };
+export type Found = { clip: number; sentence: number; error: number | undefined; hit: boolean };
 export type Score = { found: Found[]; hits: number; needed: number; passes: boolean };
 
 /** Every sentence but the first of each clip, which is almost given away. What is missing or does not add up is a miss. */
 export function score(clips: Clip[], placed: Placed[]): Score {
   const found = clips.flatMap(({ tokens, starts }, clip) => {
     const words = placed[clip]?.length === tokens.length ? placed[clip] : undefined;
-    return starts.slice(1).map(({ sentence, onset, cut, token }) => {
+    return starts.slice(1).map(({ sentence, onset, token }) => {
       const start = words?.[token]?.start;
       const error = start === undefined || !Number.isFinite(start) ? undefined : start - onset;
       // The sum of times in seconds is not exact, and 100 ms has to count.
-      return { clip, sentence, error, fromCut: error === undefined ? undefined : start! - cut, hit: error !== undefined && Math.abs(error) <= BAR.seconds + 1e-9 };
+      return { clip, sentence, error, hit: error !== undefined && Math.abs(error) <= BAR.seconds + 1e-9 };
     });
   });
   if (found.length < BAR.atLeast) throw new Error(`${found.length} starts are too few to measure with: ${BAR.atLeast} are needed`);

@@ -120,7 +120,7 @@ const after = (name) => args[args.indexOf(name) + 1];
 const script = existsSync(join(folder, "script.json")) ? JSON.parse(readFileSync(join(folder, "script.json"))) : {};
 console.error("fusealign-cli: on CPU");
 if (script.fault === "crash") process.exit(1);
-if (script.fault === "silence") return setInterval(() => {}, 1000);
+if (script.fault === "silence") return console.error("as process " + process.pid), setInterval(() => {}, 1000);
 const rows = readFileSync(after("--batch"), "utf8").split("\\n").filter(Boolean).map((line) => JSON.parse(line));
 appendFileSync(join(folder, "aligned.jsonl"), JSON.stringify({ args, tokens: rows.map(({ tokens }) => tokens) }) + "\\n");
 let failed = false;
