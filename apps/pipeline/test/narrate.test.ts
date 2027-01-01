@@ -169,6 +169,9 @@ test("says a very long sentence in pieces that are still one passage", async () 
   // Between the pieces there are only the 40 ms that are kept at each side.
   const [first, second] = texts.map((text) => 70 * text.length) as [number, number];
   assert.ok(Math.abs(sentence!.endMs - sentence!.startMs - first - second - 160) <= 30);
+  // More than the aligner takes at once, which it is given whole all the same.
+  assert.ok(sentence!.endMs - sentence!.startMs > 30_000);
+  assert.ok(sentence!.words.every(({ startMs }) => startMs !== undefined));
 
   await generate(["--chapters", "1"]);
   assert.equal((await requests(data)).asked.length, 2);
@@ -444,6 +447,17 @@ test("estimates the time left from what it took to say the passages of this run"
   time += 60_000;
   line.passage({ characters: 10, ms: 90_000 });
   assert.equal(out, "  3 of 5 passages, about 3 min left\n  5 of 5 passages, finishing\n");
+});
+
+test("leaves out of the estimate every passage that waits for the model to start", () => {
+  let out = "";
+  const line = estimator(["a", "b", "c", "d", "e"].map((text) => ({ text })), { isTTY: true, write: (text: string) => (out = text) } as never);
+  line.passage({ characters: 1, ms: 600_000 });
+  line.passage({ characters: 1, ms: 60_000 });
+  line.modelClosed();
+  line.passage({ characters: 1, ms: 600_000 });
+  line.passage({ characters: 1, ms: 60_000 });
+  assert.match(out, /4 of 5 passages, about 1 min left/);
 });
 
 test("measures loudness as the standard does", () => {

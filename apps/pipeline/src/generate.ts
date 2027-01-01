@@ -116,7 +116,10 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   const aligned: AlignedChapter[] = [];
   const narration = alignedNarration(said, aligner, progress, book.fingerprint, {
     // Both start again by themselves for the next chapter. All three at once may not fit in memory.
-    beforeAligning: closeSpeech,
+    beforeAligning() {
+      closeSpeech();
+      line.modelClosed();
+    },
     onProgress(done, of) {
       if (stdout.isTTY) stdout.write(`\r\x1b[K  words of ${done} of ${of} passages placed`);
       else if (!done) stdout.write(`  Placing the words of ${of} ${of === 1 ? "passage" : "passages"}.\n`);

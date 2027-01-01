@@ -5,6 +5,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { layout } from "../src/fusealign/layout.ts";
+import { fusealign } from "../src/fusealign/model.ts";
 import { alignments, installVoice, requests, scriptAligner } from "./fake-voice.ts";
 import { epub } from "./make-epub.ts";
 import { openPackage, wordsOf, type SentenceInFile } from "./packages.ts";
@@ -97,6 +98,14 @@ test("stops when the aligner does, and keeps what was said", async () => {
   assert.equal((await generate()).code, 0);
   // Only the second chapter, which was never reached.
   assert.equal((await requests(data)).asked.length, said + 2);
+});
+
+test("does not wait forever for an aligner that never ends", async () => {
+  const { data } = await ready();
+  await scriptAligner(data, { fault: "silence" });
+  const aligner = fusealign(data, { PATH: process.env.PATH }, () => 200);
+  await assert.rejects(aligner.align([{ samples: new Int16Array(100), sampleRate: 44_100, tokens: ["Alice"] }]), /The aligner stopped\./);
+  assert.deepEqual(await ownFiles(data), []);
 });
 
 test("leaves nothing of the aligner behind when it is stopped", async () => {

@@ -3,6 +3,7 @@ import type { Range } from "../src/ports.ts";
 /**
  * Measures an aligner without anybody listening: sentences said one by one are joined into clips, so where each one
  * starts is known, and the aligner, which is given only the sound and the words, has to find it again.
+ * Measuring a real aligner takes narrated speech, which stays out of the repo, so here it is only checked that it can fail.
  */
 
 /** A sentence as it was said, with what an aligner is given for each of its words. */
