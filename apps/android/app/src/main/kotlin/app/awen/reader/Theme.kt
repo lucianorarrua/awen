@@ -10,6 +10,7 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
@@ -88,7 +89,14 @@ val LocalPalette = staticCompositionLocalOf { OXBLOOD_LIGHT }
 private fun besley(weight: Int) =
     Font(R.font.besley, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 
-val Besley = FontFamily(besley(400), besley(500), besley(600), besley(700))
+@OptIn(ExperimentalTextApi::class)
+private val besleyItalic =
+    Font(R.font.besley_italic, FontWeight.Normal, FontStyle.Italic, variationSettings = FontVariation.Settings(FontVariation.weight(400)))
+
+val Besley = FontFamily(besley(400), besley(500), besley(600), besley(700), besleyItalic)
+
+/** Only for the pronunciation of a word: Besley lacks most phonetic signs. */
+val Phonetic = FontFamily(Font(R.font.noto_serif))
 
 /** Text that is content: it follows the phone's font scale all the way. */
 fun words(size: Float, line: Float, weight: Int = 400, language: String? = null) = TextStyle(

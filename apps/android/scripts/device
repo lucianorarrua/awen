@@ -51,10 +51,11 @@ TONE = "awen test tone"
 ENDING = "awen ending"
 MISSING = "awen missing chapter"
 SENTENCE_MS = 10_000
+WORD_MS = 1_250
 BOOK = "awen test book"
 PACKAGE = f"{BOOK}.awen"
 # In a folder of its own: another one for each change of what the package has.
-PACKAGE_FILE = CACHE / "package-2" / PACKAGE
+PACKAGE_FILE = CACHE / "package-3" / PACKAGE
 PICKER_SCROLLS = 40
 PIN = "1234"
 CALLER = "5551234"
@@ -563,7 +564,47 @@ def crashes():
 
 
 def sentence_text(number):
-    return f"Sentence {number} hums along."
+    return f"Sentence {number} picks the old tune up." if number % 3 == 0 else f"Sentence {number} hums along."
+
+
+def translation_text(number):
+    return "Retoma la vieja melodía." if number % 3 == 0 else "Zumba."
+
+
+def sentence_json(number, at):
+    """One sentence of the test package. Between them they have every case of looking up a word."""
+    text, begins = sentence_text(number), (number - 1) * SENTENCE_MS
+    words = [{"from": found.start(), "to": found.end()} for found in re.finditer(r"\w+", text)]
+    if number % 5:  # Every fifth one without the times of its words.
+        for i, word in enumerate(words):
+            word.update(startMs=begins + i * WORD_MS, endMs=begins + (i + 1) * WORD_MS)
+    sentence = {"at": at, "text": text, "startMs": begins, "endMs": begins + SENTENCE_MS, "words": words}
+    if number % 2:
+        sentence["translation"] = translation_text(number)
+    if number % 4:  # Every fourth one without the meaning of its words.
+        sentence["wordTranslations"] = [{"words": [0], "translation": "frase", "pronunciation": "ˈsɛntəns"}] + (
+            [
+                {"words": [2, 6], "translation": "retoma", "pronunciation": "pɪks ʌp"},
+                {"words": [4], "translation": "vieja", "pronunciation": "əʊld"},
+                {"words": [5], "translation": "melodía", "pronunciation": "tjuːn"},
+            ]
+            if number % 3 == 0
+            else [{"words": [2, 3], "translation": "zumba", "pronunciation": "hʌmz əˈlɒŋ"}]
+        )
+    return sentence
+
+
+def tones(rate):
+    """The sound of one sentence: another tone for each word, so that hearing one tells which."""
+    sound = array("h")
+    for i in range(SENTENCE_MS // WORD_MS):
+        half = rate // (2 * (300 + 100 * i))
+        # A short silence at the end of each word.
+        sound.extend(
+            (3000 if n // half % 2 else -3000) if n < rate * (WORD_MS - 100) // 1000 else 0
+            for n in range(rate * WORD_MS // 1000)
+        )
+    return sound
 
 
 def push_package():
@@ -572,8 +613,7 @@ def push_package():
     path, rate = PACKAGE_FILE, 8000
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        # One second of a 440 Hz square wave, repeated.
-        second = array("h", (3000 if (n * 880 // rate) % 2 else -3000 for n in range(rate)))
+        sound = tones(rate)
         contents, files = [], {}
         for start, (title, seconds) in enumerate([(OPENING, 20), (TONE, 600), (ENDING, 20), (MISSING, 0)]):
             start *= 1000
@@ -586,16 +626,9 @@ def push_package():
                 file.setnchannels(1)
                 file.setsampwidth(2)
                 file.setframerate(rate)
-                file.writeframes(second.tobytes() * seconds)
+                file.writeframes(sound.tobytes() * (seconds * 1000 // SENTENCE_MS))
             run("ffmpeg", "-y", "-i", tone, "-c:a", "libopus", "-b:a", "24k", opus, timeout=300)
-            sentences = []
-            for number in range(1, seconds * 1000 // SENTENCE_MS + 1):
-                begins = (number - 1) * SENTENCE_MS
-                sentence = {"at": start + number, "text": sentence_text(number), "words": []}
-                sentence.update(startMs=begins, endMs=begins + SENTENCE_MS)
-                if number % 2:
-                    sentence["translation"] = "Zumba."
-                sentences.append(sentence)
+            sentences = [sentence_json(n, start + n) for n in range(1, seconds * 1000 // SENTENCE_MS + 1)]
             blocks = [{"type": "text", "sentences": sentences[i : i + 3]} for i in range(0, len(sentences), 3)]
             files[f"chapters/{start}.json"] = json.dumps({"blocks": blocks})
             files[f"chapters/{start}.opus"] = opus.read_bytes()
@@ -772,6 +805,50 @@ def reading_along(evidence, button):
     shot("back-to-voice", "back to the voice")
 
 
+def tap_word(number, word=0):
+    """Touch a word of a sentence on screen. Only the first ones, which are always in its first line."""
+    left, top, *_ = bounds(find(dump_screen(), sentence_text(number)))
+    opens_paragraph = number % 3 == 1 and number > 1
+    tap_at((left + dp(95 if word == 0 else 154), top + dp(26 + (12 if opens_paragraph else 0))))
+
+
+def dp(size):
+    return round(size * 2.625)
+
+
+def looking_up(evidence, place):
+    """The card of a word and the translation of its sentence, while the voice speaks."""
+    number = place // SENTENCE_MS + 1
+    while number % 2 == 0 or number % 5 == 0:
+        number -= 1
+    tap_at((20, sum(bounds(find(dump_screen(), sentence_text(number)))[1::2]) // 2))
+    expect_progress()
+    tap_word(number)
+    place = expect_paused()
+    wait_for("the card of a word", shows("Sentence: frase"))
+    evidence.shot("word", "a word looked up, and the voice waits")
+    # The first time another sound starts, Android is told exactly where the voice stopped. After that it stays.
+    tap("Hear: Sentence")
+    time.sleep(2)
+    place = expect_paused_at(place)
+    tap("Hear: Sentence")
+    time.sleep(2)
+    expect("PAUSED", place, slack=0)
+    device.shell("input keyevent BACK")
+    wait_for("the card closed", lambda: find(dump_screen(), "Sentence: frase") is None)
+    expect_progress()
+    tap_word(number, word=1)
+    wait_for("the card of a word with no meaning", shows(f"{number}: No meaning of its own here"))
+    evidence.shot("no-meaning", "a word with no meaning of its own")
+    tap("Translate the sentence")
+    wait_for("the translation", shows(translation_text(number)))
+    expect_paused()
+    evidence.shot("translation", "and from there its sentence")
+    device.shell("input keyevent BACK")
+    expect_progress()
+    pause()
+
+
 def expect_no_crash(evidence):
     if found := crashes():
         raise Failure("The app crashed:\n" + "\n".join(found[:5]))
@@ -922,6 +999,7 @@ def steps(evidence):
             press_key("fast-forward")
             place = expect_paused_at(place + 10_000)
     reading_along(evidence, button)
+    looking_up(evidence, pause())
     place = pause()
 
     close_app()

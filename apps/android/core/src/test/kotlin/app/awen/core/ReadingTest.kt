@@ -3,6 +3,7 @@ package app.awen.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import java.io.File
 import kotlin.test.assertEquals
@@ -15,6 +16,7 @@ class ReadingTest {
         val characters: List<Character>,
         val repeat: List<Repeat>,
         val wayBack: List<Jumps>,
+        val lookup: List<Tapped>,
         val after: List<Follows>,
     )
 
@@ -39,10 +41,35 @@ class ReadingTest {
     private data class Tap(val ms: Long, val spoken: Int, val expect: Int)
 
     @Serializable
-    private data class Jumps(val name: String, val jumps: List<Jump>, val atMs: Long, val expect: Int?)
+    private data class Jumps(val name: String, val jumps: List<Jump>, val covered: List<Covered> = emptyList(), val atMs: Long, val expect: Int?)
+
+    @Serializable
+    private data class Covered(val fromMs: Long, val toMs: Long)
 
     @Serializable
     private data class Jump(val ms: Long, val from: Int, val to: Int)
+
+    @Serializable
+    private data class Tapped(
+        val name: String,
+        val text: String,
+        val words: List<Word>,
+        val wordTranslations: List<WordTranslation>? = null,
+        val translation: String? = null,
+        val word: Int,
+        val expect: Offered?,
+    )
+
+    /** [says] is the meaning, or which of the two reasons there is for having none. */
+    @Serializable
+    private data class Offered(
+        val parts: List<List<Int>>,
+        val text: String,
+        val says: String,
+        val pronunciation: String? = null,
+        val hear: List<Long>?,
+        val sentence: Boolean,
+    )
 
     @Serializable
     private data class Follows(val name: String, val contents: List<Int>, val chapters: List<Int>, val start: Int, val expect: String)
@@ -81,9 +108,57 @@ class ReadingTest {
     fun `the way back after a jump`() = cases.wayBack.map { case ->
         DynamicTest.dynamicTest(case.name) {
             var offer: WayBack? = null
-            for (jump in case.jumps) offer = WayBack.after(offer, jump.from, jump.to, jump.ms)
-            assertEquals(case.expect, offer?.takeIf { case.atMs < it.until }?.to)
+            val jumps = case.jumps.map { it.ms to { offer = WayBack.after(offer, it.from, it.to, it.ms) } }
+            val covers = case.covered.flatMap {
+                listOf(it.fromMs to { offer = offer?.covered(it.fromMs) }, it.toMs to { offer = offer?.uncovered(it.toMs) })
+            }
+            (jumps + covers).filter { it.first <= case.atMs }.sortedBy { it.first }.forEach { it.second() }
+            assertEquals(case.expect, offer?.takeIf { it.isOffered(case.atMs) }?.to)
         }
+    }
+
+    @TestFactory
+    fun `what a tap on a word offers`() = cases.lookup.map { case ->
+        DynamicTest.dynamicTest(case.name) {
+            val sentence = Sentence(0, case.text, 0, 9_000, case.words, case.translation, case.wordTranslations)
+            val offered = Lookups(sentence).of(case.word)?.let {
+                Offered(
+                    it.parts.map { part -> listOf(part.from, part.to) },
+                    it.text,
+                    when (val meaning = it.meaning) {
+                        is Meaning.Here -> meaning.translation
+                        Meaning.None -> "NO MEANING"
+                        Meaning.NotTranslated -> "NOT TRANSLATED"
+                    },
+                    (it.meaning as? Meaning.Here)?.pronunciation,
+                    it.hear?.let { time -> listOf(time.startMs, time.endMs) },
+                    it.sentence,
+                )
+            }
+            assertEquals(case.expect, offered)
+        }
+    }
+
+    @Test
+    fun `the lookups of a sentence go in the order of their first words, and each knows its place`() {
+        val words = listOf(Word(0, 4), Word(5, 7), Word(8, 10), Word(11, 15))
+        val entries = listOf(WordTranslation(listOf(3), "ya"), WordTranslation(listOf(0, 2), "lo dio"))
+        val lookups = Lookups(Sentence(0, "gave it up soon", 0, 1_000, words, null, entries))
+
+        // "it" has nothing to offer.
+        assertEquals(listOf("gave … up", "soon"), lookups.all.map { it.text })
+        assertEquals(lookups.all[0], lookups.find(listOf(Span(0, 4), Span(8, 10))))
+        assertEquals(null, lookups.find(listOf(Span(0, 4))))
+    }
+
+    @Test
+    fun `a word that a damaged package places outside the text is not there`() {
+        val words = listOf(Word(-5, 2), Word(900, 950, 0, 100))
+        val lookups = Lookups(Sentence(0, "A 🐇 ran", 0, 1_000, words, "Corrió."))
+
+        assertEquals(listOf("A "), lookups.all.map { it.text })
+        assertEquals(8, lookups.offset(900))
+        assertEquals(4, lookups.offset(3))
     }
 
     @TestFactory

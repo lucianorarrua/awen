@@ -121,7 +121,7 @@ A block of type `text` has one or more [sentences](book-text.md#sentences):
 The rest is optional. [Generating](generate.md#translating) writes `translation`, `wordTranslations` and `pronunciation`; nothing writes images yet:
 
 - `translation` is what the sentence means.
-- `wordTranslations` has what a word means in this sentence. `words` are its indexes in the sentence's `words`, counted from 0. An expression has several, not always together, and one translation for all. `pronunciation` is in the International Phonetic Alphabet, without slashes. When the list is there, a word that is in none has no meaning of its own, such as an article, or the model gave none for it: the file does not tell them apart. When it is absent, the words of the sentence have not been translated.
+- `wordTranslations` has what a word means in this sentence. `words` are its indexes in the sentence's `words`, counted from 0. An expression has several, not always together, and one translation for all. `pronunciation` is in the International Phonetic Alphabet, without slashes. When the list is there, a word that is in none has no meaning of its own, such as an article, or the model gave none for it: the file does not tell them apart. When it is absent, the words of the sentence have not been translated. A reader ignores an entry that names a word the sentence does not have, or one that an earlier entry already has, and keeps the rest.
 - `images` go inside the sentence, such as a formula. `offset` is how many characters of `text` come before it.
 - A block of type `image` goes between two paragraphs. `description` is for who cannot see it.
 
@@ -145,5 +145,6 @@ A ZIP without `awen.json` is not a Book Package.
 - two chapters, with their text and audio
 - a third chapter that is listed but not in the package
 - a cover, and a suggestion of `woven`
+- translations into Spanish, written by hand, of some of its sentences: with an expression whose parts are apart, with words that have no meaning of their own, and one whose words were not translated
 
 The pipeline's tests make it again and compare it with this file, so it is always what the pipeline writes. Every reader has to be able to import it. `pnpm sample`, in `apps/pipeline/`, updates it.

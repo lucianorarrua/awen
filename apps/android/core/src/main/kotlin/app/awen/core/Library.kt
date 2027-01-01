@@ -75,6 +75,8 @@ data class Chapter(
     val state: ChapterState,
     /** The place reached in the current chapter, and 0 in any other. */
     val positionMs: Long,
+    /** That of its Contextual Translations. Null when the chapter is not on the phone. */
+    val translationLanguage: String? = null,
 )
 
 enum class ChapterState { MISSING, UNHEARD, CURRENT, HEARD }
@@ -460,6 +462,7 @@ class Library(
                 chapter?.let { File(book, it.audio) },
                 state,
                 if (state == ChapterState.CURRENT) positionMs else 0,
+                chapter?.translationLanguage,
             )
         }
         return Book(

@@ -3,6 +3,7 @@ import { narrateChapter } from "../src/chapter.ts";
 import { toBook } from "../src/book.ts";
 import { epubReader } from "../src/epub/reader.ts";
 import { opusEncoder } from "../src/opus.ts";
+import type { ContextualTranslation } from "../src/ports.ts";
 import { epub } from "./make-epub.ts";
 import { save } from "./run.ts";
 import { silence } from "./silence.ts";
@@ -26,6 +27,51 @@ const pages = {
 };
 const titles = ["Title page", "Down the Rabbit-Hole", "The Pool of Tears", "A Caucus-Race and a Long Tale"];
 
+/**
+ * Written by hand, by the position of each sentence. Between them they have what a reader has to tell apart: an expression
+ * together and one with its parts apart, words with no meaning of their own, a sentence whose words were not translated
+ * and, where there is nothing here, sentences with no translation at all.
+ */
+const translations = new Map<number, ContextualTranslation>([
+  [43, {
+    translation: "Por la madriguera del conejo",
+    wordTranslations: [
+      { words: [0], translation: "por (hacia abajo)", pronunciation: "daʊn" },
+      { words: [2], translation: "madriguera del conejo", pronunciation: "ˈræbɪt həʊl" },
+    ],
+  }],
+  [307, { translation: "No había nada muy extraordinario en eso; ni a Alicia le pareció tan raro oír que el Conejo se decía a sí mismo: «¡Ay, Dios mío!" }],
+  [419, { translation: "¡Ay, Dios mío!", wordTranslations: [{ words: [0, 1], translation: "ay, Dios mío", pronunciation: "əʊ dɪə" }] }],
+  [426, {
+    translation: "¡Voy a llegar tarde!»",
+    wordTranslations: [
+      { words: [0], translation: "yo", pronunciation: "aɪ" },
+      { words: [1, 2], translation: "voy a llegar", pronunciation: "ʃəl bi" },
+      { words: [3], translation: "tarde", pronunciation: "leɪt" },
+    ],
+  }],
+  [454, {
+    translation: "«¡Cada vez más rarísimo!», exclamó Alicia (estaba tan sorprendida que por un momento se olvidó por completo de hablar bien).",
+    wordTranslations: [
+      { words: [0, 1, 2], translation: "cada vez más rarísimo", pronunciation: "ˈkjʊəriəsər ənd ˈkjʊəriəsə" },
+      { words: [3], translation: "exclamó", pronunciation: "kraɪd" },
+      { words: [4], translation: "Alicia", pronunciation: "ˈælɪs" },
+      { words: [5], translation: "ella", pronunciation: "ʃi" },
+      { words: [6], translation: "estaba", pronunciation: "wəz" },
+      { words: [7, 10], translation: "tan… que", pronunciation: "səʊ ðət" },
+      { words: [8, 9], translation: "sorprendida", pronunciation: "mʌtʃ səˈpraɪzd" },
+      { words: [11, 12, 13], translation: "por un momento", pronunciation: "fə ðə ˈməʊmənt" },
+      { words: [14], translation: "ella", pronunciation: "ʃi" },
+      { words: [15], translation: "por completo", pronunciation: "kwaɪt" },
+      { words: [16], translation: "se olvidó", pronunciation: "fəˈɡɒt" },
+      { words: [17], translation: "de cómo", pronunciation: "haʊ" },
+      { words: [19], translation: "hablar", pronunciation: "spiːk" },
+      { words: [20], translation: "buen", pronunciation: "ɡʊd" },
+      { words: [21], translation: "inglés", pronunciation: "ˈɪŋɡlɪʃ" },
+    ],
+  }],
+]);
+
 /** Writes a package with the first two of its three chapters. Its audio is silence, so that no voice goes in the repository. */
 export async function makeSample(path: string): Promise<void> {
   const book = epub({
@@ -44,5 +90,6 @@ export async function makeSample(path: string): Promise<void> {
     allChapters,
     chapters: new Map(await Promise.all(allChapters.slice(0, 2).map(async (chapter) => [chapter, await narrateChapter(chapter, silence, opusEncoder(process.env))] as const))),
     details: { language: "en", translationLanguage: "es", cover: await content.cover(), binding: "woven" },
+    translationOf: (at) => translations.get(at),
   });
 }

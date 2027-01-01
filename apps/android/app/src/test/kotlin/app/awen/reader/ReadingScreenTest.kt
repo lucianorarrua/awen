@@ -30,17 +30,12 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.SimpleBasePlayer
 import app.awen.core.After
 import app.awen.core.Chapter
 import app.awen.core.ChapterState
 import app.awen.core.Sentence
 import app.awen.core.Word
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -92,6 +87,8 @@ class ReadingScreenTest {
         12_000,
         listOf((0..5).map { Sentence(at = it, text = "Sentence $it.", startMs = it * 2_000L, endMs = it * 2_000L + 2_000) }),
         After.Missing(missing),
+        File("0.opus"),
+        "es",
     )
     private val beingSpoken = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Being spoken")
     private var library by mutableStateOf(emptyList<Reading>())
@@ -433,55 +430,5 @@ class ReadingScreenTest {
         sentence(1).performTouchInput { click(centerLeft.copy(x = 2f)) }
         settle()
         assertEquals(2_000L, player.position)
-    }
-
-    private class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
-        var id = "awen:a/0"
-        var position = 0L
-        var playing = false
-        var ended = false
-        var failed = false
-
-        /** Android holds the audio while another app has the sound. */
-        var interrupted = false
-
-        /** How many times its position was read. */
-        var asked = 0
-
-        fun change(block: FakePlayer.() -> Unit) {
-            block()
-            invalidateState()
-        }
-
-        override fun getState(): State = State.Builder()
-            .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
-            .setPlaylist(listOf(MediaItemData.Builder(id).setMediaItem(MediaItem.Builder().setMediaId(id).build()).build()))
-            .setPlaybackState(if (failed) Player.STATE_IDLE else if (ended) Player.STATE_ENDED else Player.STATE_READY)
-            .setPlayerError(if (failed) PlaybackException("broken", null, PlaybackException.ERROR_CODE_UNSPECIFIED) else null)
-            .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackSuppressionReason(
-                if (interrupted) Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else Player.PLAYBACK_SUPPRESSION_REASON_NONE,
-            )
-            .setContentPositionMs { position.also { asked++ } }
-            .build()
-
-        override fun handlePrepare(): ListenableFuture<*> = Futures.immediateVoidFuture()
-
-        override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
-            id = mediaItems.single().mediaId
-            position = startPositionMs
-            ended = false
-            return Futures.immediateVoidFuture()
-        }
-
-        override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
-            position = positionMs
-            return Futures.immediateVoidFuture()
-        }
-
-        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-            playing = playWhenReady
-            return Futures.immediateVoidFuture()
-        }
     }
 }

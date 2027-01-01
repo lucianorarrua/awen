@@ -6,6 +6,7 @@ import app.awen.core.After
 import app.awen.core.Library
 import app.awen.core.Sentence
 import app.awen.core.after
+import java.io.File
 
 /** What the reading screen shows of one chapter. */
 data class Reading(
@@ -19,6 +20,9 @@ data class Reading(
     val durationMs: Long,
     val paragraphs: List<List<Sentence>>,
     val after: After,
+    val audio: File,
+    /** That of its Contextual Translations. */
+    val translationLanguage: String?,
 )
 
 /** What the player is asked to play. The service looks up the rest of the chapter by its id. */
@@ -41,5 +45,7 @@ fun Library.reading(id: String): Reading? {
         chapter.durationMs ?: return null,
         paragraphs,
         book.after(chapter.start),
+        chapter.audio ?: return null,
+        chapter.translationLanguage,
     )
 }
