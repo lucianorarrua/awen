@@ -310,9 +310,9 @@ private fun DrawScope.cardGround(palette: Palette, woven: Edges?) {
     drawRect(palette.voiceQuiet, size = Size(size.width, 1.5.dp.toPx()))
 }
 
-/** The bar of music that holds the words. */
+/** The bar of music that holds the words. The dock shows between its closing lines, which may have its own color. */
 private fun DrawScope.bar(palette: Palette) {
-    drawRect(palette.voice)
+    drawRect(palette.voice, size = Size(size.width - 5.dp.toPx(), size.height))
     barlines(palette.lit, 0f, size.width, 0f, size.height)
 }
 

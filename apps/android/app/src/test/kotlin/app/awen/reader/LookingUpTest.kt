@@ -11,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
@@ -424,6 +427,23 @@ class LookingUpTest {
     }
 
     private fun cardTop() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).getUnclippedBoundsInRoot().top
+
+    @Test
+    fun `the bar of a ruled card ends in two lines that can be told from it`() {
+        show()
+        touch(1, he)
+
+        val words = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).getUnclippedBoundsInRoot()
+        val screen = compose.onRoot().captureToImage().toPixelMap()
+        val y = ((words.top + words.bottom).value).toInt()
+        val lit = Color(0xFFF2B9A4)
+        val dock = Color(0xFF5A1F2B)
+        // Two pixels for each dp.
+        fun fromTheEnd(pixels: Int) = screen[(words.right.value * 2).toInt() - pixels, y]
+        assertEquals(lit, fromTheEnd(2))
+        assertEquals(dock, fromTheEnd(5))
+        assertEquals(lit, fromTheEnd(9))
+    }
 
     @Test
     fun `the page moves up when the card would cover the word`() {
