@@ -1250,9 +1250,13 @@ def illustrations(evidence):
     shot("enlarged", "the figure over the whole screen")
     left, top, right, bottom = bounds(find(dump_screen(), said))
     middle = f"{(left + right) // 2} {(top + bottom) // 2}"
-    device.shell(f"cmd input tap {middle}; cmd input tap {middle}")
-    time.sleep(1)
-    if screenshot() == whole:
+    for _ in range(5):
+        # Each command takes a while to start, so the second starts before the first ends. A slow machine can still miss.
+        device.shell(f"input tap {middle} & sleep 0.15; input tap {middle}; wait")
+        time.sleep(1.5)
+        if screenshot() != whole:
+            break
+    else:
         raise Failure("Two touches did not zoom the image")
     shot("zoomed", "zoomed with two touches")
     device.shell("input keyevent BACK")
