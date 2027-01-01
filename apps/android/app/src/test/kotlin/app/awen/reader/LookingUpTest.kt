@@ -41,6 +41,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import app.awen.core.After
 import app.awen.core.Chapter
 import app.awen.core.ChapterState
@@ -1188,6 +1189,99 @@ class LookingUpTest {
         compose.onNode(hasText("It could not be saved. Try again.")).assertIsDisplayed()
         val top = card("He: él").getUnclippedBoundsInRoot().top
         assertTrue("${sentence(last).getUnclippedBoundsInRoot()} under $top", sentence(last).getUnclippedBoundsInRoot().bottom <= top)
+    }
+
+    @Test
+    fun `a failure known after the card closed is said when the word is looked up again`() {
+        val notSaved = hasText("It could not be saved. Try again.")
+        show()
+        diskFull = true
+        touch(1, he)
+        tapSave("He")
+        back()
+        write()
+        touch(1, he)
+        compose.onNode(notSaved).assertIsDisplayed()
+
+        // Also after the card of another word, which has nothing to say.
+        tapSave("He")
+        touch(1, gave)
+        write()
+        compose.onNode(notSaved).assertDoesNotExist()
+        touch(1, he)
+        compose.onNode(notSaved).assertIsDisplayed()
+        back()
+        touch(1, he)
+        compose.onNode(notSaved).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failure stays while its card does, as after a rotation or after leaving the app`() {
+        show()
+        diskFull = true
+        touch(1, he)
+        tapSave("He")
+        write()
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        settle()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        settle()
+        compose.onNode(hasText("It could not be saved. Try again.")).assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+        compose.onNode(hasText("It could not be saved. Try again.")).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side with the largest text the card does not grow when it says that it could not be saved`() {
+        RuntimeEnvironment.setFontScale(2f)
+        show(reading(sentences(3)))
+        diskFull = true
+        repeat(3) { compose.onRoot().performTouchInput { swipeUp() } }
+        settle()
+        touch(2, 45, 30)
+        val top = card("He: él").getUnclippedBoundsInRoot().top
+
+        tapSave("He")
+        write()
+
+        compose.onNode(hasText("It could not be saved. Try again.")).assertIsDisplayed()
+        assertEquals(top, card("He: él").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun `the page moves up when the line of a failure would cover a tall expression`() {
+        // The parts are on the first and the last line of a sentence that takes most of the page.
+        val middle = "more ".repeat(62).trim()
+        val text = "He gave $middle up."
+        val words = Regex("\\w+").findAll(text).map { Word(it.range.first, it.range.last + 1) }.toList()
+        show(
+            reading(
+                listOf(
+                    Sentence(
+                        at = 10, text = text, startMs = 0, endMs = 2_000,
+                        words = words,
+                        wordTranslations = listOf(WordTranslation(listOf(1, words.lastIndex), "se dio por vencido")),
+                    ),
+                ) + sentences(4).drop(1),
+            ),
+        )
+        // The card starts 12dp above its words.
+        val top = { card(expression).getUnclippedBoundsInRoot().top - 12.dp }
+        diskFull = true
+        compose.onNode(hasText(text)).performTouchInput { click(Offset(gave.dp.toPx(), 26.dp.toPx())) }
+        settle()
+        val bottom = { compose.onNode(hasText(text)).getUnclippedBoundsInRoot().bottom - 12.dp }
+        assertTrue("${bottom()} under ${top()}", bottom() <= top())
+
+        tapSave("gave … up")
+        write()
+
+        compose.onNode(hasText("It could not be saved. Try again.")).assertIsDisplayed()
+        assertTrue("${bottom()} under ${top()}", bottom() <= top())
     }
 
     @Test

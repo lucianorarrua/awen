@@ -193,7 +193,9 @@ class Library(
         val section = record.contents.find { it.start == start && it.chapter != null } ?: return null
         val chapter = section.chapter!!
         val folder = File(folder, fingerprint)
-        val sentences = sentencesOf(File(folder, chapter.text))
+        val text = File(folder, chapter.text)
+        // The chapter being heard stays at hand, although this is another one.
+        val sentences = atHand(text) ?: readStored<ChapterText>(text)?.sentences.orEmpty()
         val index = sentences.indexOf(sentence)
         if (index < 0) return null
         val audio = try {
@@ -522,8 +524,9 @@ class Library(
 
     // The place is saved every few seconds, so the chapter being heard is kept at hand.
     private fun sentencesOf(text: File): List<Sentence> =
-        lastRead?.takeIf { it.first == text }?.second
-            ?: readStored<ChapterText>(text)?.sentences.orEmpty().also { lastRead = text to it }
+        atHand(text) ?: readStored<ChapterText>(text)?.sentences.orEmpty().also { lastRead = text to it }
+
+    private fun atHand(text: File): List<Sentence>? = lastRead?.takeIf { it.first == text }?.second
 
     /** Null when there is none, and also when it cannot be read or a newer awen wrote it. */
     private fun record(fingerprint: String): Record? =

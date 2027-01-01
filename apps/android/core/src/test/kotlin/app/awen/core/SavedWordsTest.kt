@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.Test
@@ -55,13 +56,16 @@ class SavedWordsTest {
         lateinit var library: Library
         lateinit var words: SavedWords
 
+        /** What waits for a folder to be on disk. */
+        var flush: (File) -> Unit = {}
+
         init {
             restart()
         }
 
         fun restart() {
             library = Library(books).apply { cleanUp() }
-            words = SavedWords(kept, library, now = { 1_234 }).apply { cleanUp() }
+            words = SavedWords(kept, library, now = { 1_234 }, flush = { flush(it) }).apply { cleanUp() }
         }
 
         fun import(name: String, book: String = "a", audio: ByteArray = NumberedOpus.file(packets = 201)) {
@@ -86,7 +90,7 @@ class SavedWordsTest {
             return LookedUpWord(fingerprint(book), chapter, sentence, Lookups(sentence).of(word)!!)
         }
 
-        fun tap(at: Int, word: Int) = words.toggle(card(at, word))
+        fun tap(at: Int, word: Int, book: String = "a") = words.toggle(card(at, word, book))
 
         fun clip(word: SavedWord = words.all.single()) = OpusFile(words.audio(word).readBytes())
 
@@ -226,6 +230,51 @@ class SavedWordsTest {
         obstacle.delete()
         assertEquals(Toggled.TAKEN_BACK, phone.tap(10, 1))
         assertEquals(emptyList(), phone.clips())
+    }
+
+    @Test
+    fun `a clip stays until the list without it is on disk`() {
+        val phone = Phone()
+        phone.import("first")
+        phone.tap(10, 1)
+        phone.flush = { throw IOException("The disk fails") }
+
+        assertEquals(Toggled.TAKEN_BACK, phone.tap(10, 1))
+        assertEquals(1, phone.clips().size)
+        phone.restart()
+        assertEquals(1, phone.clips().size)
+
+        phone.flush = {}
+        phone.restart()
+        assertEquals(emptyList(), phone.clips())
+    }
+
+    @Test
+    fun `a word whose clip may not be on disk is not saved`() {
+        val phone = Phone()
+        phone.import("first")
+        phone.flush = { throw IOException("The disk fails") }
+
+        assertEquals(Toggled.NOT_SAVED, phone.tap(10, 1))
+
+        assertEquals(emptyList(), phone.words.all)
+        assertEquals(emptyList(), phone.clips())
+    }
+
+    @Test
+    fun `saving a word of another chapter leaves the one being heard at hand`() {
+        val phone = Phone()
+        phone.import("first")
+        phone.import("first", book = "b")
+        val heard = phone.library.book(fingerprint("a"))!!.chapters.single()
+        phone.library.reach(heard.id, heard.audio!!, 2_500)
+        // Without its text, only what is at hand knows which sentence this is.
+        phone.books.resolve(fingerprint("a")).walk().single { it.name == "10.json" }.delete()
+
+        assertEquals(Toggled.SAVED, phone.tap(10, 1, book = "b"))
+
+        phone.library.reach(heard.id, heard.audio!!, 3_500)
+        assertTrue("\"at\":50" in File(phone.books, "places.json").readText())
     }
 
     @Test

@@ -141,6 +141,7 @@ internal fun WordCard(
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(APPEAR_MS)) }
     val woven = look.edges != null
+    val ink = if (woven) palette.voiceInk else palette.dockInk
     val frame = modifier
         // Without a layer of its own, which would cut the edge that is over its top.
         .graphicsLayer {
@@ -156,7 +157,6 @@ internal fun WordCard(
         CardWords(lookup, language, translationLanguage, look, focusRequest, actions, it)
     }
     val keys: @Composable (Modifier) -> Unit = { place ->
-        val ink = if (woven) palette.voiceInk else palette.dockInk
         Row(place, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             actions.hear?.let { hear ->
                 val waves = waves(sounding)
@@ -188,25 +188,32 @@ internal fun WordCard(
             }
         }
     }
+    val failure: @Composable (Modifier) -> Unit = { place ->
+        actions.save?.failure?.let { failure ->
+            Text(
+                stringResource(if (failure == Toggled.NOT_TAKEN_BACK) R.string.could_not_take_back else R.string.could_not_save),
+                // A screen reader says a live region when it appears.
+                place.semantics { liveRegion = LiveRegionMode.Polite },
+                color = ink,
+                style = chrome(15f, 18f),
+            )
+        }
+    }
     Column(frame, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (look.large) {
             words(Modifier.fillMaxWidth())
-            keys(Modifier.align(Alignment.End))
+            // Beside the controls there is room for it, and the card does not grow.
+            Row(Modifier.align(Alignment.End), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                failure(Modifier.weight(1f))
+                keys(Modifier)
+            }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 words(Modifier.weight(1f))
                 keys(Modifier)
             }
         }
-        actions.save?.failure?.let { failure ->
-            Text(
-                stringResource(if (failure == Toggled.NOT_TAKEN_BACK) R.string.could_not_take_back else R.string.could_not_save),
-                // A screen reader says a live region when it appears.
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = if (woven) palette.voiceInk else palette.dockInk,
-                style = chrome(15f, 18f),
-            )
-        }
+        if (!look.large) failure(Modifier)
     }
 }
 

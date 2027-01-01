@@ -52,7 +52,12 @@ enum class Toggled { SAVED, TAKEN_BACK, NOT_SAVED, NOT_TAKEN_BACK }
  * A clip is written before the list names it, and deleted after the list forgets it, so stopping at any point leaves
  * a whole word or none. [folder] is not inside that of the [library], which deletes what it does not know.
  */
-class SavedWords(private val folder: File, private val library: Library, private val now: () -> Long = System::currentTimeMillis) {
+class SavedWords(
+    private val folder: File,
+    private val library: Library,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val flush: (File) -> Unit = ::flushNames,
+) {
     private val listFile = File(folder, "saved-words.json")
     private val clips = File(folder, "audio")
 
@@ -87,7 +92,8 @@ class SavedWords(private val folder: File, private val library: Library, private
     fun cleanUp() {
         if (unreadable || hasAside(listFile)) return
         val named = all.map { it.audio }.toSet()
-        clips.listFiles().orEmpty().filter { it.name !in named }.forEach { it.delete() }
+        val unnamed = clips.listFiles().orEmpty().filter { it.name !in named }
+        if (unnamed.isNotEmpty() && flushed()) unnamed.forEach { it.delete() }
     }
 
     private fun save(word: LookedUpWord): Boolean {
@@ -101,9 +107,10 @@ class SavedWords(private val folder: File, private val library: Library, private
                     cutOpus(audio, source.clip, it)
                     it.fd.sync()
                 }
-                flushNames(clips)
+                flush(clips)
             }
             val start = source.clip.startMs
+            val spans = word.lookup.words.toSet()
             write(
                 all + SavedWord(
                     book = word.book,
@@ -115,7 +122,7 @@ class SavedWords(private val folder: File, private val library: Library, private
                     at = word.sentence.at,
                     sentence = word.sentence.text,
                     sentenceTranslation = word.sentence.translation,
-                    words = word.sentence.words.filter { Span(it.from, it.to) in word.lookup.words }
+                    words = word.sentence.words.filter { Span(it.from, it.to) in spans }
                         .map { it.copy(startMs = it.startMs?.minus(start), endMs = it.endMs?.minus(start)) },
                     text = word.lookup.text,
                     translation = meaning.translation,
@@ -128,6 +135,7 @@ class SavedWords(private val folder: File, private val library: Library, private
             clip.delete()
             return false
         }
+        flushed()
         return true
     }
 
@@ -137,7 +145,8 @@ class SavedWords(private val folder: File, private val library: Library, private
         } catch (_: IOException) {
             return false
         }
-        audio(word).delete()
+        // Otherwise the next start deletes it, since the list that names it could still come back.
+        if (flushed()) audio(word).delete()
         return true
     }
 
@@ -148,11 +157,14 @@ class SavedWords(private val folder: File, private val library: Library, private
         }
         writeStored(listFile, SavedList(words = words))
         all = words
-        try {
-            flushNames(folder)
-        } catch (_: IOException) {
-            // The list is already the new one, so the word is not to be told as failed.
-        }
+    }
+
+    /** Waits until the list is on disk. When that fails the list is the new one already, so the tap did not fail. */
+    private fun flushed(): Boolean = try {
+        flush(folder)
+        true
+    } catch (_: IOException) {
+        false
     }
 
     @Serializable

@@ -49,8 +49,8 @@ class Saving(
         }
     }
 
-    /** To call when the card that told of a failure goes. */
-    fun forgetFailure() {
-        failure = null
+    /** To call when the card of a word closes. What is not known yet waits for it to open again. */
+    fun forgetFailure(word: SavedWordId) {
+        if (failure?.first == word) failure = null
     }
 }
