@@ -266,7 +266,7 @@ The voice. It appears only where the voice is, or where the reader stops to deci
 - **voice-quiet**: icons on the block, and the thread along a woven edge.
 - **voice-aside**: the translation on the block.
 - **edge**: the teeth of a woven edge. The same as `voice`, or a little lighter where `voice` and `ground` are too close to tell apart.
-- **press** / **press-ink**: the one filled button of a dock: play and pause, or in the Library a word: "Import", "Delete" or "Import a book". Over an enlarged image, which covers the dock, it is "Close".
+- **press** / **press-ink**: the one filled button of a dock: play and pause, or in the Library a word: "Import", "Delete" or "Import a book".
 
 ### Neutral
 - **ground** / **ink**: the page and its words.
@@ -429,10 +429,10 @@ A photograph is as it is in the light. In the dark it is dimmed by the formula o
 Rows with a 1dp `rule` between them and no other line, 8dp above and below each cell and 12dp between columns. A column is as wide as its longest cell up to 60% of the page, and wraps beyond that; the widest columns get narrower when that alone makes the table fit, but not under a third of the page. A table wider than the page moves sideways as one, and 4dp under it a line 4dp tall shows the part in sight, `quiet` over `rule`. No edge fades.
 
 ### Enlarged image
-The whole screen in `ground`, over everything, with the image in the colors of the page. It starts whole, 16dp from the edges and at most 2dp for each of its pixels, and zooms up to 8 times. "Close" is in `press`, 88 by 64dp, where play was under the thumb; on its side, in a column as wide as the dock. The caption is at its left, or over it on its side, and goes out of sight while the image is zoomed.
+The whole screen in `ground`, over everything, with the image in the colors of the page. It starts whole, 16dp from the edges and at most 2dp for each of its pixels, and zooms up to 8 times. "Close" is in `voice` and `voice-ink`, as "Back to the voice" is, since `press` is for the dock and in Heather's light is the color of the page. It is 88 by 64dp, where play was under the thumb; on its side, in a column as wide as the dock. The caption is at its left, or over it on its side, and goes out of sight while the image is zoomed.
 
 ### Dock controls
-A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`; in the Library a word can take the place of its icon, and in the enlarged image "Close" is where it was. For 2 seconds after a tap, Repeat says "Previous".
+A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`; in the Library a word can take the place of its icon. For 2 seconds after a tap, Repeat says "Previous".
 
 ### Choices
 They open on top of the dock and close when one is taken. The chosen one differs by fill, weight and lines, not only by color. Sleep starts with a line that says what it does.

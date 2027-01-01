@@ -205,12 +205,13 @@ internal fun EnlargedImage(
             )
         }
     }
+    // On the page, where the color of play would be lost: in the light of Heather it is that of the page.
     val button: @Composable (Modifier) -> Unit = { place ->
         Box(
-            place.clip(RoundedCornerShape(4.dp)).background(palette.press).takesFocus(close).press(palette.pressInk, onClick = onClose),
+            place.clip(RoundedCornerShape(4.dp)).background(palette.voice).takesFocus(close).press(palette.voiceInk, onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {
-            Text(stringResource(R.string.close), color = palette.pressInk, style = chrome(15f, 18f, 600), maxLines = 1)
+            Text(stringResource(R.string.close), color = palette.voiceInk, style = chrome(15f, 18f, 600), maxLines = 1)
         }
     }
     if (sideways) {
