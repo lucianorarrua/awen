@@ -50,7 +50,7 @@ class SleepTimerTest {
             if (step.`do` != "back") now += step.ms
             timer = timer.at(now, speaking = false)
         }
-        val left = timer.leftMs((chapterLeft / case.speed).toLong())
+        val left = timer.leftMs(realMs(chapterLeft, case.speed))
         assertEquals(case.expect, Expected(wholeMinutes(left), timer.volume(left), left <= 0))
     }
 }

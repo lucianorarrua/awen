@@ -33,7 +33,7 @@ The rules are in [`cases/settings.json`](cases/settings.json), which every reade
 - The page follows the voice over them when the spoken sentence was in sight as they opened, even if a scroll had stopped the following. If it was not, the page stays where it is until the voice comes to a sentence that is in sight. Scrolling the page goes from one to the other, by whether the spoken sentence is left in sight, and does not close them.
 - "Done", Back, or a touch on the page closes them. That touch does nothing else.
 - They stay open when the phone is turned.
-- **The focus** of a keyboard or a screen reader goes into them as they open. With a keyboard, Tab goes round their controls and never to the page. Closing them takes it back to the control that opened them, or to pause when the top bar does not come back. With a keyboard, left and right move the text size.
+- **The focus** of a keyboard or a screen reader goes into them as they open. With a keyboard, Tab goes round their controls, and never to their title or the page. Closing them takes it back to the control that opened them, or to pause when the top bar does not come back. With a keyboard, left and right move the text size. For a screen reader, each option says what it is of, as in "Theme, Dark", and the controls for larger and smaller text say the size.
 
 ## What is kept
 

@@ -117,6 +117,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import app.awen.core.After
 import app.awen.core.Binding
+import app.awen.core.EndedTimer
 import app.awen.core.Look
 import app.awen.core.LookedUpWord
 import app.awen.core.Lookups
@@ -128,6 +129,7 @@ import app.awen.core.SleepUntil
 import app.awen.core.Span
 import app.awen.core.WayBack
 import app.awen.core.characterAt
+import app.awen.core.realMs
 import app.awen.core.spokenAt
 import app.awen.core.wholeMinutes
 import kotlin.math.roundToInt
@@ -551,14 +553,38 @@ private fun Following(
         val gutter = if (large) 16.dp else 48.dp
         val textTop = with(density) { 12.dp.roundToPx() }
 
+        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, height)
+        val currentGeometry by rememberUpdatedState(geometry)
+
         // What has to stay in sight is comfortable between highest() and lowest(). The settings leave little of the page and
         // take the top bar away, so there it is nearly all of it.
         val statusBar by rememberUpdatedState(with(density) { top.toPx() })
-        fun floor() = if (sideways) height else height - if (looking.tuning) panelHeight else dockHeight
+        // The top bar and the card leave this much of the page in sight.
+        val leading = reader.follow && (playing || looking.interrupts)
+        val upper by rememberUpdatedState(if (leading) with(density) { top.toPx() } else barHeight)
         val overBar = with(density) { 24.dp.toPx() }
         val besidePanel = with(density) { 16.dp.toPx() }
-        fun highest() = if (looking.tuning) statusBar + besidePanel else maxOf(height * 0.12f, barHeight + overBar)
-        fun lowest() = floor() - if (looking.tuning) besidePanel else height * 0.1f
+
+        /** On its side the choices lie over the page, and what is spoken goes over them when there is room for both. */
+        fun overChoices(): Boolean {
+            val index = coming()
+            if (!sideways || looking.choices == null || index !in currentPage.lines.indices) return false
+            val room = height - cardHeight - upper - 2 * besidePanel
+            val character = if (index == spoken) currentPage.line(index).sentence.characterAt(listening().positionMs) else 0
+            val spot = currentGeometry.of(index, character, room) ?: return false
+            return spot.bottom - spot.top <= room
+        }
+        fun floor() = when {
+            !sideways -> height - if (looking.tuning) panelHeight else dockHeight
+            overChoices() -> height - cardHeight
+            else -> height
+        }
+        fun highest() = when {
+            looking.tuning -> statusBar + besidePanel
+            overChoices() -> upper + besidePanel
+            else -> maxOf(height * 0.12f, barHeight + overBar)
+        }
+        fun lowest() = floor() - if (looking.tuning || overChoices()) besidePanel else height * 0.1f
         fun room() = lowest() - highest()
         val (overWord, underWord, underTranslation) = with(density) { Triple(16.dp.toPx(), 32.dp.toPx(), 24.dp.toPx()) }
         // The page is at most 480dp wide, and its margins reach the edges of the screen.
@@ -566,8 +592,6 @@ private fun Following(
         // The words keep clear of the camera, and the margin beside them does not: it reaches the edge of the screen.
         val left = side + with(density) { sides.getLeft(this, LayoutDirection.Ltr).toDp() }
         val edge = if (side > 0.dp) left else 0.dp
-        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, height)
-        val currentGeometry by rememberUpdatedState(geometry)
 
         /** The part of the page the voice is at: a sentence, or in one that does not fit, its line. */
         fun spot(index: Int): Spot? {
@@ -644,7 +668,7 @@ private fun Following(
             if (!reader.follow) return@LaunchedEffect
             // What changed has to be laid out first.
             if (placed) repeat(2) { withFrameNanos { } }
-            fun settled() = dockHeight > 0 && (!cardInDock || (looking.onDock != null && !looking.tuning)) && (!looking.tuning || panelHeight > 0)
+            fun settled() = dockHeight > 0 && (!cardInDock || (looking.onDock != null && !looking.tuning)) && (!looking.tuning || sideways || panelHeight > 0)
             snapshotFlow { Triple(target, controls.settles, if (looking.tuning) panelHeight else 0).takeIf { settled() } }.filterNotNull().collect { (target, _) ->
                 val index = target.first
                 // While something is looked up the page is there for that, and while a translation folds, for nothing else.
@@ -668,7 +692,8 @@ private fun Following(
                 }
                 placed = true
                 if (comfortable(spot)) return@collect
-                val to = if (looking.tuning || spot.tall || spot.bottom - spot.top > room() * 0.6f) highest() else rest
+                val high = spot.bottom - spot.top
+                val to = if (looking.tuning || spot.tall || high > room() * 0.6f) highest() else minOf(rest, lowest() - high)
                 val distance = spot.top - to
                 // In a scope of its own, so that a finger on the page stops the glide and nothing else.
                 coroutineScope {
@@ -677,11 +702,8 @@ private fun Following(
             }
         }
 
-        // The top bar and the card leave this much of the page in sight.
-        val leading = reader.follow && (playing || looking.interrupts)
         // The settings take it away, to leave more of the page in sight.
         val barShown = !leading && !tuning
-        val upper by rememberUpdatedState(if (leading) with(density) { top.toPx() } else barHeight)
         fun cardTop() = height - if (sideways) cardHeight else dockHeight
 
         /** When not all of an expression fits, the word that was touched does. */
@@ -822,14 +844,6 @@ private fun Following(
                 }
             }
         }
-        DisposableEffect(Unit) {
-            // The dock is dark in both themes, so the icons of the navigation bar have to be light.
-            val window = (view.context as? Activity)?.window
-            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-            val before = controller?.isAppearanceLightNavigationBars
-            controller?.isAppearanceLightNavigationBars = false
-            onDispose { before?.let { controller.isAppearanceLightNavigationBars = it } }
-        }
 
         // The voice turns the page over: the new block comes in as the previous one leaves.
         val turn = remember { Animatable(1f) }
@@ -883,15 +897,28 @@ private fun Following(
             }
         }
         val failed by remember { derivedStateOf { listening().failed } }
+        val backToVoice = if (!reader.follow && away != 0) {
+            Notice(icon = if (away < 0) Icon.UP else Icon.DOWN, offers = stringResource(R.string.back_to_voice)) {
+                toVoice = true
+                reader.follow = true
+            }
+        } else {
+            null
+        }
+        // What was told of a timer that ended, which another notice can take the place of, is not said again.
+        var told by remember { mutableStateOf<EndedTimer?>(null) }
+        val telling = sleep.ended.takeIf { looking.onDock == null && !failed && !(playing && backToVoice != null) }
+        DisposableEffect(telling) { onDispose { told = telling ?: told } }
         val notice: Notice? = when {
             looking.onDock != null -> null
             failed -> Notice(says = stringResource(R.string.cannot_play))
-            sleep.ended != null -> {
+            telling != null -> {
                 // No way back while the voice is still at that sentence.
                 val back = setAt?.takeUnless { spoken >= 0 && page.place(spoken) == SentencePlace(it.reading.id, it.sentence.at) }
                 Notice(
                     says = stringResource(R.string.timer_ended),
                     offers = back?.let { stringResource(R.string.back_to_set) },
+                    said = told === telling,
                 ) { back?.let { lead(it.reading, it.sentence) } }
             }
             else -> offer?.let { way ->
@@ -900,14 +927,7 @@ private fun Following(
                     reader.offer = null
                     lead(way.to)
                 }
-            } ?: if (!reader.follow && away != 0) {
-                Notice(icon = if (away < 0) Icon.UP else Icon.DOWN, offers = stringResource(R.string.back_to_voice)) {
-                    toVoice = true
-                    reader.follow = true
-                }
-            } else {
-                null
-            }
+            } ?: backToVoice
         }
 
         // With a card open, a margin whose icon is out of sight only closes it.
@@ -1027,6 +1047,8 @@ private fun Following(
                 }
             }
         }
+        // The timer itself changes each time it is counted.
+        val sleepUntil by remember { derivedStateOf { sleep.timer?.until } }
         val choices: @Composable (Modifier, WindowInsets) -> Unit = { modifier, insets ->
             when (val open = looking.choices) {
                 OnDock.Choices.SPEED -> DockChoices(
@@ -1045,7 +1067,7 @@ private fun Following(
                     modifier,
                 )
                 OnDock.Choices.SLEEP -> {
-                    fun option(label: String, until: SleepUntil?, span: Int = 1) = Option(label, sleep.timer?.until == until, span = span) {
+                    fun option(label: String, until: SleepUntil?, span: Int = 1) = Option(label, sleepUntil == until, span = span) {
                         sleep.set(until, if (spoken < 0) null else currentPage.place(spoken))
                         chosen(open)
                     }
@@ -1360,10 +1382,17 @@ private fun BarControl(icon: Icon, name: String, modifier: Modifier, onClick: ()
 }
 
 /** In real time, at the speed of the voice. */
-private fun Reading.leftMs(now: Listening): Long = ((durationMs - now.positionMs) / now.speed).toLong().coerceAtLeast(0)
+private fun Reading.leftMs(now: Listening): Long = realMs(durationMs - now.positionMs, now.speed).coerceAtLeast(0)
 
 /** What happened, which the notice [says], and what can be done, which it [offers]: one of them or both. */
-private class Notice(val says: String? = null, val icon: Icon? = null, val offers: String? = null, val action: () -> Unit = {})
+private class Notice(
+    val says: String? = null,
+    val icon: Icon? = null,
+    val offers: String? = null,
+    /** A screen reader said it before. */
+    val said: Boolean = false,
+    val action: () -> Unit = {},
+)
 
 /** One at a time, on top of the dock. On its side there is no room for its two parts beside each other. */
 @Composable
@@ -1378,7 +1407,7 @@ private fun NoticeRow(notice: Notice, sideways: Boolean, insets: WindowInsets, m
             notice.says?.let {
                 Text(
                     it,
-                    place.semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    place.semantics { if (!notice.said) liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 6.dp),
                     color = palette.voiceInk,
                     style = chrome(15f, 18f),
                 )

@@ -47,6 +47,7 @@ import app.awen.core.Chapter
 import app.awen.core.ChapterState
 import app.awen.core.SavedWordId
 import app.awen.core.Sentence
+import app.awen.core.SleepUntil
 import app.awen.core.Span
 import app.awen.core.Toggled
 import app.awen.core.Word
@@ -54,6 +55,7 @@ import app.awen.core.WordTranslation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -142,6 +144,7 @@ class LookingUpTest {
     /** Chapters beside the one shown. */
     private var others = emptyList<Reading>()
     private val restoration = StateRestorationTester(compose)
+    private val sleep = Sleep(InMemory())
 
     private lateinit var input: InputModeManager
 
@@ -157,7 +160,7 @@ class LookingUpTest {
                 { left = true },
                 saving,
                 SettingsStore(InMemory()),
-                Sleep(InMemory()),
+                sleep,
                 { wordPlayer },
             )
         }
@@ -218,6 +221,22 @@ class LookingUpTest {
         settle()
         assertEquals(emptyList<String>(), cards())
         assertTrue(player.playing)
+    }
+
+    @Test
+    fun `closing a card keeps what is told of a timer that ended, although the voice goes on`() {
+        sleep.set(SleepUntil.Minutes(10), null)
+        sleep.end()
+        player.playing = true
+        show()
+        touch(1, he)
+
+        touch(1, he)
+        assertTrue(player.playing)
+        // As the service does when the voice starts.
+        sleep.started()
+
+        assertNotNull(sleep.ended)
     }
 
     @Test

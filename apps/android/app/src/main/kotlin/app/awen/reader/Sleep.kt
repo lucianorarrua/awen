@@ -13,6 +13,7 @@ import app.awen.core.SentencePlace
 import app.awen.core.SleepTimer
 import app.awen.core.SleepUntil
 import app.awen.core.TextStorage
+import app.awen.core.realMs
 
 /**
  * The sleep timer, which the screen sets and [Sleeper] runs. It belongs to the app, so that it goes on with no screen.
@@ -119,7 +120,7 @@ internal class Sleeper(private val player: Player, private val sleep: Sleep) : P
 
     private fun chapterLeftMs(): Long {
         if (player.duration == C.TIME_UNSET) return Long.MAX_VALUE
-        return ((player.duration - player.currentPosition) / player.playbackParameters.speed).toLong()
+        return realMs(player.duration - player.currentPosition, player.playbackParameters.speed)
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.expand
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -172,7 +171,6 @@ internal fun DockChoices(name: String, about: String?, options: List<Option>, co
             }
             .drawBehind { bandGround(palette, edges) }
             .pointerInput(Unit) {}
-            .semantics { paneTitle = name }
             .windowInsetsPadding(insets)
             .padding(start = side, end = side, top = 12.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -185,7 +183,7 @@ internal fun DockChoices(name: String, about: String?, options: List<Option>, co
                 style = chrome(13f, 16f),
             )
         }
-        Options(options, columns, edges, gap = if (edges != null) 6.dp else 0.dp, chosen)
+        Options(name, options, columns, edges, gap = if (edges != null) 6.dp else 0.dp, chosen)
     }
 }
 

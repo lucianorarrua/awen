@@ -32,8 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -42,6 +44,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -65,7 +68,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -108,6 +110,7 @@ internal fun SettingsPanel(
     LaunchedEffect(Unit) { entrance.animateTo(1f, tween(RISE_MS, easing = TURN_EASING)) }
     val focus = remember { FocusRequester() }
     val first = remember { FocusRequester() }
+    var onTitle by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) {
         delay(TOLD_MS)
@@ -124,16 +127,13 @@ internal fun SettingsPanel(
             .drawBehind { if (sideways) sideGround(palette, woven) else bandGround(palette, edges) }
             // What falls beside its controls does not go through to the page.
             .pointerInput(Unit) {}
-            .semantics {
-                paneTitle = title
-                isTraversalGroup = true
-            }
-            // Tab goes round the controls, and never to the page behind.
+            .semantics { isTraversalGroup = true }
+            // Tab goes round the controls, and never to the page behind or to the title.
             .onPreviewKeyEvent { event ->
                 if (event.key != Key.Tab) return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyDown) {
                     val way = if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next
-                    if (!focusManager.moveFocus(way)) {
+                    if (!focusManager.moveFocus(way) || onTitle) {
                         // From one end to the other.
                         first.requestFocus()
                         var more = event.isShiftPressed
@@ -154,7 +154,8 @@ internal fun SettingsPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, Modifier.focusRequester(focus).focusable().semantics { heading() }, color = ink, style = strong)
+            val heading = Modifier.focusRequester(focus).onFocusChanged { onTitle = it.isFocused }.focusable().semantics { heading() }
+            Text(title, heading, color = ink, style = strong)
             TextButton(stringResource(R.string.done), strong.copy(color = ink), Modifier.focusRequester(first), onDone)
         }
         val scroll = rememberScrollState()
@@ -176,6 +177,7 @@ internal fun SettingsPanel(
             SettingName(stringResource(R.string.theme), ink)
             val themes = listOf(Theme.PHONE to R.string.theme_phone, Theme.LIGHT to R.string.theme_light, Theme.DARK to R.string.theme_dark)
             Options(
+                stringResource(R.string.theme),
                 themes.map { (theme, name) -> Option(stringResource(name), settings.theme == theme) { change { withTheme(theme) } } },
                 columns = 3,
                 edges,
@@ -218,6 +220,7 @@ private fun ThisBook(settings: Settings, book: DressedBook, edges: Edges?, chang
         val columns = (maxWidth / OPTION_WIDTH).toInt().coerceAtLeast(1)
         Column {
             Options(
+                stringResource(R.string.binding),
                 bindings.map { (binding, name) ->
                     Option(stringResource(name), look.binding == binding) { change { withBinding(binding, book.fingerprint, book.suggests) } }
                 },
@@ -228,6 +231,7 @@ private fun ThisBook(settings: Settings, book: DressedBook, edges: Edges?, chang
             SettingName(stringResource(R.string.palette), ink)
             val palettes = listOf(PaletteName.HEATHER to R.string.heather, PaletteName.OXBLOOD to R.string.oxblood)
             Options(
+                stringResource(R.string.palette),
                 palettes.map { (name, label) ->
                     Option(stringResource(label), look.palette == name, paletteOf(name, isDark(settings.theme))) {
                         change { withPalette(name, book.fingerprint, book.suggests) }
@@ -257,7 +261,7 @@ private fun TextSize(size: Int, woven: Boolean, choose: (Int) -> Unit) {
     val palette = LocalPalette.current
     val sizes = Settings.TEXT_SIZES
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Letter(stringResource(R.string.smaller_text), 15.dp, spent = size == sizes.first, woven) { choose(size - Settings.TEXT_STEP) }
+        Letter(stringResource(R.string.smaller_text), size, 15.dp, spent = size == sizes.first, woven) { choose(size - Settings.TEXT_STEP) }
         val name = stringResource(R.string.text_size)
         val current by rememberUpdatedState(choose)
         val manager = accessibility()
@@ -313,7 +317,7 @@ private fun TextSize(size: Int, woven: Boolean, choose: (Int) -> Unit) {
                     if (focused) focusOutline(palette.bandInk(woven), Offset.Zero, this.size)
                 },
         )
-        Letter(stringResource(R.string.larger_text), 26.dp, spent = size == sizes.last, woven) { choose(size + Settings.TEXT_STEP) }
+        Letter(stringResource(R.string.larger_text), size, 26.dp, spent = size == sizes.last, woven) { choose(size + Settings.TEXT_STEP) }
     }
 }
 
@@ -326,9 +330,9 @@ private fun PointerInputScope.sizeAt(x: Float): Int {
     return sizes.first + (share * steps).roundToInt() * sizes.step
 }
 
-/** The one that has nothing left to do is crossed out, and keeps the focus. */
+/** It says the [size] that it left. The one that has nothing left to do is crossed out, and keeps the focus. */
 @Composable
-private fun Letter(says: String, side: Dp, spent: Boolean, woven: Boolean, onClick: () -> Unit) {
+private fun Letter(says: String, size: Int, side: Dp, spent: Boolean, woven: Boolean, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val ink = when {
         woven -> if (spent) palette.voiceQuiet else palette.voiceInk
@@ -338,6 +342,7 @@ private fun Letter(says: String, side: Dp, spent: Boolean, woven: Boolean, onCli
         Modifier.size(48.dp).press(ink) { if (!spent) onClick() }
             .semantics {
                 contentDescription = says
+                stateDescription = size.toString()
                 if (spent) disabled()
             }
             .drawWithContent {
@@ -349,8 +354,8 @@ private fun Letter(says: String, side: Dp, spent: Boolean, woven: Boolean, onCli
             },
         contentAlignment = Alignment.Center,
     ) {
-        val size = with(LocalDensity.current) { side.toSp() }
-        Text("A", Modifier.clearAndSetSemantics {}, color = ink, style = TextStyle(fontFamily = Besley, fontWeight = FontWeight.Normal, fontSize = size))
+        val high = with(LocalDensity.current) { side.toSp() }
+        Text("A", Modifier.clearAndSetSemantics {}, color = ink, style = TextStyle(fontFamily = Besley, fontWeight = FontWeight.Normal, fontSize = high))
     }
 }
 

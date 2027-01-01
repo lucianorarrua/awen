@@ -21,6 +21,7 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -39,6 +40,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import app.awen.core.After
 import app.awen.core.Binding
@@ -129,7 +131,12 @@ class AdjustingTest {
 
     private fun control(says: String) = compose.onNode(hasContentDescription(says))
 
-    private fun option(says: String) = compose.onNode(hasText(says) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+    /** By what it is of and its own name, as in "Speed, 1x". */
+    private fun option(says: String) = compose.onNode(
+        SemanticsMatcher("is the option $says") {
+            it.config.contains(SemanticsProperties.Selected) && it.config[SemanticsProperties.ContentDescription].single().endsWith(", $says")
+        },
+    )
 
     private fun press(node: SemanticsNodeInteraction) {
         node.performClick()
@@ -220,6 +227,25 @@ class AdjustingTest {
         control("Speed: 1.5x").assertIsFocused()
     }
 
+    /** TalkBack takes its focus to the first thing on the screen when a pane with a title comes up, and not to what has the focus. */
+    @Test
+    fun `nothing that opens is a pane, and each option says what it is of`() {
+        show()
+        val panes = SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)
+
+        press(control("Speed: 1x"))
+        control("Speed, 1x").assertIsSelected()
+        // Or it would be said twice.
+        control("Speed, 1x").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+        compose.onAllNodes(panes).assertCountEquals(0)
+        press(control("Sleep: Off"))
+        control("Sleep, Off").assertIsSelected()
+        back()
+        press(control("Settings"))
+        control("Theme, Phone").assertIsSelected()
+        compose.onAllNodes(panes).assertCountEquals(0)
+    }
+
     @Test
     fun `that the timer ended is told, and leads back to where it was set`() {
         sleep.set(SleepUntil.Minutes(10), SentencePlace("awen:a/0", 3))
@@ -233,6 +259,24 @@ class AdjustingTest {
         assertEquals(6_000L, player.position)
         assertTrue(player.playing)
         compose.onNode(hasText("The timer ended")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `while the voice plays, the way back to it comes before the timer that ended, which is told once`() {
+        sleep.set(SleepUntil.Minutes(10), SentencePlace("awen:a/0", 3))
+        sleep.end()
+        player.playing = true
+        show()
+        val told = compose.onNode(hasText("The timer ended"))
+        told.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+
+        repeat(3) { drag(200) }
+        told.assertDoesNotExist()
+        press(compose.onNode(hasText("Back to the voice")))
+
+        sentence(0).assertIsDisplayed()
+        told.assertIsDisplayed()
+        told.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
 
     @Test
@@ -276,6 +320,7 @@ class AdjustingTest {
         press(control("Settings"))
 
         press(control("Larger text"))
+        control("Larger text").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "20"))
         press(option("Dark"))
         press(option("Ruled").performScrollTo())
         press(option("Heather").performScrollTo())
@@ -421,9 +466,17 @@ class AdjustingTest {
                 (getOrElse(SemanticsProperties.ContentDescription) { get(SemanticsProperties.Text).map { it.text } }).first()
             }
         }
-        val all = listOf("Done", "Smaller text", "Text size", "Larger text", "Phone", "Light", "Dark", "Woven", "Ruled", "Heather", "Oxblood")
-        assertEquals(all, seen.distinct() - "Settings")
+        val all = listOf("Done", "Smaller text", "Text size", "Larger text", "Theme, Phone", "Theme, Light", "Theme, Dark") +
+            listOf("Binding, Woven", "Binding, Ruled", "Palette, Heather", "Palette, Oxblood")
+        assertEquals(all, seen.distinct())
         assertTrue(seen.count { it == "Done" } > 1)
+        while (compose.onAllNodes(hasText("Done") and focused).fetchSemanticsNodes().isEmpty()) {
+            compose.onRoot().performKeyInput { pressKey(Key.Tab) }
+            settle()
+        }
+        compose.onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+        settle()
+        control("Palette, Oxblood").assertIsFocused()
         back()
 
         control("Settings").assertIsFocused()
@@ -468,6 +521,57 @@ class AdjustingTest {
         val back = compose.onNode(hasText("Back to where you set it")).getUnclippedBoundsInRoot()
         val speed = control("Speed: 1x").getUnclippedBoundsInRoot()
         assertTrue("$told $back $speed", told.top.value >= 0 && told.bottom <= back.top && back.bottom <= speed.top)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side too the page follows the voice beside the settings`() {
+        player.position = 20_000
+        show()
+        press(control("Settings"))
+        player.change { playing = true }
+        settle()
+
+        for (next in 11..24) {
+            player.position = next * 2_000L
+            settle()
+            assertTrue("$next", top(next) >= 0 && sentence(next).getUnclippedBoundsInRoot().bottom.value <= 360)
+        }
+    }
+
+    private fun choicesTop() = compose.onNode(hasText("Stops the voice by itself")).getUnclippedBoundsInRoot().top.value
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side the choices do not cover what is spoken`() {
+        player.position = 20_000
+        player.playing = true
+        show()
+        drag(-90)
+        drag(-60)
+        assertTrue("${top(10)}", top(10) > 200)
+
+        press(control("Sleep: Off"))
+        for (next in 10..14) {
+            player.position = next * 2_000L
+            settle()
+            val bottom = sentence(next).getUnclippedBoundsInRoot().bottom.value
+            assertTrue("$next ${top(next)} $bottom ${choicesTop()}", top(next) >= 0 && bottom <= choicesTop())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side the page stays when there is no room over the choices`() {
+        RuntimeEnvironment.setFontScale(2f)
+        settings.change { withTextSize(36) }
+        player.position = 20_000
+        show()
+        val before = top(10)
+
+        press(control("Sleep: Off"))
+
+        assertEquals(before, top(10), 1f)
     }
 
     private fun statusBarShown() = compose.runOnIdle { compose.activity.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.statusBars()) }

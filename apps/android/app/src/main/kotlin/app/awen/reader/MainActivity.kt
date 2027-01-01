@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The dock is dark in both themes, so the icons of the navigation bar have to be light.
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = false
         setContent { Screens() }
     }
 

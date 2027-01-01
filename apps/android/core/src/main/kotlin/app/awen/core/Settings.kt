@@ -99,7 +99,10 @@ data class Settings(
     }
 }
 
-/** By names and not by what the code has, so that one from another version can be read. */
+/**
+ * By names and not by what the code has, so that one from another version can be read. The [version] is there for a later
+ * reader: this one reads what it knows, whatever the number is.
+ */
 @Serializable
 private data class StoredSettings(
     val version: Int = 1,

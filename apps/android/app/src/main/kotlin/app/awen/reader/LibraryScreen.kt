@@ -109,6 +109,7 @@ import app.awen.core.ImportResult
 import app.awen.core.Look
 import app.awen.core.Next
 import app.awen.core.Settings
+import app.awen.core.realMs
 import app.awen.core.wholeMinutes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -820,7 +821,7 @@ private fun minutes(ms: Long): Int = wholeMinutes(ms).coerceAtLeast(1)
 
 /** How long the voice takes, at the speed it speaks. */
 @Composable
-private fun minutesLeft(ms: Long): Int = minutes((ms / LocalSpeed.current).toLong())
+private fun minutesLeft(ms: Long): Int = minutes(realMs(ms, LocalSpeed.current))
 
 /** The image of a cover once it was looked for. It is null when there is none, or it cannot be decoded. */
 private class Decoded(val image: ImageBitmap?)

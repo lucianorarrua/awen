@@ -466,6 +466,36 @@ class PlaybackServiceTest {
         assertEquals(EndedTimer(place), sleep.ended)
     }
 
+    /** The last 3 seconds are of real time, which at this speed are 1.5 of the audio. */
+    @Test
+    fun `at half the speed the end of the chapter fades as late as at any other`() {
+        val (first) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 5_000)
+        controller.setPlaybackSpeed(0.5f)
+        controller.play()
+        sleep.set(SleepUntil.EndOfChapter, place)
+        waitUntil { controller.volume < 1f }
+
+        val left = controller.duration - controller.currentPosition
+        assertTrue("$left", left in 1..1_600)
+    }
+
+    @Test
+    fun `a timer of minutes goes on into the next chapter`() {
+        val (first, second) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 8_000)
+        controller.play()
+        sleep.set(SleepUntil.Minutes(10), place)
+        waitUntil { controller.currentMediaItem?.mediaId == second && controller.isPlaying }
+        settle()
+
+        assertEquals(SleepUntil.Minutes(10), sleep.timer?.until)
+        assertNull(sleep.ended)
+        assertEquals(1f, controller.volume)
+    }
+
     @Test
     fun `a jump back from the last seconds of the chapter brings the voice back whole`() {
         val (first) = importBook()

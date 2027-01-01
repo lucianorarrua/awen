@@ -875,7 +875,7 @@ def choosing_speed(evidence):
     tap("Speed: 1x")
     wait_for("the speeds", shows("0.5x"))
     evidence.shot("speeds", "what Speed offers, and the voice goes on")
-    tap("0.5x")
+    tap("Speed, 0.5x")
     wait_for("half the speed", lambda: speed() == 0.5)
     before, began = session()[1], time.monotonic()
     time.sleep(6)
@@ -889,7 +889,7 @@ def choosing_speed(evidence):
         raise Failure(f"The voice is at sentence {number}, which is not on the page")
     evidence.shot("slow", f"half the speed, at {place} ms")
     tap("Speed: 0.5x")
-    tap("1x")
+    tap("Speed, 1x")
     wait_for("the speed back in the dock", lambda: find_control(dump_screen(), "Speed: 1x") is not None)
 
 
@@ -898,7 +898,7 @@ def sleeping(evidence):
     tap("Sleep: Off")
     wait_for("the timers", shows("End of chapter"))
     evidence.shot("timers", "what Sleep offers")
-    tap("End of chapter")
+    tap("Sleep, End of chapter")
     wait_for("the minutes left", lambda: find_control(dump_screen(), "Sleep: 1 min") is not None)
     evidence.shot("timer-set", "the timer is set, and the dock has the minutes left")
     tap("Play")
@@ -935,8 +935,8 @@ def choosing_settings(evidence):
     tap("Settings")
     wait_for("the settings", shows("Done"))
     shot("settings", "the settings of a Book that suggests no look")
-    tap("Dark")
-    tap("Woven")
+    tap("Theme, Dark")
+    tap("Binding, Woven")
     wait_for("the Book's own look on offer", shows("Book’s own look"))
     shot("settings-woven", "woven, in the dark")
     left, top, right, bottom = bounds(find_control(dump_screen(), "Text size"))
@@ -951,6 +951,7 @@ def choosing_settings(evidence):
     tap("Done")
     wait_for("the dock", lambda: find_control(dump_screen(), "Play") is not None)
     shot("largest", "the largest text, with the controls of each sentence under it")
+    turning = device.shell("settings get system accelerometer_rotation").strip()
     try:
         device.shell("settings put system font_scale 2.0")
         time.sleep(3)
@@ -971,6 +972,7 @@ def choosing_settings(evidence):
         device.shell("input keyevent BACK")
     finally:
         device.shell("settings put system font_scale 1.0; settings put system user_rotation 0")
+        device.shell(f"settings put system accelerometer_rotation {turning}")
     time.sleep(3)
     device.shell("input keyevent HOME")
     kill_app()

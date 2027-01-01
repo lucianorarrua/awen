@@ -62,5 +62,8 @@ data class EndedTimer(val place: SentencePlace? = null) {
     }
 }
 
+/** How long the voice takes to speak [audioMs] of audio at this [speed]. */
+fun realMs(audioMs: Long, speed: Float): Long = (audioMs / speed).toLong()
+
 /** As they are shown: one that started counts whole. */
 fun wholeMinutes(ms: Long): Int = ((ms + 59_999) / 60_000).toInt()

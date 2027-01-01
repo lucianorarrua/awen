@@ -30,7 +30,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -50,10 +53,11 @@ internal class Option(
 
 /**
  * The options in rows of [columns], as the Binding draws them: patches of a blanket, or without [edges] bars of music.
- * [focus] goes to the chosen one.
+ * [focus] goes to the chosen one. Each says for a screen reader that it is of [name]: a pane with a title would say it
+ * once, but TalkBack then takes its focus to the first thing on the screen.
  */
 @Composable
-internal fun Options(options: List<Option>, columns: Int, edges: Edges?, gap: Dp, focus: FocusRequester? = null) {
+internal fun Options(name: String, options: List<Option>, columns: Int, edges: Edges?, gap: Dp, focus: FocusRequester? = null) {
     val rows = mutableListOf(mutableListOf<Option>())
     for (option in options) {
         if (rows.last().sumOf { it.span } + option.span > columns) rows += mutableListOf<Option>()
@@ -65,7 +69,7 @@ internal fun Options(options: List<Option>, columns: Int, edges: Edges?, gap: Dp
                 row.forEachIndexed { i, option ->
                     val its = Modifier.weight(option.span.toFloat()).fillMaxHeight()
                     val focused = if (option.chosen && focus != null) its.takesFocus(focus) else its
-                    OptionButton(option, edges != null, afterChosen = row.getOrNull(i - 1)?.chosen == true, focused)
+                    OptionButton(name, option, edges != null, afterChosen = row.getOrNull(i - 1)?.chosen == true, focused)
                 }
                 val left = columns - row.sumOf { it.span }
                 if (left > 0) Spacer(Modifier.weight(left.toFloat()))
@@ -75,12 +79,13 @@ internal fun Options(options: List<Option>, columns: Int, edges: Edges?, gap: Dp
 }
 
 @Composable
-private fun OptionButton(option: Option, woven: Boolean, afterChosen: Boolean, modifier: Modifier) {
+private fun OptionButton(name: String, option: Option, woven: Boolean, afterChosen: Boolean, modifier: Modifier) {
     val palette = LocalPalette.current
     val ink = when {
         woven -> if (option.chosen) palette.ink else palette.voiceInk
         else -> if (option.chosen) palette.voiceInk else palette.dockInk
     }
+    val says = stringResource(R.string.option_of, name, option.label)
     Row(
         modifier.heightIn(min = 48.dp)
             .drawBehind {
@@ -91,13 +96,16 @@ private fun OptionButton(option: Option, woven: Boolean, afterChosen: Boolean, m
                 }
             }
             .press(ink, Role.RadioButton, option.take)
-            .semantics { selected = option.chosen }
+            .semantics {
+                contentDescription = says
+                selected = option.chosen
+            }
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         option.palette?.let { Swatch(it, ink) }
-        Text(option.label, color = ink, style = chrome(15f, 18f, if (option.chosen) 700 else 500), textAlign = TextAlign.Center)
+        Text(option.label, Modifier.clearAndSetSemantics {}, color = ink, style = chrome(15f, 18f, if (option.chosen) 700 else 500), textAlign = TextAlign.Center)
     }
 }
 
