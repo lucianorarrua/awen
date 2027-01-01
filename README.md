@@ -35,7 +35,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Without a cable, copy the APK to the phone and open it there. Android asks for permission to install apps from that source.
 
-Each computer signs the APK with its own key, so an APK built elsewhere installs only after uninstalling the previous one, which deletes the Library and the positions.
+Each computer signs the APK with its own key, so an APK built elsewhere installs only after uninstalling the previous one, which deletes the Library, the positions and the Saved Words.
 
 ### Check it
 

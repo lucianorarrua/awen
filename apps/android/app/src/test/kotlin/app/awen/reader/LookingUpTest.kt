@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -43,7 +44,10 @@ import androidx.compose.ui.unit.dp
 import app.awen.core.After
 import app.awen.core.Chapter
 import app.awen.core.ChapterState
+import app.awen.core.SavedWordId
 import app.awen.core.Sentence
+import app.awen.core.Span
+import app.awen.core.Toggled
 import app.awen.core.Word
 import app.awen.core.WordTranslation
 import org.junit.Assert.assertEquals
@@ -92,6 +96,28 @@ class LookingUpTest {
     private val wordPlayer = FakePlayer()
     private var left = false
 
+    /** What is saved on the phone, which a full disk does not change. */
+    private val kept = mutableListOf<SavedWordId>()
+    private var diskFull = false
+
+    /** What waits to be written, in order. */
+    private val writing = ArrayDeque<Runnable>()
+    private val saving by lazy {
+        Saving(kept.toSet(), { word ->
+            val saved = word.id in kept
+            when {
+                diskFull -> if (saved) Toggled.NOT_TAKEN_BACK else Toggled.NOT_SAVED
+                saved -> Toggled.TAKEN_BACK.also { kept -= word.id }
+                else -> Toggled.SAVED.also { kept += word.id }
+            }
+        }, writing::add)
+    }
+
+    private fun write() {
+        while (writing.isNotEmpty()) writing.removeFirst().run()
+        settle()
+    }
+
     /** "He gave it up 3." for each, 2 seconds long, with "gave … up" as an expression and nothing for "it". */
     private fun sentences(count: Int) = (0 until count).map { i ->
         val at = i * 2_000L
@@ -122,7 +148,7 @@ class LookingUpTest {
         shown = reading
         restoration.setContent {
             input = LocalInputModeManager.current
-            ReadingScreen(player, { id -> (others + shown).find { it.id == id } }, shown, { left = true }, { left = true }, { wordPlayer })
+            ReadingScreen(player, { id -> (others + shown).find { it.id == id } }, shown, { left = true }, { left = true }, saving, { wordPlayer })
         }
         settle()
     }
@@ -1028,5 +1054,155 @@ class LookingUpTest {
         act(hasText("He gave it up 0."), "Translate")
 
         assertEquals("Being spoken, Translation shown" to null, state(0) to state(1))
+    }
+
+    private fun save(word: String) = compose.onNode(hasContentDescription("Save: $word"))
+
+    /** What the control tells a screen reader. */
+    private fun says(word: String) = save(word).fetchSemanticsNode().config.let {
+        it[SemanticsProperties.ToggleableState] to it[SemanticsProperties.StateDescription]
+    }
+
+    private val isSaved = ToggleableState.On to "Saved"
+    private val isNot = ToggleableState.Off to "Not saved"
+
+    private fun tapSave(word: String) {
+        save(word).performClick()
+        settle()
+    }
+
+    @Test
+    fun `Save keeps the whole expression, and a second tap takes it back`() {
+        player.playing = true
+        show()
+        touch(1, up)
+        assertEquals(isNot, says("gave … up"))
+
+        tapSave("gave … up")
+        // Not before it is on disk.
+        assertEquals(isNot, says("gave … up"))
+        write()
+
+        assertEquals(isSaved, says("gave … up"))
+        assertEquals(listOf(SavedWordId("1-a", 20, listOf(Span(3, 7), Span(11, 13)))), kept)
+        // It only saves: the card stays, and the voice waits.
+        card(expression).assertIsDisplayed()
+        assertFalse(player.playing)
+        tapSave("gave … up")
+        write()
+        assertEquals(isNot, says("gave … up"))
+        assertEquals(emptyList<SavedWordId>(), kept)
+    }
+
+    @Test
+    fun `the card of a word that is saved in that sentence opens as Saved`() {
+        kept += SavedWordId("1-a", 20, listOf(Span(3, 7), Span(11, 13)))
+        show()
+
+        touch(1, gave)
+        assertEquals(isSaved, says("gave … up"))
+        touch(1, he)
+        assertEquals(isNot, says("He"))
+        touch(2, gave)
+        assertEquals(isNot, says("gave … up"))
+    }
+
+    @Test
+    fun `a word with no meaning of its own, or not translated, has no Save`() {
+        show(reading(sentences(4).map { if (it.at == 40) it.copy(wordTranslations = null) else it }))
+
+        touch(1, it)
+        card("it: No meaning of its own here").assertIsDisplayed()
+        save("it").assertDoesNotExist()
+        touch(2, he)
+        card("He: This word is not translated").assertIsDisplayed()
+        save("He").assertDoesNotExist()
+    }
+
+    @Test
+    fun `quick taps are followed in order`() {
+        show()
+        touch(1, he)
+
+        repeat(3) { tapSave("He") }
+        write()
+
+        assertEquals(isSaved, says("He"))
+        assertEquals(1, kept.size)
+    }
+
+    @Test
+    fun `what could not be done is said in the card, until the next tap or the card closes`() {
+        val notSaved = hasText("It could not be saved. Try again.")
+        val notTakenBack = hasText("It is still saved. Try again.")
+        show()
+        touch(1, he)
+        diskFull = true
+        tapSave("He")
+        write()
+        compose.onNode(notSaved).assertIsDisplayed()
+        assertEquals(isNot, says("He"))
+
+        diskFull = false
+        tapSave("He")
+        compose.onNode(notSaved).assertDoesNotExist()
+        write()
+        assertEquals(isSaved, says("He"))
+
+        diskFull = true
+        tapSave("He")
+        write()
+        compose.onNode(notTakenBack).assertIsDisplayed()
+        assertEquals(isSaved, says("He"))
+        back()
+        touch(1, he)
+        compose.onNode(notTakenBack).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the card does not cover the word when it says that it could not be saved`() {
+        RuntimeEnvironment.setFontScale(1.4f)
+        show()
+        diskFull = true
+        val last = (1..20).last { compose.onAllNodes(hasText("He gave it up $it.")).fetchSemanticsNodes().isNotEmpty() && sentence(it).getUnclippedBoundsInRoot().bottom < 690.dp }
+        touch(last, he)
+
+        tapSave("He")
+        write()
+
+        compose.onNode(hasText("It could not be saved. Try again.")).assertIsDisplayed()
+        val top = card("He: él").getUnclippedBoundsInRoot().top
+        assertTrue("${sentence(last).getUnclippedBoundsInRoot()} under $top", sentence(last).getUnclippedBoundsInRoot().bottom <= top)
+    }
+
+    @Test
+    fun `a saved word is not marked in the text`() {
+        show()
+        fun page() = compose.onRoot().captureToImage().toPixelMap().buffer.toList()
+        val before = page()
+
+        touch(1, he)
+        tapSave("He")
+        write()
+        assertEquals(isSaved, says("He"))
+        touch(1, he)
+
+        assertEquals(before, page())
+    }
+
+    @Test
+    fun `the bookmark fills in once the word is saved, and nothing moves`() {
+        show()
+        touch(1, he)
+        val bounds = save("He").getUnclippedBoundsInRoot()
+        // In the middle of the bookmark, which is 24dp tall and over its label.
+        fun inside() = save("He").captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2 - 20] }
+        val empty = inside()
+
+        tapSave("He")
+        write()
+
+        assertTrue(empty != inside())
+        assertEquals(bounds, save("He").getUnclippedBoundsInRoot())
     }
 }

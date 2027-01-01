@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
                 controller,
                 load = { withContext(Dispatchers.IO) { app.library.reading(it) } },
                 version = result,
+                saving = app.saving,
                 onLibrary = { reading = false },
                 onBook = {
                     openBook = it

@@ -82,6 +82,12 @@
     <string name="not_translated">This word is not translated</string>
     <string name="hear">Hear</string>
     <string name="hear_word">Hear: %1$s</string>
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="not_saved">Not saved</string>
+    <string name="save_word">Save: %1$s</string>
+    <string name="could_not_save">It could not be saved. Try again.</string>
+    <string name="could_not_take_back">It is still saved. Try again.</string>
     <string name="whole_sentence">Sentence</string>
     <string name="translate_sentence">Translate the sentence</string>
     <string name="next_word">Next word</string>

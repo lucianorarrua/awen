@@ -1,0 +1,99 @@
+{
+  "clip": [
+    { "name": "a sentence with silence around it takes 100 ms of each side", "sentences": [[0, 1000], [1500, 2500], [3000, 4000]], "durationMs": 4000, "sentence": 1, "expect": [1400, 2600] },
+    { "name": "it never enters the sentences beside it", "sentences": [[0, 1000], [1040, 2000], [2000, 3000]], "durationMs": 3000, "sentence": 1, "expect": [1000, 2000] },
+    { "name": "the first one starts with the audio at most", "sentences": [[60, 1000], [1500, 2000]], "durationMs": 2000, "sentence": 0, "expect": [0, 1100] },
+    { "name": "the last one ends with the audio at most", "sentences": [[0, 1000], [1500, 1970]], "durationMs": 2000, "sentence": 1, "expect": [1400, 2000] }
+  ],
+  "packages": {
+    "first": [
+      {
+        "at": 10, "text": "He gave it up.", "startMs": 200, "endMs": 1800,
+        "words": [{ "from": 0, "to": 2, "startMs": 200, "endMs": 500 }, { "from": 3, "to": 7, "startMs": 500, "endMs": 900 }, { "from": 8, "to": 10, "startMs": 900, "endMs": 1200 }, { "from": 11, "to": 13, "startMs": 1200, "endMs": 1700 }],
+        "translation": "Se dio por vencido.",
+        "wordTranslations": [{ "words": [0], "translation": "él" }, { "words": [1, 3], "translation": "se dio por vencido", "pronunciation": "ɡeɪv ʌp" }]
+      },
+      {
+        "at": 30, "text": "He left.", "startMs": 2000, "endMs": 3000,
+        "words": [{ "from": 0, "to": 2 }, { "from": 3, "to": 7 }],
+        "wordTranslations": [{ "words": [0], "translation": "él" }, { "words": [1], "translation": "se fue" }]
+      },
+      { "at": 50, "text": "Nobody knew.", "startMs": 3200, "endMs": 3900, "words": [{ "from": 0, "to": 6 }, { "from": 7, "to": 11 }], "translation": "Nadie lo sabía." }
+    ],
+    "narrated and translated again": [
+      {
+        "at": 10, "text": "He gave it up.", "startMs": 100, "endMs": 2100,
+        "words": [{ "from": 0, "to": 2 }, { "from": 3, "to": 7 }, { "from": 8, "to": 10 }, { "from": 11, "to": 13 }],
+        "wordTranslations": [{ "words": [1, 3], "translation": "lo dejó" }]
+      },
+      { "at": 30, "text": "He left.", "startMs": 2300, "endMs": 3100, "words": [{ "from": 0, "to": 2 }, { "from": 3, "to": 7 }], "translation": "Se fue." }
+    ],
+    "with the words of the expression apart": [
+      {
+        "at": 10, "text": "He gave it up.", "startMs": 200, "endMs": 1800,
+        "words": [{ "from": 0, "to": 2 }, { "from": 3, "to": 7 }, { "from": 8, "to": 10 }, { "from": 11, "to": 13 }],
+        "wordTranslations": [{ "words": [1], "translation": "dio" }, { "words": [3], "translation": "arriba" }]
+      }
+    ]
+  },
+  "saved": [
+    {
+      "name": "a word is saved with its meaning and its sentence",
+      "steps": [{ "do": "import", "package": "first" }, { "do": "tap", "at": 30, "word": 1 }],
+      "words": [{ "text": "left", "translation": "se fue", "sentence": "He left." }],
+      "cards": [{ "at": 30, "word": 1, "says": "Saved" }, { "at": 30, "word": 0, "says": "Save" }]
+    },
+    {
+      "name": "an expression is saved whole from any of its words",
+      "steps": [{ "do": "import", "package": "first" }, { "do": "tap", "at": 10, "word": 3 }],
+      "words": [{ "text": "gave … up", "translation": "se dio por vencido", "pronunciation": "ɡeɪv ʌp", "sentence": "He gave it up.", "sentenceTranslation": "Se dio por vencido." }],
+      "cards": [{ "at": 10, "word": 1, "says": "Saved" }, { "at": 10, "word": 3, "says": "Saved" }]
+    },
+    {
+      "name": "a second tap takes it back, and a third one saves it again",
+      "steps": [
+        { "do": "import", "package": "first" },
+        { "do": "tap", "at": 10, "word": 0 }, { "do": "tap", "at": 30, "word": 1 }, { "do": "tap", "at": 10, "word": 0 },
+        { "do": "tap", "at": 10, "word": 1 }, { "do": "tap", "at": 10, "word": 1 }, { "do": "tap", "at": 10, "word": 1 }
+      ],
+      "words": [{ "text": "left", "translation": "se fue", "sentence": "He left." }, { "text": "gave … up", "translation": "se dio por vencido", "pronunciation": "ɡeɪv ʌp", "sentence": "He gave it up.", "sentenceTranslation": "Se dio por vencido." }],
+      "cards": [{ "at": 10, "word": 0, "says": "Save" }, { "at": 10, "word": 1, "says": "Saved" }]
+    },
+    {
+      "name": "the same word in another sentence is another word",
+      "steps": [{ "do": "import", "package": "first" }, { "do": "tap", "at": 10, "word": 0 }],
+      "words": [{ "text": "He", "translation": "él", "sentence": "He gave it up.", "sentenceTranslation": "Se dio por vencido." }],
+      "cards": [{ "at": 10, "word": 0, "says": "Saved" }, { "at": 30, "word": 0, "says": "Save" }]
+    },
+    {
+      "name": "and so is the same one in another Book",
+      "steps": [{ "do": "import", "package": "first" }, { "do": "tap", "at": 30, "word": 1 }, { "do": "import", "package": "first", "book": "b" }],
+      "words": [{ "text": "left", "translation": "se fue", "sentence": "He left." }],
+      "cards": [{ "at": 30, "word": 1, "says": "Saved" }, { "book": "b", "at": 30, "word": 1, "says": "Save" }]
+    },
+    {
+      "name": "a word with no meaning of its own, or not translated, cannot be saved",
+      "steps": [{ "do": "import", "package": "first" }, { "do": "tap", "at": 10, "word": 2 }, { "do": "tap", "at": 50, "word": 1 }],
+      "words": [],
+      "cards": [{ "at": 10, "word": 2, "says": null }, { "at": 50, "word": 1, "says": null }]
+    },
+    {
+      "name": "what was saved survives a restart and another import of the chapter, as it was",
+      "steps": [
+        { "do": "import", "package": "first" }, { "do": "tap", "at": 10, "word": 1 }, { "do": "tap", "at": 30, "word": 1 },
+        { "do": "restart" }, { "do": "import", "package": "narrated and translated again" }
+      ],
+      "words": [
+        { "text": "gave … up", "translation": "se dio por vencido", "pronunciation": "ɡeɪv ʌp", "sentence": "He gave it up.", "sentenceTranslation": "Se dio por vencido." },
+        { "text": "left", "translation": "se fue", "sentence": "He left." }
+      ],
+      "cards": [{ "at": 10, "word": 1, "says": "Saved" }, { "at": 30, "word": 1, "says": null }]
+    },
+    {
+      "name": "one that a later package divides in another way is kept, and its parts can be saved",
+      "steps": [{ "do": "import", "package": "first" }, { "do": "tap", "at": 10, "word": 1 }, { "do": "import", "package": "with the words of the expression apart" }],
+      "words": [{ "text": "gave … up", "translation": "se dio por vencido", "pronunciation": "ɡeɪv ʌp", "sentence": "He gave it up.", "sentenceTranslation": "Se dio por vencido." }],
+      "cards": [{ "at": 10, "word": 1, "says": "Save" }, { "at": 10, "word": 3, "says": "Save" }]
+    }
+  ]
+}

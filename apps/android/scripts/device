@@ -817,7 +817,7 @@ def dp(size):
 
 
 def looking_up(evidence, place):
-    """The card of a word and the translation of its sentence, while the voice speaks."""
+    """The card of a word and the translation of its sentence, while the voice speaks. Returns the sentence of the word."""
     number = place // SENTENCE_MS + 1
     while number % 2 == 0 or number % 5 == 0:
         number -= 1
@@ -834,6 +834,8 @@ def looking_up(evidence, place):
     tap("Hear: Sentence")
     time.sleep(2)
     expect("PAUSED", place, slack=0)
+    saving(evidence)
+    expect("PAUSED", place, slack=0)
     device.shell("input keyevent BACK")
     wait_for("the card closed", lambda: find(dump_screen(), "Sentence: frase") is None)
     expect_progress()
@@ -847,6 +849,46 @@ def looking_up(evidence, place):
     device.shell("input keyevent BACK")
     expect_progress()
     pause()
+    return number
+
+
+def saved_word():
+    """Whether the card that is open says that its word is saved, or None without that control."""
+    node = find(dump_screen(), "Save: Sentence", "content-desc")
+    return None if node is None else node.get("checked") == "true"
+
+
+def saved_clips():
+    """The audio kept for each Saved Word, and what is wrong if the list does not name the same."""
+    folder = f"/data/data/{APP}/files/saved-words"
+    files = device.shell(f"ls {folder}/audio", check=False).split()
+    words = json.loads(device.shell(f"cat {folder}/saved-words.json"))["words"]
+    if sorted(files) != sorted(word["audio"] for word in words):
+        raise Failure(f"The clips are {files}, and the Saved Words {words}")
+    return [f"{folder}/audio/{file}" for file in files]
+
+
+def saving(evidence):
+    """Save the word of the open card, take it back and save it again."""
+    for saved_now in (True, False, True):
+        tap("Save: Sentence")
+        wait_for(f"the word {'saved' if saved_now else 'taken back'}", lambda: saved_word() is saved_now)
+        if len(saved_clips()) != saved_now:
+            raise Failure(f"Saved: {saved_now}, with the clips {saved_clips()}")
+    evidence.shot("saved", "the word saved, with the audio of its sentence")
+
+
+def expect_still_saved(evidence, number):
+    """After the app was killed and started again, on the chapter where the word was saved."""
+    nodes = dump_screen()
+    if find(nodes, sentence_text(number)) is None:
+        raise Failure(f"Sentence {number} is not on screen")
+    tap_word(number)
+    wait_for("the word still saved", saved_word)
+    (clip,) = saved_clips()
+    device.adb("pull", clip, evidence.folder / "saved-word.opus")
+    evidence.shot("still-saved", "the app was killed since, and the word is still saved")
+    device.shell("input keyevent BACK")
 
 
 def expect_no_crash(evidence):
@@ -999,7 +1041,7 @@ def steps(evidence):
             press_key("fast-forward")
             place = expect_paused_at(place + 10_000)
     reading_along(evidence, button)
-    looking_up(evidence, pause())
+    number = looking_up(evidence, pause())
     place = pause()
 
     close_app()
@@ -1042,6 +1084,11 @@ def steps(evidence):
     if find(dump_screen(), ENDING) is None:
         tap(BOOK)
     wait_for("the chapters", shows(ENDING))
+    tap(TONE)
+    wait_for("the reading screen", shows("Repeat"))
+    expect_still_saved(evidence, number)
+    device.shell("input keyevent BACK")
+    wait_for("the chapters again", shows(ENDING))
     tap(ENDING)
     wait_for("the reading screen", shows(sentence_text(1)))
     tap("Play")
