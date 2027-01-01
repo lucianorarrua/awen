@@ -91,9 +91,9 @@ function timesIn(answer: string, clips: ToAlign[], log: string): (WordTimes | un
       appendFileSync(log, `Could not align a sentence (${startOf(tokens.join(" "))}): ${error}\n`);
       return undefined;
     }
-    if (words === undefined) throw new Refusal(`The aligner stopped. What it said is in ${log}. Run the same command again to continue.`);
+    if (words === undefined) throw new Refusal(`The aligner stopped. What it said is in ${log}.`);
     if (!Array.isArray(words) || words.length !== tokens.length || !words.every(isWord)) {
-      throw new Refusal(`The aligner gave an answer that was not understood. What it said is in ${log}. Run the same command again to continue.`);
+      throw new Refusal(`The aligner gave an answer that was not understood. What it said is in ${log}.`);
     }
     // The times of a word that it did not find are made up, to fill the gap.
     return words.map(({ start, end, placed }) => (placed ? { start, end } : undefined));

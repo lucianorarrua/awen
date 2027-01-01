@@ -13,11 +13,12 @@ export const opusEncoder = (env: Environment): Encode => ffmpegEncoder(env, ["-c
 /** Writes MP3, which anything can play, for samples that are only listened to on the laptop. */
 export const mp3Encoder = (env: Environment): Encode => ffmpegEncoder(env, ["-c:a", "libmp3lame", "-b:a", "96k", "-f", "mp3"]);
 
-/** Fails when there is no ffmpeg to encode with, so that a long job does not find out at the end. */
-export async function checkEncoder(env: Environment): Promise<void> {
-  const ffmpeg = spawn("ffmpeg", ["-version"], { env, stdio: "ignore" });
-  await once(ffmpeg, "spawn").catch(notInstalled);
-  ffmpeg.kill();
+/** Encodes a moment of silence, and rejects as it would with a chapter, so that a long job does not find out at the end. */
+export async function checkEncoder(encode: Encode, sampleRate: number): Promise<void> {
+  async function* silence() {
+    yield new Int16Array(Math.round(sampleRate / 10));
+  }
+  await encode(silence(), sampleRate);
 }
 
 const notInstalled = (error: NodeJS.ErrnoException): never => {

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { writePackage } from "../src/book-package.ts";
 import { toBook } from "../src/book.ts";
+import { narrateChapter } from "../src/chapter.ts";
 import type { Encode, Narration } from "../src/ports.ts";
 import { listen, openPackage, wordsOf } from "./packages.ts";
 import { installVoice } from "./fake-voice.ts";
@@ -106,7 +107,7 @@ test("keeps the silence before the first word, and leaves out the times that are
   };
   const path = join(await tempFolder(), "out.awen");
   const details = { language: "en", translationLanguage: "es", cover: undefined, binding: undefined };
-  await writePackage(path, { book, allChapters: book.sections, chapters: book.sections, details, narration, encode, onChapter() {} });
+  await writePackage(path, { book, allChapters: book.sections, chapters: new Map([[book.sections[0]!, await narrateChapter(book.sections[0]!, narration, encode)]]), details });
   const { index, chapters } = await openPackage(path);
   assert.equal(index.contents[0]!.chapter!.durationMs, 2000);
   assert.deepEqual(chapters[0]!.blocks[0]!.sentences, [
@@ -240,6 +241,14 @@ test("explains how to use it when it is asked wrongly", async () => {
   }
 });
 
+/** A folder with an `ffmpeg` that works when it is tried at the start, and then does something else. */
+async function laterFfmpeg(then: string): Promise<string> {
+  const folder = await tempFolder();
+  const tried = join(folder, "tried");
+  await writeFile(join(folder, "ffmpeg"), `#!/bin/sh\nif [ ! -e '${tried}' ]; then : > '${tried}'; exec /bin/cat > /dev/null; fi\n${then}\n`, { mode: 0o755 });
+  return folder;
+}
+
 test("replaces a package only once the new one is complete", async () => {
   const first = await generate(alice, ["--chapters", "1"]);
   const file = await save(epub(alice));
@@ -252,11 +261,19 @@ test("replaces a package only once the new one is complete", async () => {
   assert.equal(failed.err, "awen needs ffmpeg to write the audio, and it is not installed.\n");
   assert.deepEqual(await readFile(first.path), before);
 
+  // One that cannot write this format is found out before anything is said.
   const broken = await tempFolder();
-  await writeFile(join(broken, "ffmpeg"), "#!/bin/sh\necho 'no such encoder' >&2\nexit 1\n", { mode: 0o755 });
-  assert.equal((await again(withOnly(broken))).err, "ffmpeg could not write the audio: no such encoder\n");
-  await writeFile(join(broken, "ffmpeg"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  assert.equal((await again(withOnly(broken))).err, "ffmpeg stopped before writing all the audio.\n");
+  const folder = await readdir(join(first.data, "books"));
+  const passages = () => readdir(join(first.data, "books", folder[0]!, "passages"));
+  const said = await passages();
+  await writeFile(join(broken, "ffmpeg"), "#!/bin/sh\necho 'Unknown encoder libopus' >&2\nexit 1\n", { mode: 0o755 });
+  assert.equal((await again(withOnly(broken))).err, "ffmpeg could not write the audio: Unknown encoder libopus\n");
+  assert.deepEqual(await passages(), said);
+
+  const failsLater = async (then: string) => (await again(withOnly(await laterFfmpeg(then)))).err;
+  const both = (reason: string) => [2, 3].map((number) => `Chapter ${number} failed: ${reason}\n`).join("");
+  assert.equal(await failsLater("echo 'out of memory' >&2; exit 1"), both("ffmpeg could not write the audio: out of memory"));
+  assert.equal(await failsLater("exit 1"), both("ffmpeg stopped before writing all the audio."));
   assert.deepEqual(await readFile(first.path), before);
 
   assert.equal((await again({})).code, 0);
@@ -352,11 +369,11 @@ test("goes on when nobody reads what it says any more", async () => {
 test("leaves nothing behind when it is stopped", async () => {
   const { data } = await generate(alice, []);
   const file = await save(epub(alice));
-  const [folder, tools] = [await tempFolder(), await tempFolder()];
+  const folder = await tempFolder();
   // Never ends by itself, so the command is always stopped in the middle.
-  await writeFile(join(tools, "ffmpeg"), "#!/bin/sh\nexec sleep 5\n", { mode: 0o755 });
+  const tools = await laterFfmpeg(`: > "$(dirname "$0")/started"\nexec sleep 5`);
   const child = spawn(process.execPath, [CLI, "generate", file, "--translate-to", "es", "--chapters", "1"], { cwd: folder, env: { PATH: `${tools}:${withClaude()}`, AWEN_DATA_DIR: data } });
-  while (!(await readdir(folder)).some((name) => name.endsWith(".tmp"))) await new Promise((resolve) => setTimeout(resolve, 20));
+  while (!(await readdir(tools)).includes("started")) await new Promise((resolve) => setTimeout(resolve, 20));
   child.kill("SIGTERM");
   assert.deepEqual(await once(child, "exit"), [143, null]);
   assert.deepEqual(await readdir(folder), []);

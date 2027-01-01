@@ -68,7 +68,7 @@ export function localServer({ program, args, ready, env, log, name, timeLimit }:
     async post(path: string, body: unknown): Promise<{ ok: boolean; content: Buffer }> {
       const address = await (url ??= start());
       const response = await post(`${address}${path}`, body, timeLimit).catch(() => undefined);
-      if (!response) throw new Refusal(`${name} stopped. What it said is in ${log}. Run the same command again to continue.`);
+      if (!response) throw new Refusal(`${name} stopped. What it said is in ${log}.`);
       return response;
     },
     /** Safe to call more than once. */

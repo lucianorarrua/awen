@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import type { Environment } from "./opus.ts";
-import { Refusal, UnusableAnswer, type LanguageModel, type Question, type Tokens } from "./ports.ts";
+import { Refusal, Unavailable, UnusableAnswer, type LanguageModel, type Question, type Tokens } from "./ports.ts";
 
 /** The full name: an alias may stand for any version, so nothing could tell whether the right model answered. */
 const MODEL = "claude-sonnet-5-6";
@@ -67,7 +67,7 @@ export function claudeCode(env: Environment): LanguageModel {
       });
       child.on("close", (code) => {
         done();
-        if (timedOut) reject(new Refusal(`Claude Code did not answer in ${TIMEOUT_MS / 60_000} minutes. Run the same command again to continue.`));
+        if (timedOut) reject(new Refusal(`Claude Code did not answer in ${TIMEOUT_MS / 60_000} minutes.`));
         else resolve({ code, stdout, stderr });
       });
       // It may exit without reading its input; how it exited says why.
@@ -129,19 +129,20 @@ function read({ code, stdout, stderr }: Run): { answer: unknown; tokens: Tokens 
   }
   const { is_error, subtype, api_error_status, stop_reason, result: said = "", structured_output, modelUsage = {} } = result;
   const other = Object.keys(modelUsage).find((used) => used !== MODEL);
-  if (other) throw new Refusal(`Claude Code was asked for ${MODEL} but ${other} answered: your organization may restrict it. Nothing it said was kept.`);
+  if (other) throw new Unavailable(`Claude Code was asked for ${MODEL} but ${other} answered: your organization may restrict it. Nothing it said was kept.`);
   const used = Object.values(modelUsage);
   const tokens = {
     input: used.reduce((sum, u) => sum + u.inputTokens + u.cacheReadInputTokens + u.cacheCreationInputTokens, 0),
     output: used.reduce((sum, u) => sum + u.outputTokens, 0),
   };
   if (is_error && (api_error_status === 429 || /hit your .*limit|usage limit reached/i.test(said))) {
-    throw new Refusal(`Claude Code reached a limit of your plan: ${said}. Run the same command again once it renews: what is already translated is kept.`);
+    throw new Unavailable(`Claude Code reached a limit of your plan: ${said}. Run the same command again once it renews: what is already translated is kept.`);
   }
   if (subtype === "error_max_structured_output_retries" || stop_reason === "refusal" || (is_error && /safeguards flagged|Usage Policy|content filtering|output token maximum/.test(said))) {
     throw new UnusableAnswer(said || subtype, tokens);
   }
-  if (is_error) throw new Refusal(`Claude Code stopped answering: ${said || subtype}. Run the same command again to continue.`);
+  if (is_error && (api_error_status === 401 || /not logged in|\/login\b/i.test(said))) throw new Unavailable(`Claude Code is not signed in any more: ${said || subtype}. ${SIGN_IN}`);
+  if (is_error) throw new Refusal(`Claude Code stopped answering: ${said || subtype}.`);
   if (!used.length) throw new Refusal(`Claude Code did not say which model answered, so it may not be ${MODEL}.`);
   if (!structured_output) throw new UnusableAnswer("no structured answer", tokens);
   return { answer: structured_output, tokens };

@@ -4,8 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { ZipFile } from "yazl";
 import type { Book, Section } from "./book.ts";
 import { cleaningUp } from "./cleanup.ts";
-import { toNarrate } from "./narration.ts";
-import { Refusal, type Encode, type Image, type ContextualTranslation, type Narration, type Range } from "./ports.ts";
+import { Refusal, type Image, type ContextualTranslation, type NarratedChapter } from "./ports.ts";
 
 /** Goes up only when a reader made for the one before would get something wrong. See `docs/spec/book-package.md`. */
 const FORMAT_VERSION = 1;
@@ -23,16 +22,13 @@ type Job = {
   /** Every chapter of the Book. */
   allChapters: Section[];
   /** The ones that go in the package. */
-  chapters: Section[];
+  chapters: ReadonlyMap<Section, NarratedChapter>;
   details: PackageDetails;
-  narration: Narration;
   /** Of the sentence at a position. Undefined when it was not translated. */
   translationOf?: (at: number) => ContextualTranslation | undefined;
-  encode: Encode;
-  onChapter(chapter: Section, durationMs: number): void;
 };
 
-/** Narrates chapters and writes them as a Book Package. The file only appears, or is replaced, once it is complete. */
+/** Writes chapters as a Book Package. The file only appears, or is replaced, once it is complete. */
 export async function writePackage(path: string, job: Job): Promise<void> {
   // Opened first: a place that cannot be written is found out before doing the work, and leaves nothing to clean up.
   const { draft, file } = await openBeside(path, "tmp");
@@ -60,11 +56,11 @@ async function openBeside(path: string, extension: string): Promise<{ draft: str
   return { draft, file: await open(draft, "w") };
 }
 
-async function writeDraft(handle: FileHandle, { book, allChapters, chapters, details, narration, translationOf, encode, onChapter }: Job): Promise<void> {
+async function writeDraft(handle: FileHandle, { book, allChapters, chapters, details, translationOf }: Job): Promise<void> {
   const file = handle.createWriteStream({ flush: true });
   const zip = new ZipFile();
   const written = pipeline(zip.outputStream, file);
-  // Awaited at the end. A disk that fills up earlier is noticed before the next chapter.
+  // Awaited at the end. A disk that fills up earlier is noticed before the next file.
   let failure: { error: unknown } | undefined;
   written.catch((error: unknown) => (failure = { error }));
   try {
@@ -73,15 +69,17 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
     if (cover) zip.addBuffer(cover.data, coverPath!, { compress: false });
 
     const packed = new Map<Section, { text: string; audio: string; durationMs: number }>();
-    for (const chapter of chapters) {
-      if (failure) throw failure.error;
-      const { text, audio, durationMs } = await narrateChapter(chapter, narration, translationOf, encode);
-      const paths = { text: `chapters/${chapter.start}.json`, audio: `chapters/${chapter.start}.opus` };
-      zip.addBuffer(json(text), paths.text);
-      // Not compressed again, so that a reader can play it from any place inside the package.
-      zip.addBuffer(audio, paths.audio, { compress: false });
-      packed.set(chapter, { ...paths, durationMs });
-      onChapter(chapter, durationMs);
+    for (const section of allChapters) {
+      const chapter = chapters.get(section);
+      if (!chapter) continue;
+      const text = `chapters/${section.start}.json`;
+      zip.addBuffer(json({ blocks: withTranslations(chapter.blocks, translationOf) }), text);
+      for (const { path, read } of chapter.files) {
+        if (failure) throw failure.error;
+        // Not compressed again, so that a reader can play the audio from any place inside the package.
+        zip.addBuffer(await read(), path, { compress: false });
+      }
+      packed.set(section, { text, audio: chapter.audio, durationMs: chapter.durationMs });
     }
 
     const { fingerprint, title, authors, sections } = book;
@@ -110,23 +108,5 @@ async function writeDraft(handle: FileHandle, { book, allChapters, chapters, det
 
 const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n`);
 
-async function narrateChapter({ blocks }: Section, narration: Narration, translationOf: Job["translationOf"], encode: Encode) {
-  const sentences = toNarrate(blocks);
-  const inMs = (samples: number): number => Math.round((samples / narration.sampleRate) * 1000);
-  const timed: object[] = [];
-  let said = 0;
-  async function* samples() {
-    for await (const passage of narration.narrate(sentences)) {
-      const { at, text, words } = sentences[timed.length]!;
-      const timesOf = ({ from, to }: Range) => ({ startMs: inMs(said + from), endMs: inMs(said + to) });
-      timed.push({ at, text, ...timesOf(passage.spoken), words: words.map((word, i) => ({ ...word, ...(passage.words[i] && timesOf(passage.words[i])) })), ...translationOf?.(at) });
-      said += passage.samples.length;
-      yield passage.samples;
-    }
-  }
-  const audio = await encode(samples(), narration.sampleRate);
-  if (timed.length !== sentences.length) throw new Error(`${timed.length} of ${sentences.length} sentences were narrated`);
-  let packed = 0;
-  const text = { blocks: blocks.map(({ length }) => ({ type: "text", sentences: timed.slice(packed, (packed += length)) })) };
-  return { text, audio, durationMs: inMs(said) };
-}
+const withTranslations = (blocks: NarratedChapter["blocks"], translationOf: Job["translationOf"]) =>
+  blocks.map((block) => ({ ...block, sentences: block.sentences.map((sentence) => ({ ...sentence, ...translationOf?.(sentence.at) })) }));

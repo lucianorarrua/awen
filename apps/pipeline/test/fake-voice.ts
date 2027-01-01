@@ -9,13 +9,15 @@ import { WEIGHTS } from "../src/parakeet/release.ts";
 
 /**
  * Answers as the real server did when it was tried, with a tone in place of speech: WAV, one channel, 44.1 kHz, with
- * silence before and after. Longer texts last longer and each is louder or quieter, as with the model.
+ * silence before and after. Longer texts last longer and each is louder or quieter, as with the model. A file called `crash`
+ * makes it stop, only the first time when it says "once", and it never answers for the text that one called `hang` has.
  */
 const SERVER = `#!${process.execPath}
-const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync, rmSync } = require("node:fs");
 const { join } = require("node:path");
 const args = process.argv.slice(2);
 const folder = join(__dirname, "..");
+const holds = (name) => (existsSync(join(folder, name)) ? readFileSync(join(folder, name), "utf8") : undefined);
 const note = (value) => appendFileSync(join(folder, "requests.jsonl"), JSON.stringify(value) + "\\n");
 note({ args });
 const rate = 44100;
@@ -39,7 +41,11 @@ require("node:http").createServer((request, response) => {
       return response.end("too long");
     }
     const quiet = rate / 2;
-    if (existsSync(join(folder, "crash"))) process.exit(1);
+    if (holds("hang") === asked.text) return;
+    if (holds("crash") !== undefined) {
+      if (holds("crash") === "once") rmSync(join(folder, "crash"));
+      process.exit(1);
+    }
     const [most, seeds = Infinity] = existsSync(join(folder, "endless")) ? readFileSync(join(folder, "endless"), "utf8").split(" ").map(Number) : [Infinity];
     const endless = asked.seed <= seeds ? most : Infinity;
     // The file says above how many characters it never ends, and up to which seed when it is not with all: the real one gives what it has when it gets to 2000 frames of 2940 samples, without the last nine.
@@ -58,7 +64,7 @@ require("node:http").createServer((request, response) => {
  * `fault` makes it fail in one of the ways of `Fault`.
  */
 const TRANSCRIBER = `#!${process.execPath}
-const { appendFileSync, readFileSync, existsSync } = require("node:fs");
+const { appendFileSync, readFileSync, existsSync, rmSync } = require("node:fs");
 const { join } = require("node:path");
 const folder = join(__dirname, "..", "..");
 const voice = join(folder, "..", "zonos3");
@@ -70,7 +76,8 @@ require("node:http").createServer((request, response) => {
   request.on("data", (chunk) => (body += chunk));
   request.on("end", () => {
     const fault = existsSync(join(folder, "fault")) ? readFileSync(join(folder, "fault"), "utf8") : "";
-    if (fault === "crash") process.exit(1);
+    if (fault === "crash once") rmSync(join(folder, "fault"));
+    if (fault.startsWith("crash")) process.exit(1);
     if (fault === "silence") return;
     if (fault === "nonsense") return response.end(JSON.stringify({ words: [], more: "a".repeat(5000) }));
     if (fault === "error") {
@@ -96,7 +103,7 @@ require("node:http").createServer((request, response) => {
 export const mishear = (data: string, script: Record<string, string[]>): Promise<void> => writeFile(join(transcriber(data).folder, "heard.json"), JSON.stringify(script));
 
 /** It stops, never answers, answers something else, or says that it failed. */
-export type Fault = "crash" | "silence" | "nonsense" | "error";
+export type Fault = "crash" | "crash once" | "silence" | "nonsense" | "error";
 export const breakTranscriber = (data: string, fault: Fault): Promise<void> => writeFile(join(transcriber(data).folder, "fault"), fault);
 
 /** What the transcriber was asked to listen to, in order. */
@@ -119,6 +126,7 @@ const args = process.argv.slice(2);
 const after = (name) => args[args.indexOf(name) + 1];
 const script = existsSync(join(folder, "script.json")) ? JSON.parse(readFileSync(join(folder, "script.json"))) : {};
 console.error("fusealign-cli: on CPU");
+if (script.once) writeFileSync(join(folder, "script.json"), "{}");
 if (script.fault === "crash") process.exit(1);
 if (script.fault === "silence") return console.error("as process " + process.pid), setInterval(() => {}, 1000);
 const rows = readFileSync(after("--batch"), "utf8").split("\\n").filter(Boolean).map((line) => JSON.parse(line));
@@ -141,7 +149,7 @@ process.exit(failed ? 1 : 0);
 `;
 
 /** How the fake aligner behaves. */
-export type AlignerScript = { fails?: string; unplaced?: string; fault?: "crash" | "silence" | "nonsense" | "short" };
+export type AlignerScript = { fails?: string; unplaced?: string; fault?: "crash" | "silence" | "nonsense" | "short"; /** Only the first time it is run. */ once?: boolean };
 export const scriptAligner = (data: string, script: AlignerScript): Promise<void> => writeFile(join(aligner(data).folder, "script.json"), JSON.stringify(script));
 
 /** What the aligner was run with each time. */

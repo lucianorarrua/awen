@@ -137,19 +137,19 @@ test("continues where it stopped, without saying anything twice", async () => {
   const stopped = await generate(["--chapters", "1,2"]);
   assert.equal(stopped.code, 1);
   assert.match(stopped.err, /could not say a sentence: too long \(it starts with "She was very tired of it\."\)/);
-  assert.deepEqual((await requests(data)).asked.map(({ text }) => text).slice(2), ["She was very tired of it."]);
+  assert.deepEqual((await requests(data)).asked.map(({ text }) => text).slice(2), ["She was very tired of it.", "Two", "She slept until the evening came."]);
 
   await rm(broken);
   assert.equal((await generate(["--chapters", "1,2"])).code, 0);
   const texts = (await requests(data)).asked.map(({ text }) => text);
-  assert.deepEqual(texts, ["One", "Alice sat down by the river.", "She was very tired of it.", "She was very tired of it.", "Two", "She slept until the evening came."]);
+  assert.deepEqual(texts, ["One", "Alice sat down by the river.", "She was very tired of it.", "Two", "She slept until the evening came.", "She was very tired of it.", "She slept until the evening came."]);
   assert.equal((await openPackage(output)).chapters.length, 2);
 
   assert.equal((await generate(["--chapters", "1,2"])).code, 0);
   const { starts, asked } = await requests(data);
   assert.equal(asked.length, texts.length);
-  // Once in the first run, and once for each chapter of the second, since it is closed to align the one before.
-  assert.equal(starts.length, 3);
+  // Twice in each run: it is closed after a chapter that fails, and to align the one before.
+  assert.equal(starts.length, 4);
 });
 
 test("says a very long sentence in pieces that are still one passage", async () => {
@@ -204,7 +204,7 @@ test("does not keep what the model was cut in the middle of", async () => {
   await writeFile(endless, "0");
   const stopped = await generate(["--chapters", "2"]);
   assert.equal(stopped.code, 1);
-  assert.match(stopped.err, /could not say a sentence of chapter 2 in 3 tries: it went on until it was cut \(it starts with "Two"\)/);
+  assert.match(stopped.err, /^Chapter 2 failed: The voice model could not say a sentence in 3 tries: it went on until it was cut \(it starts with "Two"\)/);
   await rm(endless);
   assert.equal((await generate(["--chapters", "2"])).code, 0);
   assert.deepEqual((await requests(data)).asked.map(({ text, seed }) => `${seed} ${text}`), ["1 Two", "2 Two", "3 Two", "1 Two", "1 She slept until the evening came."]);
@@ -228,7 +228,7 @@ test("does not try again when the voice stops", async () => {
   await writeFile(join(layout(data).folder, "crash"), "");
   const result = await generate(["--chapters", "2"]);
   assert.equal(result.code, 1);
-  assert.match(result.err, /^The voice model stopped\./);
+  assert.match(result.err, /^Chapter 2 failed: The voice model stopped\./);
   const { starts, asked } = await requests(data);
   assert.deepEqual([starts.length, asked.length], [1, 1]);
 });
@@ -358,13 +358,13 @@ test("tells a name that opens a sentence by how the whole book uses it, also in 
 /** What a run leaves in the transcriber's folder only while it lasts. */
 const ownFiles = async (data: string): Promise<string[]> => (await readdir(transcriber(data).folder)).filter((name) => /^(passage|server)-/.test(name)).sort();
 
-test("stops when the transcriber crashes or answers something else", async () => {
+test("fails the chapter when the transcriber crashes or answers something else", async () => {
   const { data, narrator, generate } = await ready();
   await narrator(["--choose", "rupert"]);
   for (const [fault, message, logged = /^/] of [
     ["crash", /The transcriber stopped\. What it said is in .*server\.log/],
-    ["error", /^The transcriber could not hear a sentence: it answered with an error \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/, /^\nIt answered: out of memory\n$/],
-    ["nonsense", /^The transcriber could not hear a sentence: its answer was not understood \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/, /^\nIt answered: \{"words":\[\],"more":"a{1900,2000}\n$/],
+    ["error", /^Chapter 1 failed: The transcriber could not hear a sentence: it answered with an error \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/, /^\nIt answered: out of memory\n$/],
+    ["nonsense", /^Chapter 1 failed: The transcriber could not hear a sentence: its answer was not understood \(it starts with "One"\)\. What it said is in .*server\.log\.\n$/, /^\nIt answered: \{"words":\[\],"more":"a{1900,2000}\n$/],
   ] as const) {
     await breakTranscriber(data, fault);
     const result = await generate(["--chapters", "1"]);
@@ -398,13 +398,16 @@ test("leaves nothing of its own beside the transcriber when it is stopped", asyn
 });
 
 test("warns about chapters that another Narrator read", async () => {
-  const { narrator, generate } = await ready();
+  const { data, narrator, generate } = await ready();
   await narrator(["--choose", "rupert"]);
   assert.doesNotMatch((await generate(["--chapters", "1"])).out, /Warning/);
   await narrator(["--choose", "savannah"]);
   assert.match((await generate(["--chapters", "2"])).out, /Warning: chapter 1 of this book was generated with Rupert, not with Savannah\./);
   // Made again, it has nothing left to warn about.
+  const before = (await requests(data)).asked;
   assert.doesNotMatch((await generate(["--chapters", "1-2"])).out, /Warning/);
+  const again = (await requests(data)).asked.slice(before.length);
+  assert.deepEqual(again.map(({ text }) => text), ["One", "Alice sat down by the river.", "She was very tired of it."]);
 });
 
 test("reads with the small decoder unless the full one is chosen for the book or for a chapter", async () => {

@@ -38,8 +38,8 @@ export type AlignedChapter = {
   unplaced: number;
   /** The sentences that the aligner could not work with. */
   failed: string[];
-  /** How long looking for them took, and is undefined when it had already been done. */
-  ms: number | undefined;
+  /** How many were looked for now, since the rest had been before, and how long that took. */
+  sought: { words: number; ms: number };
 };
 
 type Options = {
@@ -58,7 +58,7 @@ export function alignedNarration(narration: Narration, aligner: Aligner, progres
   const { sampleRate } = narration;
 
   /** Where the words of each clip are. Undefined for those that the aligner could not work with. */
-  async function timesOf(clips: ToAlign[]): Promise<{ times: (WordTimes | undefined)[]; ms: number | undefined }> {
+  async function timesOf(clips: ToAlign[]): Promise<{ times: (WordTimes | undefined)[]; sought: AlignedChapter["sought"] }> {
     const start = performance.now();
     const keys = clips.map((clip) => clipKey(aligner.id, clip));
     const times: (WordTimes | undefined)[] = [];
@@ -75,7 +75,7 @@ export function alignedNarration(narration: Narration, aligner: Aligner, progres
       }
     }
     if (left.length) onProgress(left.length, left.length);
-    return { times, ms: left.length ? performance.now() - start : undefined };
+    return { times, sought: { words: left.reduce((sum, i) => sum + clips[i]!.tokens.length, 0), ms: left.length ? performance.now() - start : 0 } };
   }
 
   return {
@@ -84,10 +84,10 @@ export function alignedNarration(narration: Narration, aligner: Aligner, progres
       const passages: Passage[] = [];
       for await (const passage of narration.narrate(sentences)) passages.push(passage);
       const clips = passages.map(({ samples, spoken }, i) => ({ samples: samples.subarray(spoken.from, spoken.to), sampleRate, tokens: tokensOf(sentences[i]!.text, sentences[i]!.words) }));
-      const { times, ms } = await timesOf(clips);
+      const { times, sought } = await timesOf(clips);
       const places = clips.map(({ samples, tokens }, i) => placesIn(times[i] ?? tokens.map(() => undefined), samples.length, sampleRate));
       const all = places.flat();
-      onChapter({ words: all.length, unplaced: all.filter((place) => !place).length, failed: sentences.flatMap(({ text }, i) => (times[i] ? [] : [text])), ms });
+      onChapter({ words: all.length, unplaced: all.filter((place) => !place).length, failed: sentences.flatMap(({ text }, i) => (times[i] ? [] : [text])), sought });
       for (const [i, passage] of passages.entries()) {
         const { from } = passage.spoken;
         yield { ...passage, words: places[i]!.map((place) => place && { from: from + place.from, to: from + place.to }) };

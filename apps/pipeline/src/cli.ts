@@ -13,4 +13,7 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
+// The same may happen to what it complains about, and there is nowhere left to say so.
+process.stderr.on("error", () => {});
+
 process.exitCode = await main(args, process);

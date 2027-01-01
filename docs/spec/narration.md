@@ -31,7 +31,7 @@ The other voices of the model are Cillian, Imogen, Jett, Morgana, Sakura, Willow
 - `--decoder full` chooses the full decoder for the Book, which is slightly clearer and about three times slower. Without it, the Book keeps the decoder it already had, or gets `small` when none was chosen.
 - `--language` is needed when the file does not say the language of the Book.
 
-It refuses a voice that the model does not have, and lists those there are, and a chapter that the Book does not have, and says how many it has. Before it makes any sample it also checks that the language can be narrated, that the voice is set up and that `ffmpeg` is there.
+It refuses a voice that the model does not have, and lists those there are, and a chapter that the Book does not have, and says how many it has. Before it makes any sample it also checks that the language can be narrated, that the voice is set up and that `ffmpeg` can write MP3.
 
 The Narrator is kept in `narration.json`, in the Book's folder, with who read each chapter that was generated. When that file cannot be read, `narrator` and `generate` say where it is and do not replace it.
 
@@ -40,7 +40,7 @@ The Narrator is kept in `narration.json`, in the Book's folder, with who read ea
 Each sentence is a passage: the model says it on its own. So where every sentence starts and ends is known exactly, and only its words have to be [looked for](#placing-the-words).
 
 - The silence that the model leaves around a passage is cut, and a pause follows: 0.3 seconds, or 0.6 after the last sentence of a paragraph, heading and so on.
-- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, the voice could not say the sentence: nothing of it is kept, and it is said again with another seed, up to 3 tries in all. When none works, `narrator` or `generate` stops and says how the sentence starts, and `generate` also its chapter. Any other failure of the model stops it at once.
+- A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, the voice could not say the sentence: nothing of it is kept, and it is said again with another seed, up to 3 tries in all. When none works, `narrator` stops, and `generate` [fails that chapter](generate.md#when-something-fails), saying how the sentence starts. Any other failure of the model does the same at once, without trying again.
 - The characters U+E000 to U+E00A are orders for the model's server, so those that a Book has are said as a space. The text of the Book does not change.
 - Every passage is levelled to -20 LUFS.
 - What the model said is kept in the data folder, named after the text, the voice, the decoder, the seed and the version of the model. So nothing is said twice: stopping and running the same command again continues where it left off, and a sample is reused by the chapter it comes from. They are WAV files, which take about 320 MB for each hour of audio.
@@ -51,8 +51,8 @@ The voice sometimes adds, drops or changes words. So when a chapter is generated
 
 - When the two differ, the sentence is said again with another seed, up to 3 times in all. The take with the fewest wrong words is kept, the first of them when they are even.
 - A try in which the voice [could not say the sentence](#passages) counts as one of the 3, and the sentence as said again.
-- A passage that still differs after 3 tries does not stop the run. It goes on the list of passages to listen to.
-- A transcriber that stops, answers something else or takes more than 5 minutes over a sentence, ends the run. What was done is kept.
+- A passage that still differs after 3 tries does not fail the chapter. It goes on the list of passages to listen to.
+- A transcriber that stops, answers something else or takes more than 5 minutes over a sentence, [fails the chapter](generate.md#when-something-fails). What was done is kept.
 - What was heard is kept beside the passage, so running again neither says nor transcribes anything twice, except the tries that could not be said, which left nothing to keep.
 
 ### What does not count as a difference
@@ -92,7 +92,7 @@ The voice does not say when it says each word. So once all the sentences of a ch
 - The start and the end of a sentence are those of its passage, whatever the aligner says.
 - A word that the aligner does not find has no start or end. Its place is never guessed from the words around it. The aligner seldom notices that a word was not said, so a word with a place may still be one that the voice left out: [checking](#checking-what-was-said) is what finds those.
 - Two words that share up to 50 ms meet in the middle. When they share more, or the second starts before the first, one of them is wrong and neither keeps its place. A word up to 50 ms outside its sentence is brought inside, and one further out has no place. Nor has one shorter than 2 ms, or a pair where meeting in the middle would leave one that short.
-- A sentence that the aligner cannot work with leaves its words without a place, and the run goes on. An aligner that stops, answers something else, or takes more than 20 times what it listens to plus 5 minutes, ends the run. What was done is kept.
+- A sentence that the aligner cannot work with leaves its words without a place, and the run goes on. An aligner that stops, answers something else, or takes more than 20 times what it listens to plus 5 minutes, [fails the chapter](generate.md#when-something-fails). What was done is kept.
 - The voice and the transcriber are closed while it works, and start again for the next chapter, so that they are never all in memory. The audio of the chapter is, at about 320 MB for each hour.
 - What it found is kept in the data folder, named after the sound, the words and the version of the aligner, and saved every 30 sentences. So running again looks only for what is missing and for the sentences it could not work with.
 - Why it could not work with a sentence is kept in `aligner.log`, in its folder, until another run aligns something.

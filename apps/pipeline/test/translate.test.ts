@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fakeClaude, type Reply } from "./fake-claude.ts";
@@ -38,9 +38,13 @@ async function prepared(content = book, chapters = "1,2") {
 }
 
 const asked = (calls: { input: { sentences: { text: string }[] } }[]) => calls.map(({ input }) => input.sentences.map(({ text }) => text));
-const translations = async (data: string) => {
+/** The sentences that have a translation saved. */
+const translations = async (data: string): Promise<string[]> => {
   const [book] = await readdir(join(data, "books"));
-  return readdir(join(data, "books", book!, "translations")).catch(() => []);
+  const folder = join(data, "books", book!, "translations");
+  const files = await readdir(folder).catch(() => []);
+  const saved = await Promise.all(files.map(async (file) => JSON.parse(await readFile(join(folder, file), "utf8"))));
+  return saved.flatMap(({ translation }) => translation ?? []);
 };
 
 test("every sentence and word is translated in its chapter, after saying where the text goes", async () => {
@@ -50,7 +54,7 @@ test("every sentence and word is translated in its chapter, after saying where t
   assert.equal(result.err, "");
   assert.equal(result.code, 0);
   assert.match(result.out, /sent to Anthropic.*usage credits.*\nTranslating 5 sentences\.\n/);
-  assert.match(result.out, /Anthropic[^]*\nTranslating[^]* sentences translated\n[^]*Translated in[^]*\n +1 {2}One, /);
+  assert.match(result.out, /Anthropic[^]*\nTranslating[^]*\n +1 {2}One, [^]* sentences translated\n[^]*\n +2 {2}Two, [^]*Translated in/);
   assert.match(result.out, /Translated in 2 requests, which read 2,200 tokens and wrote 1,000\./);
   assert.doesNotMatch(result.out, /not fully translated/);
 
@@ -104,7 +108,7 @@ test("it does not start without a subscription", async () => {
   assert.deepEqual(await claude.calls(), []);
 });
 
-test("at the plan's limit it stops, says when it renews, and continues from there", async () => {
+test("at the plan's limit it stops translating, says when it renews, and continues from there", async () => {
   const { claude, generate, sentences } = await prepared();
   const limit = "You've hit your session limit · resets 3:45pm";
   await claude.plan({ replies: [{}, { result: { is_error: true, api_error_status: 429, result: limit, modelUsage: {} } }] });
@@ -118,7 +122,7 @@ test("at the plan's limit it stops, says when it renews, and continues from ther
   assert.equal((await sentences()).filter((one) => one.translation).length, 5);
 });
 
-test("an answer from another model stops the run, and nothing of it is kept", async () => {
+test("an answer from another model stops the translating, and nothing of it is kept", async () => {
   const { claude, data, generate } = await prepared();
   const usage = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
   await claude.plan({ replies: [{ result: { modelUsage: { "claude-opus-5-6": usage } } }] });
@@ -193,7 +197,9 @@ test("a batch takes ten requests at most, and the run goes on without what is le
   const { claude, generate, sentences } = await prepared(bookOf({ One: long("Alice"), Two: "She slept." }));
   await claude.plan({ flagged: "Alice|One" });
   const result = await generate();
-  assert.equal(result.code, 0, result.err);
+  // Some of them were never asked for one by one, so there is something left to do.
+  assert.equal(result.code, 1);
+  assert.match(result.out, /Made without full translation: chapter 1\./);
   const calls = asked(await claude.calls());
   assert.equal(calls.length, 11);
   assert.deepEqual(calls[10], ["Two", "She slept."]);
@@ -217,12 +223,39 @@ test("asking again for words counts among the ten requests of a batch, and keeps
   assert.ok(all.every((one) => one.wordTranslations === undefined));
 });
 
+test("refused sentences do not keep those that follow them from their turn in the next runs", async () => {
+  const refused = Array.from({ length: 5 }, (_, i) => `Something forbidden ${i + 1}.`);
+  const good = Array.from({ length: 14 }, (_, i) => `Alice said ${i + 1} words.`);
+  const { claude, generate, sentences } = await prepared(bookOf({ One: [...refused, ...good].join(" ") }), "1");
+  await claude.plan({ flagged: "forbidden|One" });
+  const first = await generate();
+  assert.equal(first.code, 1);
+  assert.match(first.out, /Made without full translation: chapter 1\./);
+  const before = (await claude.calls()).length;
+  assert.equal(before, 10);
+
+  let runs = 1;
+  while ((await generate()).code && runs < 4) runs++;
+  assert.ok(runs < 4, "it never ends");
+  const all = await sentences();
+  assert.deepEqual(all.filter(({ translation }) => translation).map(({ text }) => text), good);
+  // What was refused by itself waits until the rest had its turn.
+  assert.ok(!asked(await claude.calls())[before]!.includes("One"));
+
+  // By now everything had its turn. What was refused is still tried, without asking for the same again and again.
+  const count = (await claude.calls()).length;
+  assert.equal((await generate()).code, 0);
+  const last = asked(await claude.calls()).slice(count);
+  assert.deepEqual(last[0], ["One", ...refused]);
+  assert.ok(last.length <= 10);
+});
+
 /** Chapters of a title and a sentence, so that each one is a small batch. */
 const many = (count: number) => bookOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [`Part ${i + 1}`, `Alice said ${i + 1} words.`])));
 /** An answer without any of the sentences. */
 const nothing: Reply = { sentences: { 1: null, 2: null } };
 
-test("answers that never fit stop the run after twenty requests, and what came before is kept", async () => {
+test("answers that never fit stop the translating after twenty requests, and what came before is kept", async () => {
   const { claude, data, generate } = await prepared(many(9), "1-9");
   await claude.plan({ replies: [{}, ...Array(40).fill(nothing)] });
   const result = await generate();
@@ -232,7 +265,7 @@ test("answers that never fit stop the run after twenty requests, and what came b
   assert.equal((await translations(data)).length, 2);
 });
 
-test("small batches that are refused stop the run after twenty requests", async () => {
+test("small batches that are refused stop the translating after twenty requests", async () => {
   const { claude, generate } = await prepared(many(9), "1-9");
   // All but the first chapter. Each takes three requests: both sentences, and then one by one.
   await claude.plan({ flagged: "Part [2-9]|said [2-9] " });
@@ -240,6 +273,22 @@ test("small batches that are refused stop the run after twenty requests", async 
   assert.equal(result.code, 1);
   assert.match(result.err, /gave no translation that could be used: API Error: the safeguards flagged this message/);
   assert.equal((await claude.calls()).length, 21);
+});
+
+test("what is refused in many chapters does not keep the rest of the book from its turn", async () => {
+  const { claude, data, generate } = await prepared(many(12), "1-12");
+  await claude.plan({ flagged: "Part ([1-9]|10)$|said ([1-9]|10) " });
+  // Each run asks for some more, until the two chapters that are fine had their turn.
+  const codes: number[] = [];
+  while (codes.at(-1) !== 0 && codes.length < 5) codes.push((await generate()).code);
+  assert.deepEqual(codes, [1, 0]);
+  assert.deepEqual((await translations(data)).sort(), ["«Alice said 11 words.»", "«Alice said 12 words.»", "«Part 11»", "«Part 12»"]);
+
+  // Trying again what was refused ends by itself too, and that is not a failure.
+  const count = (await claude.calls()).length;
+  const again = await generate();
+  assert.equal(again.code, 0, again.err);
+  assert.equal((await claude.calls()).length - count, 20);
 });
 
 test("an answer that can be used, even with words missing, starts the count of twenty again", async () => {
@@ -262,7 +311,7 @@ test("refused sentences of several chapters, all that is left, do not stop the n
   assert.deepEqual(asked(await claude.calls()).slice(before), [["Something forbidden."], ["Another forbidden thing."]]);
 });
 
-test("a run that gets nothing it can use stops, without asking for the same again", async () => {
+test("a run that gets nothing it can use says so, without asking for the same again", async () => {
   const { claude, generate } = await prepared();
   const none: Reply = { result: { subtype: "error_max_structured_output_retries", is_error: true, structured_output: null } };
   await claude.plan({ replies: Array(20).fill(none) });
@@ -356,7 +405,7 @@ test("in a terminal, an error does not follow the progress on its line", async (
   await claude.plan({ replies: [{}, { result: { is_error: true, api_error_status: 429, result: "You've hit your limit", modelUsage: {} } }] });
   const result = await generate({}, { keys: [] });
   assert.equal(result.code, 1);
-  assert.match(result.out, /3 of 5 sentences translated\r\x1b\[K$/);
+  assert.match(result.out, /3 of 5 sentences translated\r\x1b\[K/);
 });
 
 test("of a very long sentence without a full translation it shows the start", async () => {

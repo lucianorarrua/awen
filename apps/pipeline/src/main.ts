@@ -5,7 +5,8 @@ import type { Terminal } from "./choose.ts";
 import { claudeCode } from "./claude-code.ts";
 import { epubReader } from "./epub/reader.ts";
 import { dataFolder, progressIn } from "./files.ts";
-import { generate, parseChapters, type GenerateOptions } from "./generate.ts";
+import { parseChapters } from "./chapter-numbers.ts";
+import { generate, type GenerateOptions } from "./generate.ts";
 import { inspect } from "./inspect.ts";
 import { printable } from "./listing.ts";
 import { narrator, type NarratorOptions } from "./narrator.ts";
@@ -51,7 +52,8 @@ for the phone. The translations are made with Claude Code on your subscription:
 the text of the chapters is sent to Anthropic.
 
   --translate-to <language>  The language of the translations, such as es
-  --chapters <numbers>       Which chapters, such as 2 or 1,3-5
+  --chapters <numbers>       Which chapters, such as 2 or 1,3-5, or all. Without it, they are
+                             listed
   --output <file.awen>       Where to write it. By default, in this folder
   --language <language>      The language of the book, when its file does not say it well
   --binding <name>           How to suggest showing it on the phone: woven or ruled
