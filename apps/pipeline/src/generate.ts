@@ -9,7 +9,6 @@ import { savedAnswer } from "./choice.ts";
 import { CANCELLED, choose, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { ROOM, stopwatch, USUAL, type Work } from "./estimate.ts";
-import { checkSpace } from "./files.ts";
 import { languageTag } from "./language.ts";
 import { heading, printable, rowsOf } from "./listing.ts";
 import { checkEncoder, type Environment } from "./opus.ts";
@@ -106,16 +105,15 @@ export async function generate(path: string, options: GenerateOptions, { reader,
     },
   });
 
-  const { toSay, work } = await maker.expect([...toNarrate]);
+  const { toSay, work } = await maker.expect([...toNarrate], finished);
   const asking: Work = { by: translator.id, usual: USUAL.translating };
-  await progress.checkSpace(toSay * ROOM.passages);
-  await checkSpace(dirname(output), chapters.reduce((sum, { words }) => sum + words, 0) * ROOM.packages);
+  await progress.checkSpace(toSay * ROOM.passages, { folder: dirname(output), bytes: chapters.reduce((sum, { words }) => sum + words, 0) * ROOM.packages });
   if (translation.left.length) await cleaningUp(() => translator.close(), () => translator.check());
 
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
   warnAboutOthers(chosen, narrated, chapters, stdout);
   stdout.write(`Generating ${numbers.length} of ${narrated.length} chapters, read by ${narrator}${decoder === "full" ? " with the full decoder" : ""}.\n`);
-  if (toNarrate.size < chapters.length) stdout.write(`${chapters.length - toNarrate.size} of them ${chapters.length - toNarrate.size === 1 ? "was" : "were"} already narrated.\n`);
+  if (finished.size) stdout.write(`${finished.size} of them ${finished.size === 1 ? "was" : "were"} already narrated.\n`);
   const time = watch.estimate([...work, [asking, translation.left.reduce((sum, { text }) => sum + countWords(text), 0)]]);
   if (time) stdout.write(`This will take about ${duration(time)}.\n`);
   if (toNarrate.size || translation.left.length) stdout.write(`Each chapter can be read as soon as it is done, from ${printable(output)}\n`);
@@ -123,10 +121,10 @@ export async function generate(path: string, options: GenerateOptions, { reader,
 
   /** Asks for what is left of a chapter, and says whether it asked anything. */
   async function translate(chapter: Section): Promise<boolean> {
-    const { requests: before, stopped: already } = translation.run();
+    const { requests: before, stopped: already } = translation;
     const start = performance.now();
     const words = await translation.chapter(chapter);
-    const { requests, stopped } = translation.run();
+    const { requests, stopped } = translation;
     await watch.took(asking, { ms: performance.now() - start, words });
     if (stopped && !already) {
       clearLine();
@@ -139,7 +137,8 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   const failures: Failure[] = [];
   let translationStopped: string | undefined;
   /** What the package has, once this run has written it. */
-  let packaged: ReadonlyMap<Section, FinishedChapter> = new Map();
+  let packaged: { chapters: ReadonlySet<Section>; size: number } | undefined;
+  // All of it again each time, which takes seconds after a chapter that took an hour, and leaves a single file.
   const deliver = async () => {
     await recordChapters([...finished.keys()], { narrator, decoder }, chosen, book.fingerprint, progress);
     await writePackage(output, {
@@ -149,7 +148,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
       details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
       translationOf: translation.translationOf,
     });
-    packaged = new Map(finished);
+    packaged = { chapters: new Set(finished.keys()), size: (await stat(output)).size };
   };
 
   let ended: { error: unknown } | undefined;
@@ -161,6 +160,8 @@ export async function generate(path: string, options: GenerateOptions, { reader,
       clearLine();
     },
     async () => {
+      // An older package waits for the first chapter of this run. Without one, what there is can be read already.
+      if (finished.size && !(await stat(output).catch(() => undefined))) await deliver();
       for (const chapter of chapters) {
         let changed = false;
         let failed = false;
@@ -183,19 +184,18 @@ export async function generate(path: string, options: GenerateOptions, { reader,
         if (!failed) stdout.write(`${`${numberOf(chapter)}`.padStart(4)}  ${printable(chapter.title)}, ${clock(finished.get(chapter)!.durationMs)}\n`);
       }
       // Everything may have been done by earlier runs.
-      if (finished.size && !packaged.size) await deliver();
+      if (finished.size && !packaged) await deliver();
     },
   ).catch((error: unknown) => (ended = { error }));
 
-  const size = packaged.size ? (await stat(output)).size : 0;
   const left = report(
     {
-      output: packaged.size ? { path: output, size } : undefined,
+      output: packaged && { path: output, ...packaged },
       asked: chapters,
       numberOf,
-      made: packaged,
+      made: finished,
       failures,
-      translation: translation.run(),
+      translation: translation.report(),
       translationStopped,
       took: maker.took,
       command: commandFor(path, numbers, narrated.length, options),

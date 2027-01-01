@@ -32,13 +32,13 @@ Then it says [about how long it will take](#how-long-it-takes), and goes chapter
 
 While it reads it shows how many passages are done and about how long the reading has left, going by how long those of this run took, except the first after the voice starts. That does not count translating or placing the words, whose progress is shown apart. Each chapter is listed when it is done, with its length.
 
-A package that was already there with that name stays as it was until the first chapter of this run is done. It is always replaced in one step, so it is never half written, and stopping the command leaves nothing else behind.
+A package that was already there with that name stays as it was until the first chapter of this run is done. When there is none, the chapters that earlier runs finished go into one before anything else. It is always replaced in one step, so it is never half written, and stopping the command leaves nothing else behind.
 
 When chapters generated before were read by another Narrator, and are not among those of this run, it warns and lists them.
 
 ### How long it takes
 
-The estimate counts only the words that are left: to say and check, to place and to translate. It goes by how long each of these took in earlier runs on this computer, for any Book, with the same models. Until there are any, it takes 0.52 seconds a word to say and check with the small decoder, or 1.56 with the full one, 0.17 to place and 0.12 to translate, as measured on a laptop with 8 cores. The first words measured count together with 500 at those speeds, so that a short chapter does not decide alone. With nothing left, it says nothing.
+The estimate counts only the words that are left: to say and check, to place and to translate. It goes by how long each of these took in earlier runs on this computer, for any Book, with the same models. Until there are any, it takes 0.52 seconds a word to say and check with the small decoder, or 1.56 with the full one, 0.17 to place and 0.12 to translate, as measured on a laptop with 8 cores. The first words measured count together with 500 at those speeds, so that a short chapter does not decide alone. A chapter that was cut short while its words were being placed counts whole for that step. With nothing left, it says nothing.
 
 ### When something fails
 
@@ -46,7 +46,7 @@ What goes wrong with one chapter fails only that chapter. It is said at once, wi
 
 A chapter that an earlier run finished, and that is only made again to [place words that the aligner could not](narration.md#placing-the-words), stays in the package when that fails.
 
-Only two things end the run halfway: no room left on the disk, and a package that cannot be written any more.
+Only what leaves nowhere to save ends the run halfway: no room left on the disk, or a package or a `narration.json` that cannot be written or read any more. The report comes before the error, and what was finished is kept.
 
 ### Continuing
 
@@ -57,8 +57,8 @@ Running the same command again continues, also after the computer was turned off
 At the end it says, about the chapters that were asked for and not only those of this run:
 
 - how many are made, and where the package is, with its size
-- which failed and why, and which were not reached when the run ended early
-- why translating stopped, if it did, and which chapters were made without full translation because of that
+- which failed and why, and, when the run ended early, which were not reached and which are finished but not in a package that it wrote
+- why translating stopped, if it did, and which chapters were made without full translation, because of that or because their requests ran out before some sentences had their turn
 - when any of those left something to do, the command that does it
 - how many requests the translation took and how many tokens they read and wrote, and the sentences that are not fully translated
 - whether every word has a place in the audio, or how many have none, and the sentences that the aligner could not work with
@@ -81,7 +81,7 @@ The model is Claude Sonnet, asked through Claude Code (`claude -p`) with the sub
 
 The sentences are sent in batches of about 300 words of one chapter, with the Book's title and authors and the chapter's title. A sentence also comes with the three before it, unless the previous one is in the same request. Each answer is checked against its sentence before it is kept: a meaning is only taken for words that are in the sentence, each word once. A sentence whose answer does not fit, or that leaves a word that carries meaning without one, is asked for again, up to three times in all. Which words may have none is only known for English. Some of them, such as "have", "do", "will", "it" and "there", have a meaning in some sentences and not in others, so when the model leaves out one that has it, nothing notices.
 
-A request that gets no answer that can be used, such as one that the model's safeguards refuse, is not repeated as it was. It is split in halves, down to the sentence that causes it, which is left without translation and is not given as context to those that follow. A batch takes at most ten requests, counting those that ask again. What is left then keeps what it got, and the next batch follows.
+A request that gets no answer that can be used, such as one that the model's safeguards refuse, is not repeated as it was. It is split in halves, down to the sentence that causes it, which is left without translation and is not given as context to those that follow. A batch takes at most ten requests, counting those that ask again. What is left then keeps what it got, and the next batch follows. Sentences that did not have their turn by then are asked for in the next run.
 
 Translating stops for the rest of the run, and everything else goes on without it, when:
 
@@ -112,7 +112,7 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | Something is left to translate, and Claude Code is not installed or is not on a subscription | that, and how to sign in |
 | The output is a folder | that, and its full path |
 | `ffmpeg`, which writes the audio, is missing | that, before anything is said |
-| There is no room on the disk for what is left: 45 kB for each word to say in the data folder, and 4 kB for each word of these chapters where the package goes | about how much it needs, where, and how much is free |
+| There is no room on the disk for what is left: 45 kB for each word to say in the data folder, and 4 kB for each word of these chapters where the package goes, added up when both are on the same disk | about how much it needs, where, and how much is free |
 
 ## When something goes wrong later
 
@@ -122,6 +122,6 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | `ffmpeg` fails | that, and what it complained about | goes on with the next chapter |
 | The plan's limit is reached | when it renews, as Claude Code says it | goes on without translating |
 | The language model fails in any other way | what it said | goes on without translating |
-| The disk is full, or the package cannot be written | that | reports, and ends |
+| The disk is full, or the package or `narration.json` cannot be written or read | that | reports, and ends |
 
-It exits with the same codes as inspecting. It is 1 when any chapter that was asked for is not made, or is without full translation because translating stopped. It is 0 when all that is left are passages to listen to, and sentences that the model did not translate when it was asked.
+It exits with the same codes as inspecting. It is 1 when any chapter that was asked for is not made, or has sentences that did not have their turn to be translated. It is 0 when all that is left are passages to listen to, and sentences that the model did not translate when it was asked.

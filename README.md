@@ -80,7 +80,7 @@ node apps/pipeline/src/cli.ts generate book.epub --translate-to es
 
 This lets you choose chapters, translates and narrates them, and writes them to a `.awen` file in the current folder. The translations need [Claude Code](https://claude.com/claude-code) signed in with a Claude subscription: the text of those chapters is sent to Anthropic, and it uses your plan's limit. It says first about how long it will take, which can be longer than listening to it: a 15 minute chapter took about half an hour with other programs running. [What it does in detail](docs/spec/generate.md), [how it is narrated](docs/spec/narration.md), and [what is in the file](docs/spec/book-package.md).
 
-To prepare a whole book, leave it running at night:
+Try one chapter first: at the end it says what is worth listening to, and how many requests and tokens the translation took. To prepare a whole book, leave it running at night:
 
 ```sh
 node apps/pipeline/src/cli.ts generate book.epub --translate-to es --chapters all

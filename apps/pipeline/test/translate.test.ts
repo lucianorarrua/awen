@@ -193,7 +193,9 @@ test("a batch takes ten requests at most, and the run goes on without what is le
   const { claude, generate, sentences } = await prepared(bookOf({ One: long("Alice"), Two: "She slept." }));
   await claude.plan({ flagged: "Alice|One" });
   const result = await generate();
-  assert.equal(result.code, 0, result.err);
+  // Some of them were never asked for one by one, so there is something left to do.
+  assert.equal(result.code, 1);
+  assert.match(result.out, /Made without full translation: chapter 1\./);
   const calls = asked(await claude.calls());
   assert.equal(calls.length, 11);
   assert.deepEqual(calls[10], ["Two", "She slept."]);

@@ -11,7 +11,7 @@ const TRUST = 500;
 /** About how many words are remembered, so that what is measured follows the laptop as it is now. */
 const REMEMBERED = 20_000;
 
-/** Bytes for each word, rounded up: what is said is kept as WAV, some of it more than once, and a package is copied to be replaced. */
+/** Bytes for each word, rounded up: what is said is kept as WAV, some of it more than once, and so is the audio of each finished chapter. A package is copied to be replaced. */
 export const ROOM = { passages: 45_000, packages: 4_000 };
 
 /** Knows how long things take on this computer. */

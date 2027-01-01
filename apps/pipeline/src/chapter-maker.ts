@@ -15,7 +15,7 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
   const keyOf = chapterKeys({ voice, decoder, model, transcriber, aligner, names });
   const narrating: Work = { by: `${model.id} ${decoder} ${transcriber.id}`, usual: USUAL.narrating[decoder] };
   const aligning: Work = { by: aligner.id, usual: USUAL.aligning };
-  /** How long this run took, in milliseconds. */
+  /** How long this run spent on it, also in chapters that failed later, in milliseconds. */
   const took = { aligning: 0, checking: 0 };
   let line = estimator([], stdout);
 
@@ -29,8 +29,11 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
   return {
     took,
     saved,
-    /** Says which chapters `make` will be asked for, and returns how many words of them have to be said, and all the work they need. */
-    async expect(chapters: Section[]): Promise<{ toSay: number; work: [Work, words: number][] }> {
+    /**
+     * Says which chapters `make` will be asked for, and returns how many words of them have to be said, and all the work they
+     * need. Of those that were finished before, that is only the words of what the aligner could not work with.
+     */
+    async expect(chapters: Section[], finished: ReadonlyMap<Section, FinishedChapter>): Promise<{ toSay: number; work: [Work, words: number][] }> {
       const sentences = chapters.flatMap(({ blocks }) => blocks.flat());
       line = estimator(sentences, stdout);
       let toSay = 0;
@@ -39,7 +42,8 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
         const first = passageKey(model.id, text, { voice, decoder, seed: FIRST_SEED });
         if ((await progress.loadHeard(fingerprint, first, transcriber.id)) === undefined) toSay += countWords(text);
       }
-      return { toSay, work: [[narrating, toSay], [aligning, chapters.reduce((sum, { words }) => sum + words, 0)]] };
+      const toPlace = chapters.reduce((sum, chapter) => sum + (finished.get(chapter)?.findings.unaligned.reduce((words, text) => words + countWords(text), 0) ?? chapter.words), 0);
+      return { toSay, work: [[narrating, toSay], [aligning, toPlace]] };
     },
     /** Passages that were already said are not said again. After it rejects, the next chapter starts the models again. */
     async make(chapter: Section): Promise<FinishedChapter> {
@@ -61,7 +65,10 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
           if (stdout.isTTY) stdout.write(`\r\x1b[K  words of ${done} of ${of} passages placed`);
           else if (!done) stdout.write(`  Placing the words of ${of} ${of === 1 ? "passage" : "passages"}.\n`);
         },
-        onChapter: (found) => (aligned = found),
+        onChapter(found) {
+          aligned = found;
+          took.aligning += found.sought.ms;
+        },
       });
       try {
         const narrated = await narrateChapter(chapter, narration, encode);
@@ -77,7 +84,6 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
       const fresh = told.filter(({ ms }) => ms !== undefined);
       await watch.took(narrating, { ms: fresh.reduce((sum, { ms }) => sum + ms!, 0), words: fresh.reduce((sum, { text }) => sum + countWords(text), 0) });
       await watch.took(aligning, aligned!.sought);
-      took.aligning += aligned!.sought.ms;
       // Read back, so that the audio of a whole Book does not stay in memory.
       const finished = await saved(chapter);
       if (!finished) throw new Error("a chapter that was just saved is not there");

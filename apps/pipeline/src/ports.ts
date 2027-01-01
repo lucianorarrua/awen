@@ -147,7 +147,7 @@ export type NarratedSentence = { at: number; text: string; startMs: number; endM
 /** `path` is where it goes inside the package. It is only read when it is needed: a Book has hundreds of megabytes of them. */
 export type ChapterFile = { path: string; read(): Promise<Buffer> };
 
-/** Nothing of it has to be made again, and what a person should know about it is still known. */
+/** It can be packaged at any time, and what a person should know about it is still known. */
 export type FinishedChapter = NarratedChapter & { findings: Findings };
 export type Findings = {
   passages: number;
@@ -161,6 +161,9 @@ export type Findings = {
   /** The sentences that the aligner could not work with. */
   unaligned: string[];
 };
+
+/** How many bytes will be written in a folder. */
+export type Need = { folder: string; bytes: number };
 
 /** How long some work took in earlier runs. */
 export type Speed = { ms: number; words: number };
@@ -307,8 +310,8 @@ export interface Progress {
   /** By what did the work. It is the same for every Book. Empty when nothing was measured yet. */
   loadSpeeds(): Promise<Record<string, Speed>>;
   saveSpeeds(speeds: Record<string, Speed>): Promise<void>;
-  /** Rejects with `Refusal` when there is no room to keep that many bytes more. */
-  checkSpace(bytes: number): Promise<void>;
+  /** Rejects with `Refusal` when there is no room to keep that many bytes more, and what will be written elsewhere. */
+  checkSpace(bytes: number, elsewhere: Need): Promise<void>;
 }
 
 /** What the person decided about each section that has something to read. */

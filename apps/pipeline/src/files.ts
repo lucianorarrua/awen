@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { DECODERS, Refusal, UnreadableChoice, type BookNarration, type Choice, type FinishedChapter, type Progress, type SavedTranslation, type Speed, type WordTimes } from "./ports.ts";
+import { DECODERS, Refusal, UnreadableChoice, type BookNarration, type Choice, type FinishedChapter, type Need, type Progress, type SavedTranslation, type Speed, type WordTimes } from "./ports.ts";
 import { readWav, wav } from "./wav.ts";
 
 const CHOICE_VERSION = 1;
@@ -72,7 +72,7 @@ export function progressIn(folder: string): Progress {
     },
     loadSpeeds: async () => parsed<Record<string, Speed>>(await readIfThere(speeds)) ?? {},
     saveSpeeds: (value) => saveJson(speeds, value),
-    checkSpace: (bytes) => checkSpace(folder, bytes),
+    checkSpace: (bytes, elsewhere) => checkSpace([{ folder, bytes }, elsewhere]),
   };
 }
 
@@ -87,11 +87,19 @@ function parsed<Value>(content: Buffer | undefined): Value | undefined {
   }
 }
 
-/** Rejects when a folder has no room for that many bytes. */
-export async function checkSpace(folder: string, bytes: number): Promise<void> {
-  const { bavail, bsize } = await statfs(folder);
+/** Rejects when there is no room for all of it, adding up what goes to the same disk. */
+export async function checkSpace(needs: Need[]): Promise<void> {
   const inGb = (amount: number) => (amount / 1e9).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-  if (bavail * bsize < bytes) throw new Refusal(`This needs about ${inGb(bytes)} GB in ${folder}, and only ${inGb(bavail * bsize)} GB are free.`);
+  const disks = new Map<number, Need>();
+  for (const { folder, bytes } of needs) {
+    const { dev } = await stat(folder);
+    const other = disks.get(dev);
+    disks.set(dev, { folder: other?.folder ?? folder, bytes: bytes + (other?.bytes ?? 0) });
+  }
+  for (const { folder, bytes } of disks.values()) {
+    const { bavail, bsize } = await statfs(folder);
+    if (bavail * bsize < bytes) throw new Refusal(`This needs about ${inGb(bytes)} GB on the disk of ${folder}, and only ${inGb(bavail * bsize)} GB are free.`);
+  }
 }
 
 /** Whether every one of some files is there. */

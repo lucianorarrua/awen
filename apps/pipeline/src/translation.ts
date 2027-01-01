@@ -31,17 +31,17 @@ type Asked = Sentence & {
   best: Checked | undefined;
   /** The last request that carried it got no answer, perhaps because of what it says. */
   refused: boolean;
+  /** The requests of its batch ran out before its turn. */
+  skipped: boolean;
 };
 
 /** What was asked in a run, and what it could not complete. */
 export type TranslationRun = {
   requests: number;
   tokens: Tokens;
-  /** Why nothing more was asked before every sentence had its turn. Undefined when nothing went wrong. */
-  stopped: { error: unknown } | undefined;
-  /** The chapters that still have sentences to ask for, because of that. */
+  /** The chapters with sentences that did not have their turn. */
   unfinished: Set<Section>;
-  /** The sentences of the other chapters that are not complete: without a translation at all, or with words that have none. */
+  /** The sentences that are not complete, without a translation at all or with words that have none, of the chapters that were gone through. */
   incomplete: { chapter: Section; text: string; missing: string[] | undefined }[];
 };
 
@@ -50,13 +50,17 @@ export type Translating = {
   left: Sentence[];
   /**
    * Asks for what is left of a chapter, and says how many words that was. Zero when there was nothing, or when the language
-   * model failed before: whatever makes it fail, asking again in the same run would only use more of its limit.
+   * model failed, now or before: whatever makes it fail, asking again in the same run would only use more of its limit.
    */
   chapter(chapter: Section): Promise<number>;
   /** Of the sentence at a position. Undefined when there is none that fits. */
   translationOf(at: number): ContextualTranslation | undefined;
-  /** What was asked up to now. */
-  run(): TranslationRun;
+  /** How many were made up to now. */
+  readonly requests: number;
+  /** Why nothing more is asked in this run. Undefined while nothing went wrong. */
+  readonly stopped: { error: unknown } | undefined;
+  /** What was asked up to now. Goes through every sentence, so it is for the end. */
+  report(): TranslationRun;
 };
 
 type Job = {
@@ -88,7 +92,7 @@ export async function translating({ book, chapters, language, translationLanguag
       const words = wordsOf(text);
       const saved = await progress.loadTranslation(book.fingerprint, key);
       const best = saved && checked(saved.translation, saved.wordTranslations ?? [], words, language);
-      const sentence: Asked = { at, text, key, chapter, words, before: all.slice(Math.max(all.length - CONTEXT, first)), tries: saved?.tries ?? 0, best, refused: false };
+      const sentence: Asked = { at, text, key, chapter, words, before: all.slice(Math.max(all.length - CONTEXT, first)), tries: saved?.tries ?? 0, best, refused: false, skipped: false };
       all.push(sentence);
       if (saved && saved.tries === undefined) continue;
       const others = left.get(chapter);
@@ -171,6 +175,7 @@ export async function translating({ book, chapters, language, translationLanguag
       if (useful) [wasted, failure] = [0, ""];
       else if (++wasted === WASTED) throw stop(nothing());
     }
+    for (const sentence of groups.flat()) sentence.skipped = true;
     for (const _ of [...groups.flat(), ...again]) onProgress(++done, asking.length);
   }
 
@@ -191,11 +196,16 @@ export async function translating({ book, chapters, language, translationLanguag
       return sentences.reduce((sum, { words }) => sum + words.length, 0);
     },
     translationOf: (at) => sentenceAt.get(at)?.best?.translation,
-    run: () => ({
+    get requests() {
+      return requests;
+    },
+    get stopped() {
+      return stopped;
+    },
+    report: () => ({
       requests,
       tokens,
-      stopped,
-      unfinished: new Set(left.keys()),
+      unfinished: new Set([...left.keys(), ...all.filter(({ skipped }) => skipped).map(({ chapter }) => chapter)]),
       incomplete: all.filter(({ best, chapter }) => !left.has(chapter) && (!best || best.missing.length)).map(({ chapter, text, best }) => ({ chapter, text, missing: best?.missing })),
     }),
   };

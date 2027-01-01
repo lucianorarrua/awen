@@ -239,8 +239,8 @@ test("estimates with how long it took in earlier runs", async () => {
 
 test("says that there is no room before it starts", async () => {
   const folder = await tempFolder();
-  await checkSpace(folder, 1);
-  await assert.rejects(checkSpace(folder, 1e18), /This needs about 1,000,000,000\.0 GB in .*, and only [\d,.]+ GB are free\./);
+  await checkSpace([{ folder, bytes: 1 }]);
+  await assert.rejects(checkSpace([{ folder, bytes: 1e18 }]), /This needs about 1,000,000,000\.0 GB on the disk of .*, and only [\d,.]+ GB are free\./);
 });
 
 const FULL_DISK = "/dev/full";
@@ -257,6 +257,35 @@ test("a full disk ends the run, and the report says where it stopped", { skip: !
   assert.deepEqual(await said(data), []);
 });
 
+test("what earlier runs finished is not reported as missing when the run ends early", { skip: !hasFullDisk && `needs ${FULL_DISK}` }, async () => {
+  const { data, output, generate, packaged } = await prepared();
+  await generate("1-2");
+  await symlink(FULL_DISK, join(data, `speeds.json.${process.pid}.tmp`));
+  const result = await generate();
+  assert.match(result.err, /^awen could not finish: ENOSPC/);
+  assert.match(result.out, /Made 2 of 3 chapters: 1-2\.\nIt ended before it wrote the package with chapters 1-2\. Nothing of them has to be made again\.\nThe run ended before chapter 3\.\nTo do what is left/);
+  assert.deepEqual(await packaged(), ["One 2", "Two 2"]);
+
+  // With no package there, they are in one before anything else.
+  await rm(output);
+  await symlink(FULL_DISK, join(data, `speeds.json.${process.pid}.tmp`));
+  const again = await generate();
+  assert.match(again.err, /^awen could not finish: ENOSPC/);
+  assert.match(again.out, /Made 2 of 3 chapters: 1-2\.\nSaved /);
+  assert.deepEqual(await packaged(), ["One 2", "Two 2"]);
+});
+
+test("a package that is taken away during the run does not take the report with it", async () => {
+  const { data, output, claude, env, generate } = await prepared();
+  await writeFile(join(layout(data).folder, "broken"), "");
+  // It goes whenever something is asked for, the last time for the second chapter, which then fails.
+  const taker = await tempFolder();
+  await writeFile(join(taker, "claude"), `#!/bin/sh\nrm -f '${output}'\nexec '${claude.folder}/claude' "$@"\n`, { mode: 0o755 });
+  const result = await generate("1-2", { env: { ...env, PATH: `${taker}${delimiter}${env.PATH}` } });
+  assert.match(result.err, /^Chapter 2 failed: .*\n$/);
+  assert.match(result.out, /Made 1 of 2 chapters: 1\.\nSaved [^]*Chapter 2 {2}Two/);
+});
+
 test("a chapter that was made before stays in the package when trying its words again fails", async () => {
   const { data, generate, packaged } = await prepared();
   await scriptAligner(data, { fails: "Alice" });
@@ -265,5 +294,5 @@ test("a chapter that was made before stays in the package when trying its words 
   const result = await generate("1");
   assert.equal(result.code, 1);
   assert.deepEqual(await packaged(), ["One 2"]);
-  assert.match(result.out, /The package has it as an earlier run made it\./);
+  assert.match(result.out, /It stays as an earlier run made it\./);
 });

@@ -11,12 +11,12 @@ const SHOWN = { text: 200, words: 60, differences: 8 };
 export type Failure = { chapter: Section; reason: string };
 
 export type Outcome = {
-  /** Where the package is, with its size in bytes. Undefined when this run wrote none. */
-  output: { path: string; size: number } | undefined;
+  /** The package, as this run wrote it last, with its size in bytes. Undefined when it wrote none. */
+  output: { path: string; size: number; chapters: ReadonlySet<Section> } | undefined;
   /** Those that were asked for, in order. */
   asked: Section[];
   numberOf(chapter: Section): number;
-  /** Those that are in the package, whichever run made them. */
+  /** Those that are finished, whichever run made them. */
   made: ReadonlyMap<Section, FinishedChapter>;
   failures: Failure[];
   translation: TranslationRun;
@@ -35,17 +35,19 @@ export function report({ output, asked, numberOf, made, failures, translation, t
   const finished = asked.filter((chapter) => made.has(chapter));
   const failed = new Set(failures.map(({ chapter }) => chapter));
   const unreached = asked.filter((chapter) => !made.has(chapter) && !failed.has(chapter));
+  const unpackaged = finished.filter((chapter) => !output?.chapters.has(chapter));
   const untranslated = finished.filter((chapter) => translation.unfinished.has(chapter));
 
   say(`\nMade ${finished.length} of ${asked.length} ${asked.length === 1 ? "chapter" : "chapters"}${finished.length ? `: ${asRanges(finished.map(numberOf))}` : ""}.\n`);
   if (output) say(`Saved ${printable(output.path)} (${(output.size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\n`);
+  if (unpackaged.length) say(`It ended before it wrote the package with ${named(unpackaged)}. Nothing of ${unpackaged.length === 1 ? "it" : "them"} has to be made again.\n`);
   if (failures.length) say("These failed:\n");
-  for (const { chapter, reason } of failures) say(`\n  Chapter ${numberOf(chapter)}  ${printable(chapter.title)}\n    ${reason}${made.has(chapter) ? "\n    The package has it as an earlier run made it." : ""}\n`);
+  for (const { chapter, reason } of failures) say(`\n  Chapter ${numberOf(chapter)}  ${printable(chapter.title)}\n    ${reason}${made.has(chapter) ? "\n    It stays as an earlier run made it." : ""}\n`);
   if (failures.length) say("\n");
   if (unreached.length) say(`The run ended before ${named(unreached)}.\n`);
   if (translationStopped) say(`Translating stopped: ${translationStopped}\n`);
   if (untranslated.length) say(`Made without full translation: ${named(untranslated)}.\n`);
-  const left = failures.length > 0 || unreached.length > 0 || untranslated.length > 0 || translationStopped !== undefined;
+  const left = failures.length > 0 || unreached.length > 0 || unpackaged.length > 0 || untranslated.length > 0 || translationStopped !== undefined;
   if (left) say(`To do what is left, run:\n  ${printable(command)}\n`);
 
   reportTranslation(translation, numberOf, say);
