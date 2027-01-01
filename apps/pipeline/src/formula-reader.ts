@@ -50,7 +50,7 @@ export function formulaReaderWith(model: LanguageModel): FormulaReader {
       const input = JSON.stringify({
         book,
         chapter,
-        formulas: formulas.map(({ before, after, line }, i) => ({ n: i + 1, context: `${before} [formula ${i + 1}] ${after}`.trim(), text: line && markedUp(line) })),
+        formulas: formulas.map(({ before, after, line }, i) => ({ n: i + 1, context: `${before}[formula ${i + 1}]${after}`, text: line && markedUp(line) })),
       });
       const images = formulas.flatMap(({ image }, i) => (image ? [{ name: `Formula ${i + 1}:`, image }] : []));
       const { answer, tokens } = await model.ask({ instructions: INSTRUCTIONS, input, schema: SCHEMA, ...(images.length && { images }) });

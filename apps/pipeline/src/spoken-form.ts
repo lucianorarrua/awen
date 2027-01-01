@@ -62,7 +62,8 @@ export function spokenForm(written: string, { before = [], inside = [], after = 
     if (!piece.length) return;
     if (justRead && !CLOSES.test(piece[0]!)) add(" ");
     for (; word < writtenWords.length && writtenWords[word]!.from < end; word++) starts[word] = said.length + writtenWords[word]!.from - copied;
-    said.push(...piece);
+    // Not all at once: a very long sentence would be too many arguments.
+    for (const character of piece) said.push(character);
     if (SPEAKS.test(piece.join(""))) noticed = false;
     [copied, justRead] = [end, false];
   };

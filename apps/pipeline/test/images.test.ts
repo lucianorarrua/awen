@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkPreparer, imagePreparer, sizeOf } from "../src/images.ts";
+import { checkPreparer, imageFlattener, imagePreparer, sizeOf } from "../src/images.ts";
 import { Refusal, UnpreparedImage, UnusableImage, type Image, type PreparedImage } from "../src/ports.ts";
 import { BLACK, CLEAR, FORMATS, inked, photo, png, RED, turned, WHITE } from "./make-image.ts";
 import { tempFolder } from "./run.ts";
@@ -203,4 +203,17 @@ test("finds out beforehand that ffmpeg cannot prepare images", async () => {
   await checkPreparer(await without("webp_pipe"), ["png"]);
   for (const encoder of ["mjpeg", "rgb24"]) await assert.rejects(checkPreparer(await without(encoder), ["png"]), refuses(new RegExp(`^The images cannot be prepared: ffmpeg could not write it: Unknown ${encoder}$`)));
   await assert.rejects(checkPreparer(imagePreparer({ PATH: await tempFolder() }), []), refuses(/ffmpeg to prepare the images, and it is not installed/));
+});
+
+test("an image for a language model is its ink on white, with room around it, and no larger than it looks at", async () => {
+  const flatten = imageFlattener(process.env);
+  const flat = await flatten(asPng(inked(100, 40, box, BLACK, CLEAR)));
+  assert.deepEqual([flat.type, sizeOf(flat)], ["png", { width: 20 + 32, height: 12 + 32 }]);
+  // Nothing of it is see-through, and its ink is where it was.
+  const seen = await prepare(flat, true);
+  assert.deepEqual([seen.width, seen.height], [20, 12]);
+  assert.equal(flat.data.readUInt8(25), 2, "RGB, without alpha");
+  const large = sizeOf(await flatten(asPng(inked(4000, 100, { left: 0, top: 0, width: 4000, height: 100 }, BLACK, WHITE))));
+  assert.ok(large.width <= 1568 && large.width > 1500, `${large.width}`);
+  await assert.rejects(flatten(asPng(inked(20, 20, { left: 0, top: 0, width: 0, height: 0 }, BLACK, CLEAR))), unusable(/blank/));
 });

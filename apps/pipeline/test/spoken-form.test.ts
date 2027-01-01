@@ -71,6 +71,11 @@ test("an image in the middle of a word is said after it, and one inside a formul
   assert.deepEqual(joined.placesOf([1, 2, 3].map((from) => ({ from, to: from + 1 }))), [{ from: 1, to: 2 }, { from: 2, to: 3 }, { from: 3, to: 4 }]);
 });
 
+test("a very long sentence has a spoken form too", () => {
+  const spoken = spokenForm("word ".repeat(200_000), { after: ["x"] });
+  assert.equal(spoken.words.length, 200_001);
+});
+
 test("a sentence where nothing is said otherwise is as it is written", () => {
   const spoken = spokenForm("Alice sat.", {});
   assert.equal(spoken.text, "Alice sat.");

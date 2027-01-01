@@ -20,8 +20,14 @@ export const sayingFor = (reading: string): FormulaDecision["say"] => (reading &
 /** What the voice says for a formula. Undefined when it is not one. */
 export const saidFor = ({ reading, say }: FormulaDecision): string | undefined => (say === "nothing" ? undefined : say === "notice" ? NOTICE : reading);
 
-/** Finds the formulas of the chapters of a Book: images, `math` written as a line, and pieces of text with something raised or lowered. */
-export function formulaFinder(image: BookContent["image"]): (chapter: Section) => Promise<FoundFormula[]> {
+export type FormulaFinder = {
+  /** The formulas that a chapter shows: images, `math` written as a line, and pieces of text with something raised or lowered. */
+  formulasIn(chapter: Section): Promise<FoundFormula[]>;
+  /** What identifies the formula in a file of the Book. Undefined when the file cannot be used. */
+  keyOf(source: string): Promise<string | undefined>;
+};
+
+export function formulaFinder(image: BookContent["image"]): FormulaFinder {
   const loaded = new Map<string, Promise<{ key: string; content: Content } | undefined>>();
   const load = (source: string) => {
     const known = loaded.get(source);
@@ -30,7 +36,7 @@ export function formulaFinder(image: BookContent["image"]): (chapter: Section) =
     loaded.set(source, work);
     return work;
   };
-  return async (chapter) => {
+  const formulasIn = async (chapter: Section) => {
     const found = new Map<string, FoundFormula>();
     for (const { place, shown } of placesIn(chapter)) {
       const one = "text" in shown ? { key: lineKey(shown), content: { line: shown } } : await load(shown.source!);
@@ -42,6 +48,7 @@ export function formulaFinder(image: BookContent["image"]): (chapter: Section) =
     }
     return [...found.values()];
   };
+  return { formulasIn, keyOf: async (source) => (await load(source))?.key };
 }
 
 const lineKey = ({ text, scripts = [] }: Line): string => `text-${createHash("sha256").update(JSON.stringify([text, scripts.map(({ from, to, type }) => [from, to, type])])).digest("hex")}`;

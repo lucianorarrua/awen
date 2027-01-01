@@ -11,8 +11,8 @@ const request: ToRead = {
   book: "Tales",
   chapter: "One",
   formulas: [
-    { before: "Let", after: "be small.", image },
-    { before: "Here", after: "is small.", line: { text: "a<b2", scripts: [{ from: 3, to: 4, type: "sup" }] } },
+    { before: "Let ", after: " be small.", image },
+    { before: "Here ", after: " is small.", line: { text: "a<b2", scripts: [{ from: 3, to: 4, type: "sup" }] } },
   ],
 };
 

@@ -74,6 +74,14 @@ Then hear a few voices read your book, and choose its Narrator:
 node apps/pipeline/src/cli.ts narrator book.epub
 ```
 
+If the book has formulas, check how they are read aloud. A language model proposes it, and nothing is read until you accept it:
+
+```sh
+node apps/pipeline/src/cli.ts formulas book.epub
+```
+
+This needs [Claude Code](https://claude.com/claude-code) signed in with a Claude subscription: the formulas, their images and the sentences around them are sent to Anthropic, and it uses your plan's limit. [What it does in detail](docs/spec/formulas.md). Then generate the chapters:
+
 ```sh
 node apps/pipeline/src/cli.ts generate book.epub --translate-to es
 ```

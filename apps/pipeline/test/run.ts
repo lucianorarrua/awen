@@ -20,6 +20,8 @@ export type Options = {
   data?: string;
   /** Typed once the choice is on screen. Without them there is no terminal. */
   keys?: string[];
+  /** Typed in a terminal, each once its text is on screen after the one before. Keys that are written with several characters go in an array. */
+  answers?: [RegExp, typed: string | string[]][];
   /** Only one end is a terminal, as when the output goes to a file. */
   redirected?: "stdin" | "stdout";
   /** How wide the terminal is. */
@@ -30,14 +32,36 @@ export type Options = {
 /** Runs a command as a person would, without a terminal unless `keys` say otherwise. */
 export async function run(args: string[], options: Options = {}): Promise<Result> {
   const data = options.data ?? (await tempFolder());
-  const stream = (name?: string) => Object.assign(new PassThrough(), { isTTY: options.redirected ? options.redirected !== name : options.keys !== undefined, columns: options.columns ?? 100, rows: 30, setRawMode() {} });
+  const stream = (name?: string) => Object.assign(new PassThrough(), { isTTY: options.redirected ? options.redirected !== name : (options.keys ?? options.answers) !== undefined, columns: options.columns ?? 100, rows: 30, setRawMode() {} });
   const [stdin, stdout, stderr] = [stream("stdin"), stream("stdout"), stream()];
   let out = "";
   let err = "";
   const keys = [...(options.keys ?? [])];
   let asked = false;
+  const answers = [...(options.answers ?? [])];
+  let answered = 0;
+  let typing = false;
+  const answer = () => {
+    if (typing) return;
+    // A question that was answered is drawn once more, with another mark.
+    const open = /.*[◆▲]([^]*)$/.exec(out.slice(answered).replace(/\x1b\[[\d;?]*[a-zA-Z]/g, ""))?.[1];
+    const found = open !== undefined && answers[0]?.[0].test(open);
+    if (!found) return;
+    const [, typed] = answers.shift()!;
+    typing = true;
+    const keys = [...typed];
+    const next = () => {
+      const key = keys.shift();
+      if (key === undefined) return answer();
+      if (!keys.length) [typing, answered] = [false, out.length];
+      stdin.write(key);
+      setTimeout(next, 5);
+    };
+    setTimeout(next, 20);
+  };
   stdout.on("data", (chunk) => {
     out += chunk;
+    answer();
     if (asked || !/space to change|Arrows to choose/.test(out.replace(/\x1b\[[\d;?]*[a-zA-Z]|\s*\u2502\s*|\s+/g, " "))) return;
     asked = true;
     const next = () => {
@@ -53,6 +77,9 @@ export async function run(args: string[], options: Options = {}): Promise<Result
   await new Promise(setImmediate);
   return { code, out, err, data };
 }
+
+/** Accepts every reading that the fake model proposes for a book, so that none of its chapters waits. */
+export const acceptFormulas = (file: string, data: string): Promise<Result> => run(["formulas", file, "--chapters", "all", "--language", "en"], { data, answers: Array.from({ length: 20 }, () => [/Enter to accept/, "\r"]) });
 
 export async function save(content: Buffer | string): Promise<string> {
   const path = join(await tempFolder(), "book.epub");

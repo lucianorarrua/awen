@@ -224,6 +224,9 @@ export type SavedImage = ImageDetails & { type: Image["type"]; bytes: number; /*
 /** Makes an image ready to be shown on the phone. Rejects with `UnusableImage` when it cannot be, and with `UnpreparedImage` when that is not its fault. */
 export type PrepareImage = (image: Image, formula: boolean) => Promise<PreparedImage>;
 
+/** Makes an image ready for a language model: what it shows on white, with a little room around it, and no larger than it can look at. Rejects as `PrepareImage` does. */
+export type FlattenImage = (image: Image) => Promise<Image>;
+
 /** How many bytes will be written in a folder. */
 export type Need = { folder: string; bytes: number };
 

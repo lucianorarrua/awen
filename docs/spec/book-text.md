@@ -78,7 +78,7 @@ Known mistakes: “Stop!” Mr. Darcy said. is two sentences, and so are "Well .
 
 ## Images, tables and formulas
 
-An Illustration is what a Book shows and does not say: an image, a table or a formula. Images are not text, and captions, data tables and `math` are silent. None of them is read aloud, and none changes the fingerprint, a position, a sentence or where a section starts. A [Book Package](book-package.md#what-is-shown-and-not-read) carries them, and a reader shows them, where the Book has them:
+An Illustration is what a Book shows and does not say: an image, a table or a formula. Images are not text, and captions, data tables and `math` are silent. Only formulas are read aloud, [once a person has checked how](formulas.md), and none changes the fingerprint, a position, a sentence or where a section starts. A [Book Package](book-package.md#what-is-shown-and-not-read) carries them, and a reader shows them, where the Book has them:
 
 - **In a block with sentences**, an image or a `math` goes inside the sentence that holds its point, by how many characters of that sentence come before it. Between two sentences it goes at the start of the next one. After the last one it goes at the end of that one.
 - **Anywhere else** it goes between two blocks.

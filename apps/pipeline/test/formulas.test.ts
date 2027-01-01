@@ -20,7 +20,7 @@ async function chapterOf(body: string): Promise<{ chapter: Section; image: BookC
 /** The pieces of the text of a paragraph that are formulas. */
 async function pieces(paragraph: string): Promise<string[]> {
   const { chapter, image } = await chapterOf(`<p>${paragraph}</p>`);
-  return (await formulaFinder(image)(chapter)).map(({ line }) => line!.text);
+  return (await formulaFinder(image).formulasIn(chapter)).map(({ line }) => line!.text);
 }
 
 test("a piece of a text with something raised or lowered is a formula, without the punctuation around it", async () => {
@@ -51,7 +51,7 @@ test("a formula is known by what it is, wherever and however often it is there",
     <div class="equation"><img src="copy-of-a.png"/></div>
     <img src="photo.png"/>
     <p>is <math><msup><mi>x</mi><mn>2</mn></msup></math>, or <img src="missing.png"/> and <math><mtable/></math>.</p>`);
-  const found = await formulaFinder(image)(chapter);
+  const found = await formulaFinder(image).formulasIn(chapter);
   assert.deepEqual(found.map(({ source, line, places }) => [source?.replace("OEBPS/", "") ?? line, places.length]), [["b.png", 1], ["a.png", 2], [{ text: "x2", scripts: [{ from: 1, to: 2, type: "sup" }] }, 2]]);
 
   const decisions: FormulaDecisions = {
@@ -72,5 +72,5 @@ test("a formula is known by what it is, wherever and however often it is there",
 test("finds the formulas of a very long text in little time", { timeout: 10_000 }, async () => {
   const text = `${"(".repeat(3000)}${"x<sup>2</sup>, (y ".repeat(20_000)}${"a<sub>1</sub>".repeat(20_000)}`;
   const { chapter, image } = await chapterOf(`<p>${text}</p>`);
-  assert.ok((await formulaFinder(image)(chapter)).length > 0);
+  assert.ok((await formulaFinder(image).formulasIn(chapter)).length > 0);
 });

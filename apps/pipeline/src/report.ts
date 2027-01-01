@@ -20,6 +20,8 @@ export type Outcome = {
   /** Those that are finished, whichever run made them. */
   made: ReadonlyMap<Section, FinishedChapter>;
   failures: Failure[];
+  /** Those with formulas that the person has not accepted yet, and the command to do it. */
+  waiting: { chapters: ReadonlySet<Section>; command: string };
   translation: TranslationRun;
   /** The chapters whose translating was cut short, while that of the next ones went on. */
   untranslated: Failure[];
@@ -34,12 +36,14 @@ export type Outcome = {
 };
 
 /** Says what a run made, what it did not and why, and what is worth listening to. Returns whether something is left to do. */
-export function report({ output, asked, numberOf, made, failures, translation, untranslated, translationStopped, leftOut, took, command }: Outcome, stdout: Terminal["stdout"]): boolean {
+export function report({ output, asked, numberOf, made, failures, waiting, translation, untranslated, translationStopped, leftOut, took, command }: Outcome, stdout: Terminal["stdout"]): boolean {
   const say = (text: string) => void stdout.write(text);
   const named = (chapters: Section[]) => `${chapters.length === 1 ? "chapter" : "chapters"} ${asRanges(chapters.map(numberOf))}`;
   const finished = asked.filter((chapter) => made.has(chapter));
   const failed = new Set(failures.map(({ chapter }) => chapter));
-  const unreached = asked.filter((chapter) => !made.has(chapter) && !failed.has(chapter));
+  const unreached = asked.filter((chapter) => !made.has(chapter) && !failed.has(chapter) && !waiting.chapters.has(chapter));
+  const unread = asked.filter((chapter) => waiting.chapters.has(chapter));
+  const older = unread.filter((chapter) => made.has(chapter));
   const unpackaged = finished.filter((chapter) => !output?.chapters.has(chapter));
   const incomplete = finished.filter((chapter) => translation.unfinished.has(chapter));
 
@@ -50,10 +54,12 @@ export function report({ output, asked, numberOf, made, failures, translation, u
   for (const { chapter, reason } of failures) say(`\n  Chapter ${numberOf(chapter)}  ${printable(chapter.title)}\n    ${reason}${made.has(chapter) ? "\n    It stays as an earlier run made it." : ""}\n`);
   if (failures.length) say("\n");
   if (unreached.length) say(`The run ended before ${named(unreached)}.\n`);
+  if (unread.length) say(`Not narrated until you check how ${unread.length === 1 ? "its" : "their"} formulas are read: ${named(unread)}. Do it with:\n  ${printable(waiting.command)}\n`);
+  if (older.length) say(`Of ${older.length === 1 ? "it" : "them"}, ${named(older)} ${older.length === 1 ? "stays as it was" : "stay as they were"} made before, and ${older.length === 1 ? "its" : "their"} formulas are not read yet.\n`);
   for (const { chapter, reason } of untranslated) say(`The translating of chapter ${numberOf(chapter)} was cut short: ${reason}\n`);
   if (translationStopped) say(`Translating stopped: ${translationStopped}\n`);
   if (incomplete.length) say(`Made without full translation: ${named(incomplete)}.\n`);
-  const left = failures.length > 0 || unreached.length > 0 || unpackaged.length > 0 || incomplete.length > 0 || translationStopped !== undefined || leftOut.some(({ again }) => again);
+  const left = failures.length > 0 || unread.length > 0 || unreached.length > 0 || unpackaged.length > 0 || incomplete.length > 0 || translationStopped !== undefined || leftOut.some(({ again }) => again);
   if (left) say(`To do what is left, run:\n  ${printable(command)}\n`);
 
   reportTranslation(translation, numberOf, say);
@@ -113,7 +119,7 @@ function reportPassages(chapters: Found, checkingMs: number, say: Say): void {
   const toListen = chapters.flatMap(({ number, findings }) => findings.toListen.map((one) => ({ number, ...one })));
   if (!toListen.length) return say("Every passage was heard as it is written.\n");
   say(`Listen to ${toListen.length === 1 ? "this passage, which was" : `these ${toListen.length} passages, which were`} still not heard as written:\n`);
-  for (const { number, at, text, differences } of toListen) {
+  for (const { number, at, text, spoken, differences } of toListen) {
     const found = differences.slice(0, SHOWN.differences).map((one) => {
       const [written, heard] = [clipped(one.written, SHOWN.words), clipped(one.heard, SHOWN.words)];
       return !heard ? `"${written}" not heard` : !written ? `"${heard}" added` : `"${written}" heard as "${heard}"`;
@@ -121,7 +127,7 @@ function reportPassages(chapters: Found, checkingMs: number, say: Say): void {
     const more = differences.length - found.length;
     if (more) found.push(`and ${more} more`);
     // Rounded down, so that going there never misses how it starts.
-    say(`\n  Chapter ${number} at ${clock(Math.floor(at) * 1000)}  ${printable(clipped(text, SHOWN.text))}\n    ${printable(found.join(", "))}\n`);
+    say(`\n  Chapter ${number} at ${clock(Math.floor(at) * 1000)}  ${printable(clipped(text, SHOWN.text))}\n${spoken === undefined ? "" : `    read as: ${printable(clipped(spoken, SHOWN.text))}\n`}    ${printable(found.join(", "))}\n`);
   }
 }
 

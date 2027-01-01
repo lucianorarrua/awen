@@ -6,7 +6,7 @@ import { claudeCode } from "./claude-code.ts";
 import { epubReader } from "./epub/reader.ts";
 import { dataFolder, progressIn } from "./files.ts";
 import { parseChapters } from "./chapter-numbers.ts";
-import { imagePreparer } from "./images.ts";
+import { imageFlattener, imagePreparer } from "./images.ts";
 import { generate, type GenerateOptions } from "./generate.ts";
 import { inspect } from "./inspect.ts";
 import { printable } from "./listing.ts";
@@ -17,6 +17,8 @@ import { DECODERS, Refusal, UnreadableBook, UnreadableChoice, type Decoder } fro
 import { zonos3 } from "./zonos3/model.ts";
 import { fusealign } from "./fusealign/model.ts";
 import { parakeet } from "./parakeet/model.ts";
+import { formulaReaderWith } from "./formula-reader.ts";
+import { formulas, type FormulasOptions } from "./review.ts";
 import { translatorWith } from "./translator.ts";
 import { RELEASE } from "./release.ts";
 import { setup, type Release } from "./setup.ts";
@@ -30,6 +32,7 @@ const USAGE = `Usage:
   awen setup [--full-decoder]
   awen inspect <book.epub>
   awen narrator <book.epub> [options]
+  awen formulas <book.epub> [options]
   awen generate <book.epub> --translate-to <language> [options]
 
 setup gets the voice model, the transcriber that checks it and the aligner that
@@ -46,6 +49,14 @@ choose as the Narrator of the book.
   --chapter <number>         Which chapter the samples are read from. By default, 1
   --choose <name>            Keep this Narrator, without making samples
   --decoder <small|full>     The decoder of the book. By default, the one it has, or small
+  --language <language>      The language of the book, when its file does not say it well
+
+formulas proposes how the formulas of chapters are read aloud, and lets you check
+and change each one. They are read with Claude Code on your subscription: the
+formulas, their images and the sentences around them are sent to Anthropic.
+
+  --chapters <numbers>       Which chapters, such as 2 or 1,3-5, or all. Without it, they are
+                             listed
   --language <language>      The language of the book, when its file does not say it well
 
 generate translates and narrates chapters of an inspected book into a .awen file
@@ -79,6 +90,7 @@ const TAKES: Record<Command["name"], (keyof typeof OPTIONS)[]> = {
   setup: ["full-decoder"],
   inspect: [],
   narrator: ["voices", "chapter", "choose", "decoder", "language"],
+  formulas: ["chapters", "language"],
   generate: ["translate-to", "chapters", "output", "language", "binding", "decoder"],
 };
 
@@ -86,6 +98,7 @@ type Command =
   | { name: "setup"; path: ""; fullDecoder: boolean }
   | { name: "inspect"; path: string }
   | { name: "narrator"; path: string; options: NarratorOptions }
+  | { name: "formulas"; path: string; options: FormulasOptions }
   | { name: "generate"; path: string; options: GenerateOptions };
 
 /** Undefined when what was asked for is help. Throws when it makes no sense. */
@@ -93,7 +106,7 @@ function parseCommand(args: string[]): Command | undefined {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { help: { type: "boolean", short: "h" }, ...OPTIONS } });
   if (values.help) return undefined;
   const [name, path, ...rest] = positionals;
-  if (name !== "setup" && name !== "inspect" && name !== "narrator" && name !== "generate") throw new TypeError("Say what to do: setup, inspect, narrator or generate.");
+  if (name !== "setup" && name !== "inspect" && name !== "narrator" && name !== "formulas" && name !== "generate") throw new TypeError("Say what to do: setup, inspect, narrator, formulas or generate.");
   const extra = Object.keys(values).find((option) => !TAKES[name].includes(option as keyof typeof OPTIONS));
   if (extra) {
     const takers = Object.entries(TAKES).filter(([, options]) => options.includes(extra as keyof typeof OPTIONS));
@@ -103,7 +116,7 @@ function parseCommand(args: string[]): Command | undefined {
     if (path) throw new TypeError("setup does not take a book.");
     return { name, path: "", fullDecoder: values["full-decoder"] ?? false };
   }
-  if (!path || rest.length) throw new TypeError(`Say which book to ${name === "narrator" ? "choose the Narrator of" : name}.`);
+  if (!path || rest.length) throw new TypeError(`Say which book to ${name === "narrator" ? "choose the Narrator of" : name === "formulas" ? "read the formulas of" : name}.`);
   if (name === "inspect") return { name, path };
 
   const language = values.language === undefined ? undefined : parseLanguage(values.language);
@@ -116,7 +129,9 @@ function parseCommand(args: string[]): Command | undefined {
     return { name, path, options: { choose, voices: names, chapter: Number(chapter), decoder, language } };
   }
 
-  const { chapters, output, binding } = values;
+  const { output, binding } = values;
+  const chapters = values.chapters === undefined ? undefined : parseChapters(values.chapters);
+  if (name === "formulas") return { name, path, options: { chapters, language } };
   if (!values["translate-to"]) throw new TypeError("Say the language of the translations, such as --translate-to es.");
   // Also keeps a slip from replacing the book itself.
   if (output !== undefined && !/[^/\\]\.awen$/.test(output)) throw new TypeError("The name of the output has to end in .awen.");
@@ -127,7 +142,7 @@ function parseCommand(args: string[]): Command | undefined {
     options: {
       translationLanguage: parseLanguage(values["translate-to"]),
       language,
-      chapters: chapters === undefined ? undefined : parseChapters(chapters),
+      chapters,
       output,
       binding: binding?.trim(),
       decoder,
@@ -164,6 +179,7 @@ export async function main(args: string[], io: Io, release: Release = RELEASE): 
 
   const data = dataFolder(io.env);
   const tools = { reader: epubReader, progress: progressIn(data), model: zonos3(data, io.env), transcriber: parakeet(data, io.env), aligner: fusealign(data, io.env), encode: opusEncoder(io.env) };
+  const pageOf = (fingerprint: string) => join(data, "books", fingerprint, "formulas.html");
   const samplesFolder = (fingerprint: string) => join(data, "books", fingerprint, "samples");
   try {
     switch (command.name) {
@@ -173,6 +189,8 @@ export async function main(args: string[], io: Io, release: Release = RELEASE): 
         return await inspect(command.path, tools, io);
       case "narrator":
         return await narrator(command.path, command.options, { ...tools, encode: mp3Encoder(io.env), samplesFolder }, io);
+      case "formulas":
+        return await formulas(command.path, command.options, { ...tools, formulaReader: formulaReaderWith(claudeCode(io.env)), flatten: imageFlattener(io.env), pageOf }, io);
       case "generate":
         return await generate(command.path, command.options, { ...tools, translator: translatorWith(claudeCode(io.env)), prepare: imagePreparer(io.env) }, io);
     }
