@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fakeClaude, type Reply } from "./fake-claude.ts";
@@ -38,9 +38,13 @@ async function prepared(content = book, chapters = "1,2") {
 }
 
 const asked = (calls: { input: { sentences: { text: string }[] } }[]) => calls.map(({ input }) => input.sentences.map(({ text }) => text));
-const translations = async (data: string) => {
+/** The sentences that have a translation saved. */
+const translations = async (data: string): Promise<string[]> => {
   const [book] = await readdir(join(data, "books"));
-  return readdir(join(data, "books", book!, "translations")).catch(() => []);
+  const folder = join(data, "books", book!, "translations");
+  const files = await readdir(folder).catch(() => []);
+  const saved = await Promise.all(files.map(async (file) => JSON.parse(await readFile(join(folder, file), "utf8"))));
+  return saved.flatMap(({ translation }) => translation ?? []);
 };
 
 test("every sentence and word is translated in its chapter, after saying where the text goes", async () => {
@@ -219,6 +223,33 @@ test("asking again for words counts among the ten requests of a batch, and keeps
   assert.ok(all.every((one) => one.wordTranslations === undefined));
 });
 
+test("refused sentences do not keep those that follow them from their turn in the next runs", async () => {
+  const refused = Array.from({ length: 5 }, (_, i) => `Something forbidden ${i + 1}.`);
+  const good = Array.from({ length: 14 }, (_, i) => `Alice said ${i + 1} words.`);
+  const { claude, generate, sentences } = await prepared(bookOf({ One: [...refused, ...good].join(" ") }), "1");
+  await claude.plan({ flagged: "forbidden|One" });
+  const first = await generate();
+  assert.equal(first.code, 1);
+  assert.match(first.out, /Made without full translation: chapter 1\./);
+  const before = (await claude.calls()).length;
+  assert.equal(before, 10);
+
+  let runs = 1;
+  while ((await generate()).code && runs < 4) runs++;
+  assert.ok(runs < 4, "it never ends");
+  const all = await sentences();
+  assert.deepEqual(all.filter(({ translation }) => translation).map(({ text }) => text), good);
+  // What was refused by itself waits until the rest had its turn.
+  assert.ok(!asked(await claude.calls())[before]!.includes("One"));
+
+  // By now everything had its turn. What was refused is still tried, without asking for the same again and again.
+  const count = (await claude.calls()).length;
+  assert.equal((await generate()).code, 0);
+  const last = asked(await claude.calls()).slice(count);
+  assert.deepEqual(last[0], ["One", ...refused]);
+  assert.ok(last.length <= 10);
+});
+
 /** Chapters of a title and a sentence, so that each one is a small batch. */
 const many = (count: number) => bookOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [`Part ${i + 1}`, `Alice said ${i + 1} words.`])));
 /** An answer without any of the sentences. */
@@ -242,6 +273,22 @@ test("small batches that are refused stop the translating after twenty requests"
   assert.equal(result.code, 1);
   assert.match(result.err, /gave no translation that could be used: API Error: the safeguards flagged this message/);
   assert.equal((await claude.calls()).length, 21);
+});
+
+test("what is refused in many chapters does not keep the rest of the book from its turn", async () => {
+  const { claude, data, generate } = await prepared(many(12), "1-12");
+  await claude.plan({ flagged: "Part ([1-9]|10)$|said ([1-9]|10) " });
+  // Each run asks for some more, until the two chapters that are fine had their turn.
+  const codes: number[] = [];
+  while (codes.at(-1) !== 0 && codes.length < 5) codes.push((await generate()).code);
+  assert.deepEqual(codes, [1, 0]);
+  assert.deepEqual((await translations(data)).sort(), ["«Alice said 11 words.»", "«Alice said 12 words.»", "«Part 11»", "«Part 12»"]);
+
+  // Trying again what was refused ends by itself too, and that is not a failure.
+  const count = (await claude.calls()).length;
+  const again = await generate();
+  assert.equal(again.code, 0, again.err);
+  assert.equal((await claude.calls()).length - count, 20);
 });
 
 test("an answer that can be used, even with words missing, starts the count of twenty again", async () => {

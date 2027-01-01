@@ -398,13 +398,16 @@ test("leaves nothing of its own beside the transcriber when it is stopped", asyn
 });
 
 test("warns about chapters that another Narrator read", async () => {
-  const { narrator, generate } = await ready();
+  const { data, narrator, generate } = await ready();
   await narrator(["--choose", "rupert"]);
   assert.doesNotMatch((await generate(["--chapters", "1"])).out, /Warning/);
   await narrator(["--choose", "savannah"]);
   assert.match((await generate(["--chapters", "2"])).out, /Warning: chapter 1 of this book was generated with Rupert, not with Savannah\./);
   // Made again, it has nothing left to warn about.
+  const before = (await requests(data)).asked;
   assert.doesNotMatch((await generate(["--chapters", "1-2"])).out, /Warning/);
+  const again = (await requests(data)).asked.slice(before.length);
+  assert.deepEqual(again.map(({ text }) => text), ["One", "Alice sat down by the river.", "She was very tired of it."]);
 });
 
 test("reads with the small decoder unless the full one is chosen for the book or for a chapter", async () => {

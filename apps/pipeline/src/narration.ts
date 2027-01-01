@@ -30,6 +30,8 @@ export type Told = {
   characters: number;
   /** How long saying and checking it took, and is undefined when both had already been done. */
   ms: number | undefined;
+  /** Whether that includes saying it from the start, and not only what an earlier run left to do. */
+  whole: boolean;
   /** How many of those went into listening to it and saying it again. */
   checkMs: number;
   /** How many times it was said. */
@@ -87,6 +89,7 @@ export function narrationWith(
     const start = performance.now();
     let checkMs = 0;
     let fresh = false;
+    let whole = false;
     let kept: { speech: Int16Array; differences: Difference[]; wrong: number } | undefined;
     let takes = 0;
     let unsaid = "";
@@ -98,10 +101,12 @@ export function narrationWith(
       });
       if (!one) {
         fresh = true;
+        whole ||= takes === 1;
         if (takes > 1) checkMs += performance.now() - before;
         continue;
       }
       fresh ||= one.fresh;
+      whole ||= takes === 1 && one.fresh;
       const saidAt = performance.now();
       let found: Difference[] = [];
       if (transcriber) {
@@ -115,19 +120,19 @@ export function narrationWith(
       if (!kept || wrong < kept.wrong) kept = { speech: one.speech, differences: found, wrong };
     }
     if (!kept) throw new Unsayable(unsaid, ` in ${takes} tries`);
-    return { ...kept, takes, ms: fresh ? performance.now() - start : undefined, checkMs: fresh ? checkMs : 0 };
+    return { ...kept, takes, whole, ms: fresh ? performance.now() - start : undefined, checkMs: fresh ? checkMs : 0 };
   }
 
   return {
     sampleRate,
     async *narrate(sentences) {
       for (const { text, words, endsBlock } of sentences) {
-        const { speech, differences, takes, ms, checkMs } = await sayUntilRight(text);
+        const { speech, differences, takes, whole, ms, checkMs } = await sayUntilRight(text);
         const samples = new Int16Array(speech.length + Math.round((endsBlock ? BLOCK_PAUSE : SENTENCE_PAUSE) * sampleRate));
         samples.set(speech);
         // The model says nothing about where each word is.
         yield { samples, spoken: { from: 0, to: speech.length }, words: words.map(() => undefined) };
-        onPassage({ text, characters: text.length, ms, checkMs, takes, differences, seconds: samples.length / sampleRate });
+        onPassage({ text, characters: text.length, ms, whole, checkMs, takes, differences, seconds: samples.length / sampleRate });
       }
     },
   };

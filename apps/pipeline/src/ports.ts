@@ -177,12 +177,10 @@ export class Refusal extends Error {}
 /** The model did not manage to say a text, and may with another seed. */
 export class Unsayable extends Refusal {
   readonly reason: string;
-  readonly where: string;
-  /** @param where which sentence it was and what was tried, such as " of chapter 2 in 3 tries" */
-  constructor(reason: string, where = "") {
-    super(`The voice model could not say a sentence${where}: ${reason}`);
+  /** @param tried what was tried, such as " in 3 tries" */
+  constructor(reason: string, tried = "") {
+    super(`The voice model could not say a sentence${tried}: ${reason}`);
     this.reason = reason;
-    this.where = where;
   }
 }
 
@@ -213,8 +211,9 @@ export interface LanguageModel {
   /** Rejects with `Refusal` when it cannot be asked, so that a long job fails before it starts. */
   check(): Promise<void>;
   /**
-   * An answer shaped as the schema says, which may still be wrong. Rejects with `UnusableAnswer` when this request got none,
-   * and with `Refusal` when no other would get one either.
+   * An answer shaped as the schema says, which may still be wrong. Rejects with `UnusableAnswer` when this request got none
+   * because of what it carries, with `Unavailable` when no other would get one either, and with anything else when it may
+   * have been a passing failure.
    */
   ask(question: Question): Promise<Answer>;
   /** Stops whatever it started. Safe to call more than once, also while the program is exiting. */
@@ -241,6 +240,9 @@ export class UnusableAnswer extends Error {
     this.tokens = tokens;
   }
 }
+
+/** No other request will get an answer either, until a person does something or a limit renews. */
+export class Unavailable extends Refusal {}
 
 /** Translates sentences and their words as they are used in a Book. */
 export interface Translator {
@@ -280,10 +282,13 @@ export type ContextualTranslation = {
 };
 /** `words` are indexes of the sentence's words. */
 export type WordTranslation = { words: number[]; translation: string; pronunciation: string };
-/** `tries` is how many answers it took so far. Without it, the sentence is finished and is not asked again. */
-export type SavedTranslation = ContextualTranslation & { tries?: number };
+/**
+ * `tries` is how many answers it took so far. Without it, the sentence is finished and is not asked again. Without a
+ * translation, it had its turn and got none, `refused` when that was for a request with no answer.
+ */
+export type SavedTranslation = (ContextualTranslation & { tries?: number }) | { translation?: undefined; refused: boolean };
 
-/** Keeps what has been worked out and decided about each Book between runs. */
+/** Keeps what has been worked out and decided about each Book between runs, and how long work takes on this computer. */
 export interface Progress {
   saveBook(book: Book): Promise<void>;
   /** Undefined when nothing was chosen yet. Rejects with `UnreadableChoice` rather than losing a decision. */
@@ -295,6 +300,8 @@ export interface Progress {
   /** A passage as the model said it, so that it is never asked for twice. Undefined when it was not said yet. */
   loadPassage(fingerprint: string, key: string): Promise<Int16Array | undefined>;
   savePassage(fingerprint: string, key: string, samples: Int16Array, sampleRate: number): Promise<void>;
+  /** Whether it was said, without reading it. */
+  hasPassage(fingerprint: string, key: string): Promise<boolean>;
   /** What a transcriber heard in a saved passage, so that it listens only once. */
   loadHeard(fingerprint: string, key: string, transcriber: string): Promise<string | undefined>;
   saveHeard(fingerprint: string, key: string, transcriber: string, text: string): Promise<void>;
@@ -313,6 +320,9 @@ export interface Progress {
   /** Rejects with `Refusal` when there is no room to keep that many bytes more, and what will be written elsewhere. */
   checkSpace(bytes: number, elsewhere: Need): Promise<void>;
 }
+
+/** Whether an error says that nothing else could be saved either. */
+export const nowhereToSave = (error: unknown): boolean => ["ENOSPC", "EDQUOT", "EROFS"].includes((error as NodeJS.ErrnoException | undefined)?.code ?? "");
 
 /** What the person decided about each section that has something to read. */
 export type Choice = { title: string; start: number; end: number; narrate: boolean }[];

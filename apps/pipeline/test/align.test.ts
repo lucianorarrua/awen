@@ -91,7 +91,7 @@ test("fails only the chapter when the aligner stops, and keeps what was said", a
     await scriptAligner(data, { fault });
     const result = await generate();
     assert.equal(result.code, 1);
-    assert.match(result.err, /^(Chapter [12] failed: The aligner .*What it said is in .*aligner\.log\. Run the same command again to continue\.\n){2}$/);
+    assert.match(result.err, /^(Chapter [12] failed: The aligner .*What it said is in .*aligner\.log\.\n){2}$/);
     assert.match(await readFile(layout(data).log, "utf8"), /on CPU/);
     assert.deepEqual(await ownFiles(data), []);
   }

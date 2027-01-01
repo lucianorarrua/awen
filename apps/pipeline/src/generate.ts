@@ -11,12 +11,12 @@ import { cleaningUp } from "./cleanup.ts";
 import { ROOM, stopwatch, USUAL, type Work } from "./estimate.ts";
 import { languageTag } from "./language.ts";
 import { heading, printable, rowsOf } from "./listing.ts";
-import { checkEncoder, type Environment } from "./opus.ts";
+import { checkEncoder } from "./opus.ts";
 import { duration } from "./progress-line.ts";
 import { clock, report, type Failure } from "./report.ts";
 import { namesIn } from "./spoken-words.ts";
 import { translating } from "./translation.ts";
-import { Refusal, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type FinishedChapter, type Translator, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
+import { nowhereToSave, Refusal, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type FinishedChapter, type Translator, type NarrationModel, type Progress, type Transcriber } from "./ports.ts";
 
 export type GenerateOptions = {
   translationLanguage: string;
@@ -29,7 +29,7 @@ export type GenerateOptions = {
 };
 
 type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode };
-type Io = Terminal & { stderr: Writable; env: Environment };
+type Io = Terminal & { stderr: Writable };
 
 /**
  * Translates and narrates chapters of an inspected book into a Book Package, which has each one as soon as it is done. Without
@@ -67,7 +67,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   await model.check(language, decoder);
   await transcriber.check();
   await aligner.check();
-  await checkEncoder(terminal.env);
+  await checkEncoder(encode, model.sampleRate);
 
   const output = resolve(options.output ?? defaultName(path, numbers, narrated.length));
   // Before asking the language model, which uses up a limit, and the narration, which takes hours.
@@ -121,20 +121,23 @@ export async function generate(path: string, options: GenerateOptions, { reader,
 
   /** Asks for what is left of a chapter, and says whether it asked anything. */
   async function translate(chapter: Section): Promise<boolean> {
-    const { requests: before, stopped: already } = translation;
+    const { requests: before } = translation;
     const start = performance.now();
-    const words = await translation.chapter(chapter);
-    const { requests, stopped } = translation;
+    const { words, failure } = await translation.chapter(chapter);
     await watch.took(asking, { ms: performance.now() - start, words });
-    if (stopped && !already) {
+    if (failure) {
       clearLine();
-      translationStopped = reasonOf(stopped.error, stderr);
-      stderr.write(`Translating stopped, and the rest goes on without it: ${translationStopped}\n`);
+      const reason = reasonOf(failure.error, stderr);
+      if (failure.final) translationStopped = reason;
+      else untranslated.push({ chapter, reason });
+      stderr.write(`${failure.final ? "Translating stopped, and the rest goes on without it" : `Chapter ${numberOf(chapter)} was not fully translated`}: ${reason}\n`);
     }
-    return requests > before;
+    return translation.requests > before;
   }
 
   const failures: Failure[] = [];
+  /** The chapters whose translating was cut short, while that of the next ones went on. */
+  const untranslated: Failure[] = [];
   let translationStopped: string | undefined;
   /** What the package has, once this run has written it. */
   let packaged: { chapters: ReadonlySet<Section>; size: number } | undefined;
@@ -172,7 +175,8 @@ export async function generate(path: string, options: GenerateOptions, { reader,
             changed = true;
           }
         } catch (error) {
-          if (endsTheRun(error)) throw error;
+          // Without room to save anything, no other chapter would do better. Writing the package is not asked here: it always ends the run.
+          if (nowhereToSave(error)) throw error;
           clearLine();
           const reason = reasonOf(error, stderr);
           failures.push({ chapter, reason });
@@ -196,6 +200,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
       made: finished,
       failures,
       translation: translation.report(),
+      untranslated,
       translationStopped,
       took: maker.took,
       command: commandFor(path, numbers, narrated.length, options),
@@ -205,9 +210,6 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   if (ended) throw ended.error;
   return left ? 1 : 0;
 }
-
-/** Without room to save anything, no other chapter would do better. Writing the package is not asked here: it always ends the run. */
-const endsTheRun = (error: unknown): boolean => ["ENOSPC", "EDQUOT", "EROFS"].includes((error as NodeJS.ErrnoException | undefined)?.code ?? "");
 
 /** What went wrong, as a person can read it. Something that nobody expected leaves its trace too. */
 function reasonOf(error: unknown, stderr: Writable): string {

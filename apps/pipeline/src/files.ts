@@ -41,6 +41,7 @@ export function progressIn(folder: string): Progress {
       return content && readWav(content)?.samples;
     },
     savePassage: (fingerprint, key, samples, sampleRate) => saveFile(passageOf(fingerprint, key), wav(samples, sampleRate)),
+    hasPassage: (fingerprint, key) => allThere([passageOf(fingerprint, key)]),
     loadHeard: async (fingerprint, key, transcriber) => (await readIfThere(heardOf(fingerprint, key, transcriber)))?.toString("utf8"),
     saveHeard: (fingerprint, key, transcriber, text) => saveFile(heardOf(fingerprint, key, transcriber), text),
     async loadWordTimes(fingerprint, key) {

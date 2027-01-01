@@ -31,7 +31,7 @@ The other voices of the model are Cillian, Imogen, Jett, Morgana, Sakura, Willow
 - `--decoder full` chooses the full decoder for the Book, which is slightly clearer and about three times slower. Without it, the Book keeps the decoder it already had, or gets `small` when none was chosen.
 - `--language` is needed when the file does not say the language of the Book.
 
-It refuses a voice that the model does not have, and lists those there are, and a chapter that the Book does not have, and says how many it has. Before it makes any sample it also checks that the language can be narrated, that the voice is set up and that `ffmpeg` is there.
+It refuses a voice that the model does not have, and lists those there are, and a chapter that the Book does not have, and says how many it has. Before it makes any sample it also checks that the language can be narrated, that the voice is set up and that `ffmpeg` can write MP3.
 
 The Narrator is kept in `narration.json`, in the Book's folder, with who read each chapter that was generated. When that file cannot be read, `narrator` and `generate` say where it is and do not replace it.
 

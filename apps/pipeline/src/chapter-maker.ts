@@ -38,9 +38,9 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
       line = estimator(sentences, stdout);
       let toSay = 0;
       for (const { text } of sentences) {
-        // Having been heard once says that most of its work is done, without opening the audio of a whole Book.
+        // Having been said once says that most of its work is done, without opening the audio of a whole Book.
         const first = passageKey(model.id, text, { voice, decoder, seed: FIRST_SEED });
-        if ((await progress.loadHeard(fingerprint, first, transcriber.id)) === undefined) toSay += countWords(text);
+        if (!(await progress.hasPassage(fingerprint, first))) toSay += countWords(text);
       }
       const toPlace = chapters.reduce((sum, chapter) => sum + (finished.get(chapter)?.findings.unaligned.reduce((words, text) => words + countWords(text), 0) ?? chapter.words), 0);
       return { toSay, work: [[narrating, toSay], [aligning, toPlace]] };
@@ -81,7 +81,8 @@ export function chapterMaker({ model, transcriber, aligner, encode, progress, wa
       } finally {
         line.clear();
       }
-      const fresh = told.filter(({ ms }) => ms !== undefined);
+      // One that was only listened to, or said again, would make saying look faster than it is.
+      const fresh = told.filter(({ whole }) => whole);
       await watch.took(narrating, { ms: fresh.reduce((sum, { ms }) => sum + ms!, 0), words: fresh.reduce((sum, { text }) => sum + countWords(text), 0) });
       await watch.took(aligning, aligned!.sought);
       // Read back, so that the audio of a whole Book does not stay in memory.

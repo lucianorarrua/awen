@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { access, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { access, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { delimiter, dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { checkSpace } from "../src/files.ts";
+import { claudeCode } from "../src/claude-code.ts";
+import { epubReader } from "../src/epub/reader.ts";
+import { checkSpace, progressIn } from "../src/files.ts";
+import { fusealign } from "../src/fusealign/model.ts";
+import { generate } from "../src/generate.ts";
+import { opusEncoder } from "../src/opus.ts";
+import { parakeet } from "../src/parakeet/model.ts";
+import { Refusal, type Progress } from "../src/ports.ts";
+import { translatorWith } from "../src/translator.ts";
 import { layout } from "../src/zonos3/layout.ts";
+import { zonos3 } from "../src/zonos3/model.ts";
 import { fakeClaude, type Reply } from "./fake-claude.ts";
 import { alignments, breakTranscriber, installVoice, listened, mishear, requests, scriptAligner } from "./fake-voice.ts";
 import { epub } from "./make-epub.ts";
@@ -182,9 +192,44 @@ test("at the limit of the language model the narration goes on, and the next run
   assert.deepEqual(await packaged(), ["One 2", "Two 2", "Three 2"]);
 });
 
-test("any other failure of the language model only stops the translating too", async () => {
+const CUT: Reply = { result: { is_error: true, result: "Connection error" } };
+
+test("a failure that may pass ends the translating of its chapter, and the next one is tried", async () => {
+  const { data, claude, generate, packaged } = await prepared();
+  await claude.plan({ replies: [CUT] });
+  const result = await generate();
+  assert.equal(result.code, 1);
+  assert.equal(result.err, "Chapter 1 was not fully translated: Claude Code stopped answering: Connection error.\n");
+  assert.deepEqual(await packaged(), ["One 0", "Two 2", "Three 2"]);
+  assert.match(result.out, /\nThe translating of chapter 1 was cut short: Claude Code stopped answering: Connection error\.\nMade without full translation: chapter 1\.\nTo do what is left/);
+  assert.doesNotMatch(result.out, /Translating stopped/);
+
+  const count = (await said(data)).length;
+  assert.equal((await generate()).code, 0);
+  assert.equal((await said(data)).length, count);
+  assert.deepEqual(await packaged(), ["One 2", "Two 2", "Three 2"]);
+});
+
+test("the second failure in a row stops the translating for good, and an answer in between starts the count again", async () => {
+  const twice = await prepared();
+  await twice.claude.plan({ replies: [CUT, { result: { subtype: null } }] });
+  const result = await twice.generate();
+  assert.equal(result.code, 1);
+  assert.match(result.err, /^Chapter 1 was not fully translated: .*Connection error\.\nTranslating stopped, and the rest goes on without it: Claude Code gave no result/);
+  assert.equal((await twice.claude.calls()).length, 2);
+  assert.deepEqual(await twice.packaged(), ["One 0", "Two 0", "Three 0"]);
+
+  const apart = await prepared();
+  await apart.claude.plan({ replies: [CUT, {}, CUT] });
+  const { err } = await apart.generate();
+  assert.doesNotMatch(err, /Translating stopped/);
+  assert.deepEqual(await apart.packaged(), ["One 0", "Two 2", "Three 0"]);
+});
+
+test("when no other request would be answered, the translating stops at once", async () => {
   for (const [result, reason] of [
-    [{ is_error: true, result: "Connection error" }, /Connection error/],
+    [{ is_error: true, result: "Not logged in · Please run /login" }, /Not logged in/],
+    [{ is_error: true, api_error_status: 401, result: "Failed to authenticate" }, /Failed to authenticate/],
     [{ modelUsage: { "another-model": { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }, /another-model answered/],
   ] as const) {
     const { claude, generate, packaged } = await prepared();
@@ -195,6 +240,17 @@ test("any other failure of the language model only stops the translating too", a
     assert.equal((await claude.calls()).length, 1);
     assert.deepEqual(await packaged(), ["One 0", "Two 0", "Three 0"]);
   }
+});
+
+test("a translation that cannot be saved stops the translating, and not the voice", { skip: process.getuid?.() === 0 && "root can write anywhere" }, async () => {
+  const { data, claude, generate, packaged } = await prepared();
+  const translations = join(data, "books", (await readdir(join(data, "books")))[0]!, "translations");
+  await mkdir(translations, { mode: 0o555 });
+  const result = await generate();
+  assert.equal(result.code, 1);
+  assert.match(result.err, /^Translating stopped, and the rest goes on without it: EACCES: .*\n$/);
+  assert.equal((await claude.calls()).length, 1);
+  assert.deepEqual((await packaged()).map((title) => title.split(" ")[0]), ["One", "Two", "Three"]);
 });
 
 test("a chapter whose only sentence is refused does not stop the translating of the rest", async () => {
@@ -241,6 +297,41 @@ test("says that there is no room before it starts", async () => {
   const folder = await tempFolder();
   await checkSpace([{ folder, bytes: 1 }]);
   await assert.rejects(checkSpace([{ folder, bytes: 1e18 }]), /This needs about 1,000,000,000\.0 GB on the disk of .*, and only [\d,.]+ GB are free\./);
+});
+
+test("asks for room for what is left before it starts anything", async () => {
+  const { file, data, output, claude, env } = await prepared();
+  const asked: unknown[] = [];
+  const progress: Progress = { ...progressIn(data), checkSpace: async (...needs) => (asked.push(needs), Promise.reject(new Refusal("no room"))) };
+  const tools = { reader: epubReader, progress, model: zonos3(data, env), transcriber: parakeet(data, env), aligner: fusealign(data, env), encode: opusEncoder(env), translator: translatorWith(claudeCode(env)) };
+  const options = { translationLanguage: "es", language: undefined, chapters: "all", output, binding: undefined, decoder: undefined } as const;
+  const stream = () => Object.assign(new PassThrough(), { isTTY: false, columns: 100, rows: 30, setRawMode() {} });
+  await assert.rejects(generate(file, options, tools, { stdin: stream(), stdout: stream(), stderr: stream() }), /^Error: no room$/);
+  // Twelve words, with the titles.
+  assert.deepEqual(asked, [[12 * 45_000, { folder: dirname(output), bytes: 12 * 4_000 }]]);
+  assert.deepEqual([await requests(data), await claude.calls()], [{ starts: [], asked: [] }, []]);
+});
+
+test("passages that only have to be listened to again are not taken for words to say", async () => {
+  // Each one of its own length, which is how the fake transcriber tells them apart.
+  const long = Array.from({ length: 30 }, (_, i) => `Alice was very tired of it in the y${"e".repeat(i + 1)}ar again.`).join(" ");
+  const { data, generate } = await prepared({ One: long });
+  await generate("1");
+  const narrating = async () => Object.entries(JSON.parse(await readFile(join(data, "speeds.json"), "utf8"))).filter(([by]) => by.includes("small"));
+  const before = await narrating();
+  assert.equal(before.length, 1);
+
+  // As when the transcriber is another one.
+  const book = join(data, "books", (await readdir(join(data, "books")))[0]!);
+  await rm(join(book, "chapters"), { recursive: true });
+  for (const name of await readdir(join(book, "passages"))) if (name.endsWith(".txt")) await rm(join(book, "passages", name));
+  const heard = (await listened(data)).length;
+  const result = await generate("1");
+  assert.equal(result.code, 0, result.err);
+  assert.equal((await listened(data)).length, heard + 31);
+  // 301 words, at 0.52 s each to say, would be 3 minutes more.
+  assert.match(result.out, /This will take about 1 min\./);
+  assert.deepEqual(await narrating(), before);
 });
 
 const FULL_DISK = "/dev/full";

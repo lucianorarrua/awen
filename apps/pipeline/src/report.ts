@@ -20,7 +20,9 @@ export type Outcome = {
   made: ReadonlyMap<Section, FinishedChapter>;
   failures: Failure[];
   translation: TranslationRun;
-  /** Why translating stopped, if it did. */
+  /** The chapters whose translating was cut short, while that of the next ones went on. */
+  untranslated: Failure[];
+  /** Why translating stopped for good, if it did. */
   translationStopped: string | undefined;
   /** How long this run took to place words, and to listen and say again, in milliseconds. */
   took: { aligning: number; checking: number };
@@ -29,14 +31,14 @@ export type Outcome = {
 };
 
 /** Says what a run made, what it did not and why, and what is worth listening to. Returns whether something is left to do. */
-export function report({ output, asked, numberOf, made, failures, translation, translationStopped, took, command }: Outcome, stdout: Terminal["stdout"]): boolean {
+export function report({ output, asked, numberOf, made, failures, translation, untranslated, translationStopped, took, command }: Outcome, stdout: Terminal["stdout"]): boolean {
   const say = (text: string) => void stdout.write(text);
   const named = (chapters: Section[]) => `${chapters.length === 1 ? "chapter" : "chapters"} ${asRanges(chapters.map(numberOf))}`;
   const finished = asked.filter((chapter) => made.has(chapter));
   const failed = new Set(failures.map(({ chapter }) => chapter));
   const unreached = asked.filter((chapter) => !made.has(chapter) && !failed.has(chapter));
   const unpackaged = finished.filter((chapter) => !output?.chapters.has(chapter));
-  const untranslated = finished.filter((chapter) => translation.unfinished.has(chapter));
+  const incomplete = finished.filter((chapter) => translation.unfinished.has(chapter));
 
   say(`\nMade ${finished.length} of ${asked.length} ${asked.length === 1 ? "chapter" : "chapters"}${finished.length ? `: ${asRanges(finished.map(numberOf))}` : ""}.\n`);
   if (output) say(`Saved ${printable(output.path)} (${(output.size / 1e6).toLocaleString("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB).\n`);
@@ -45,9 +47,10 @@ export function report({ output, asked, numberOf, made, failures, translation, t
   for (const { chapter, reason } of failures) say(`\n  Chapter ${numberOf(chapter)}  ${printable(chapter.title)}\n    ${reason}${made.has(chapter) ? "\n    It stays as an earlier run made it." : ""}\n`);
   if (failures.length) say("\n");
   if (unreached.length) say(`The run ended before ${named(unreached)}.\n`);
+  for (const { chapter, reason } of untranslated) say(`The translating of chapter ${numberOf(chapter)} was cut short: ${reason}\n`);
   if (translationStopped) say(`Translating stopped: ${translationStopped}\n`);
-  if (untranslated.length) say(`Made without full translation: ${named(untranslated)}.\n`);
-  const left = failures.length > 0 || unreached.length > 0 || unpackaged.length > 0 || untranslated.length > 0 || translationStopped !== undefined;
+  if (incomplete.length) say(`Made without full translation: ${named(incomplete)}.\n`);
+  const left = failures.length > 0 || unreached.length > 0 || unpackaged.length > 0 || incomplete.length > 0 || translationStopped !== undefined;
   if (left) say(`To do what is left, run:\n  ${printable(command)}\n`);
 
   reportTranslation(translation, numberOf, say);

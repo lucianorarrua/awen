@@ -20,7 +20,7 @@ Chapters are numbered from 1, counting only what is narrated.
 
 ## What it does
 
-It is made to be left alone for hours. Before it starts it checks everything that can be known by then: the models, `ffmpeg`, that the package can be written where it goes, that there is room on the disk, and, when something is left to translate, that the language model can be asked. Any of those that is wrong stops it there.
+It is made to be left alone for hours. Before it starts it checks everything that can be known by then: the models, that `ffmpeg` can write Opus, that the package can be written where it goes, that there is room on the disk, and, when something is left to translate, that the language model can be asked. Any of those that is wrong stops it there.
 
 Then it says [about how long it will take](#how-long-it-takes), and goes chapter by chapter, in the order of the Book:
 
@@ -38,13 +38,13 @@ When chapters generated before were read by another Narrator, and are not among 
 
 ### How long it takes
 
-The estimate counts only the words that are left: to say and check, to place and to translate. It goes by how long each of these took in earlier runs on this computer, for any Book, with the same models. Until there are any, it takes 0.52 seconds a word to say and check with the small decoder, or 1.56 with the full one, 0.17 to place and 0.12 to translate, as measured on a laptop with 8 cores. The first words measured count together with 500 at those speeds, so that a short chapter does not decide alone. A chapter that was cut short while its words were being placed counts whole for that step. With nothing left, it says nothing.
+The estimate counts only the words that are left: to say and check, to place and to translate. It goes by how long each of these took in earlier runs on this computer, for any Book, with the same models. Until there are any, it takes 0.52 seconds a word to say and check with the small decoder, or 1.56 with the full one, 0.17 to place and 0.12 to translate, as measured on a laptop with 8 cores. The first words measured count together with 500 at those speeds, so that a short chapter does not decide alone. A chapter that was cut short while its words were being placed counts whole for that step. A passage that was already said and only has to be listened to, as after a change of transcriber, counts as nothing to say. With nothing left, it says nothing.
 
 ### When something fails
 
-What goes wrong with one chapter fails only that chapter. It is said at once, with the reason, and the next one starts with the models started again. That includes a sentence that the voice cannot say, a model that stops or gives an answer that makes no sense, and `ffmpeg` failing. A chapter that fails is not tried again in the same run, because it would fail the same way.
+What goes wrong with one chapter fails only that chapter. It is said at once, with the reason, and the next one starts with the models started again. That includes a sentence that the voice cannot say, a model that stops or gives an answer that makes no sense, and `ffmpeg` failing. A chapter that fails is not tried again in the same run: a sentence that the voice cannot say would fail the same way, and after a model that stopped, the same command continues from what was kept.
 
-A chapter that an earlier run finished, and that is only made again to [place words that the aligner could not](narration.md#placing-the-words), stays in the package when that fails.
+A chapter that an earlier run finished, and that is only made again to [place words that the aligner could not](narration.md#placing-the-words), stays in the package when that fails. Each run tries those words again, and puts the whole chapter together and encodes it again, also when nothing improves.
 
 Only what leaves nowhere to save ends the run halfway: no room left on the disk, or a package or a `narration.json` that cannot be written or read any more. The report comes before the error, and what was finished is kept.
 
@@ -58,7 +58,7 @@ At the end it says, about the chapters that were asked for and not only those of
 
 - how many are made, and where the package is, with its size
 - which failed and why, and, when the run ended early, which were not reached and which are finished but not in a package that it wrote
-- why translating stopped, if it did, and which chapters were made without full translation, because of that or because their requests ran out before some sentences had their turn
+- the chapters whose translating was cut short and why, why translating stopped for good, if it did, and which chapters were made without full translation, because of any of those or because their requests ran out before some sentences had their turn
 - when any of those left something to do, the command that does it
 - how many requests the translation took and how many tokens they read and wrote, and the sentences that are not fully translated
 - whether every word has a place in the audio, or how many have none, and the sentences that the aligner could not work with
@@ -83,14 +83,20 @@ The sentences are sent in batches of about 300 words of one chapter, with the Bo
 
 A request that gets no answer that can be used, such as one that the model's safeguards refuse, is not repeated as it was. It is split in halves, down to the sentence that causes it, which is left without translation and is not given as context to those that follow. A batch takes at most ten requests, counting those that ask again. What is left then keeps what it got, and the next batch follows. Sentences that did not have their turn by then are asked for in the next run.
 
+That a sentence had its turn and got no translation is kept too. In the next run, each chapter asks first for the sentences that never had their turn, and then, in batches of their own, for those that an earlier run asked for and did not complete. So what is always refused never keeps the others from their turn.
+
 Translating stops for the rest of the run, and everything else goes on without it, when:
 
 - the plan's limit is reached
-- Claude Code cannot be used any more, such as with no network or no sign-in
+- Claude Code is not signed in any more
 - another model than the one asked for answers, and nothing of that answer is kept
-- twenty requests in a row, in one chapter or in several, give no translation that can be used. One with words still missing counts as one that can be used
+- twenty requests in a row, in one chapter or in several, give no translation that can be used. One with words still missing counts as one that can be used. Requests for sentences that an earlier run already asked for are counted apart, and twenty of those only end the asking for such sentences
+- a translation cannot be saved, for anything but a full disk, which [ends the run](#when-something-fails)
+- two requests in a row fail for any other reason
 
-None of these affects the voice, and asking again could use up another period of the plan with nobody watching. The chapters that follow are packaged without the translations that they lack, and can be read and heard. Running the same command again asks only for those, and adds them without narrating anything. A run that asks for every sentence and ends with none translated also says so as a failure.
+After the first of those other failures, such as no network, no answer in 10 minutes or one that cannot be read, only the translating of that chapter ends, and the next chapter tries again. Any answer starts that count again. It may pass, so one cut does not leave the rest of the night without translations, while asking again after the plan's limit could use up another period of it with nobody watching.
+
+None of these affects the voice. The chapters without all their translations are packaged as they are, and can be read and heard. Running the same command again asks only for those, and adds them without narrating anything. A run that asks for every sentence and ends with none translated also says so as a failure.
 
 Each sentence is saved after every answer, with how many it took, so what is finished is not asked for twice and what is not goes on with the tries it had left. A request with no answer does not count as a try. A run where everything was already translated asks nothing. At the end it lists the sentences that are not fully translated, with the words that have no meaning, and only the start when it is very long. Those of the chapters that translating did not get through are not listed one by one. Those without any translation are asked for again in the next run.
 
@@ -111,7 +117,7 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | The Book is not in English | that only English can be narrated for now |
 | Something is left to translate, and Claude Code is not installed or is not on a subscription | that, and how to sign in |
 | The output is a folder | that, and its full path |
-| `ffmpeg`, which writes the audio, is missing | that, before anything is said |
+| `ffmpeg`, which writes the audio, is missing or cannot write Opus | that, or what it complained about, before anything is said |
 | There is no room on the disk for what is left: 45 kB for each word to say in the data folder, and 4 kB for each word of these chapters where the package goes, added up when both are on the same disk | about how much it needs, where, and how much is free |
 
 ## When something goes wrong later
@@ -121,7 +127,9 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | A model stops or gives an answer that makes no sense, or the voice or the transcriber cannot say or hear a sentence | what happened, with how the sentence starts when it could not be said, or where to read it | goes on with the next chapter |
 | `ffmpeg` fails | that, and what it complained about | goes on with the next chapter |
 | The plan's limit is reached | when it renews, as Claude Code says it | goes on without translating |
-| The language model fails in any other way | what it said | goes on without translating |
+| Claude Code is not signed in any more, or another model answers | that | goes on without translating |
+| The language model fails in any other way | what it said | goes on with the next chapter, translating it too, and without translating after the second time in a row |
+| A translation cannot be saved | that | goes on without translating |
 | The disk is full, or the package or `narration.json` cannot be written or read | that | reports, and ends |
 
-It exits with the same codes as inspecting. It is 1 when any chapter that was asked for is not made, or has sentences that did not have their turn to be translated. It is 0 when all that is left are passages to listen to, and sentences that the model did not translate when it was asked.
+It exits with the same codes as inspecting. It is 1 when the run ended early, when any chapter failed, also one that stays as an earlier run made it, when translating stopped for good, or when sentences did not have their turn to be translated. It is 0 when all that is left are passages to listen to, sentences that the aligner could not work with, and some sentences that the model did not translate when it was asked.

@@ -88,7 +88,7 @@ node apps/pipeline/src/cli.ts generate book.epub --translate-to es --chapters al
 
 Each chapter goes into the `.awen` file as soon as it is done. A chapter that fails does not stop the rest, and neither does reaching your plan's limit, after which chapters are made without translations. At the end it says what was made, what failed and what is worth listening to. After a restart or an interruption, run the same command again from the same folder and it continues where it was.
 
-It does not keep the laptop awake. On Linux with systemd, put `systemd-inhibit --what=idle:sleep:handle-lid-switch` before the command, and on a Mac, `caffeinate -i`, with the lid open. If the laptop sleeps anyway, the run goes on when it wakes up.
+It does not keep the laptop awake. On Linux with systemd, put `systemd-inhibit --what=idle:sleep:handle-lid-switch` before the command, and on a Mac, `caffeinate -i`, with the lid open. If the laptop sleeps anyway, the run goes on when it wakes up. A cut in the network, also from sleeping, can leave the chapter that was being translated without all its translations, and the rest too if it lasts. The same command adds them, without narrating anything again.
 
 To check a change, run `pnpm typecheck` and `pnpm test` inside `apps/pipeline/`. When the format of the file changes on purpose, `pnpm sample` updates the shared sample.
 
