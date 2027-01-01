@@ -101,6 +101,7 @@ class SavedWords(private val folder: File, private val library: Library, private
                     cutOpus(audio, source.clip, it)
                     it.fd.sync()
                 }
+                flushNames(clips)
             }
             val start = source.clip.startMs
             write(
@@ -147,6 +148,11 @@ class SavedWords(private val folder: File, private val library: Library, private
         }
         writeStored(listFile, SavedList(words = words))
         all = words
+        try {
+            flushNames(folder)
+        } catch (_: IOException) {
+            // The list is already the new one, so the word is not to be told as failed.
+        }
     }
 
     @Serializable

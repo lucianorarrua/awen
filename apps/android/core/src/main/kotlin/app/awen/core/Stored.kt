@@ -3,8 +3,10 @@ package app.awen.core
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardOpenOption.READ
 
 // How the reader keeps what it knows, as JSON files that are replaced in one move.
 
@@ -32,6 +34,14 @@ internal inline fun <reified T> writeStored(file: File, value: T) {
 
 internal fun moveStored(from: File, to: File) {
     Files.move(from.toPath(), to.toPath(), ATOMIC_MOVE)
+}
+
+/**
+ * Waits until the names in a folder are on disk. Without it a file that was written whole can be missing after the power
+ * goes, and one that was moved over another can be the old one again, for as long as the system takes to write them.
+ */
+internal fun flushNames(folder: File) {
+    FileChannel.open(folder.toPath(), READ).use { it.force(true) }
 }
 
 /** Keeps a file that cannot be read under another name, so that it is not written over. */
