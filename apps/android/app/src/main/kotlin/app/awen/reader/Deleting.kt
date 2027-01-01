@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +76,7 @@ internal fun rememberDeleteChoice(books: List<Book>, book: Book?, controls: Cont
     var asked by rememberSaveable(fingerprint) { mutableStateOf<Asked?>(null) }
     var failed by rememberSaveable(fingerprint) { mutableStateOf(false) }
     var says by remember { mutableStateOf("") }
+    var failedAgain by remember { mutableIntStateOf(0) }
     val focus = remember { DeleteFocus() }
     val open = choosing && book != null
     val question = if (open) asked?.let { book.deletion(it.chapter) } else null
@@ -116,8 +118,12 @@ internal fun rememberDeleteChoice(books: List<Book>, book: Book?, controls: Cont
     fun delete() {
         // A second tap can come before the question is off the screen.
         val deletion = question.takeIf { asked != null } ?: return
-        failed = !actions.delete(deletion)
-        if (failed) return
+        if (!actions.delete(deletion)) {
+            if (failed) failedAgain++
+            failed = true
+            return
+        }
+        failed = false
         asked = null
         val chapter = deletion.chapter
         val edition = deletion.book.edition
@@ -150,6 +156,22 @@ internal fun rememberDeleteChoice(books: List<Book>, book: Book?, controls: Cont
         delay(TOLD_MS)
         focus.keep.focus()
     }
+    /** So that the same words are said again the next time, and nobody finds them afterwards, they go. */
+    suspend fun say(words: String) {
+        try {
+            says = words
+            delay(SAID_MS)
+        } finally {
+            says = ""
+        }
+    }
+    LaunchedEffect(failedAgain) {
+        // The panel says it the first time. After that its words do not change, and nothing would be said.
+        val name = question?.let { it.chapter?.title ?: it.book.title }
+        if (failedAgain > 0 && name != null) {
+            say(resources.getString(R.string.not_deleted, name) + ". " + resources.getString(R.string.still_on_phone))
+        }
+    }
     LaunchedEffect(focus.target) {
         val target = focus.target ?: return@LaunchedEffect
         manager.clearFocus()
@@ -158,14 +180,7 @@ internal fun rememberDeleteChoice(books: List<Book>, book: Book?, controls: Cont
             target.item?.let { focus.list?.show(it) }
             controls.of(target.control).focus()
         }
-        if (target.says == null) return@LaunchedEffect
-        try {
-            says = target.says
-            delay(SAID_MS)
-        } finally {
-            // So that the same words are said again the next time, and nobody finds them afterwards.
-            says = ""
-        }
+        target.says?.let { say(it) }
     }
     return DeleteChoice(open, question, failed, says, focus, ::start, ::ask, ::keep, ::delete, ::close)
 }

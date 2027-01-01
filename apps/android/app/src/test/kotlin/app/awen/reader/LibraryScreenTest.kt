@@ -492,6 +492,14 @@ class LibraryScreenTest {
         says("Chapter 3 could not be deleted").assert(hasText("It is still on this phone."))
         button("Keep").assertCountEquals(0)
         says("Close").assertIsFocused()
+        // The same words do not change when it fails again, so a screen reader is told apart.
+        repeat(2) {
+            press("Try again")
+            compose.waitForIdle()
+            told("Chapter 3 could not be deleted. It is still on this phone.").assertExists()
+            compose.mainClock.advanceTimeBy(6_000)
+            compose.onAllNodes(hasContentDescription("could not be deleted", substring = true)).assertCountEquals(0)
+        }
         press("Close")
         follow()
         row(3).assertIsFocused()
