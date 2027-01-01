@@ -13,7 +13,7 @@ const SPACE = /[\s\u001C-\u001F\u0085]/;
 
 /**
  * What an aligner is given for each word of a text: the word with the signs that touch it, which say how it is read.
- * What is written together and holds several words, such as "added—at", is cut where each one starts.
+ * What is written together and holds several words, such as "down—down", is cut where each one starts.
  */
 export function tokensOf(text: string, words: Range[]): string[] {
   const characters = [...text];

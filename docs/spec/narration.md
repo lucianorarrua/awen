@@ -88,7 +88,7 @@ Any other word that is added, left out or changed is a difference.
 
 The voice does not say when it says each word. So once all the sentences of a chapter are said and checked, the aligner listens to each one, knowing its text, and finds where each word starts and ends. Samples for choosing the Narrator are not aligned.
 
-- It is given each [word](book-package.md#a-chapter) with the signs that touch it, such as "dear!”". What is written together and holds several words, such as "added—at", is cut where each one starts.
+- It is given each [word](book-package.md#a-chapter) with the signs that touch it, such as "dear!”". What is written together and holds several words, such as "down—down", is cut where each one starts.
 - The start and the end of a sentence are those of its passage, whatever the aligner says.
 - A word that the aligner does not find has no start or end. Its place is never guessed from the words around it. The aligner seldom notices that a word was not said, so a word with a place may still be one that the voice left out: [checking](#checking-what-was-said) is what finds those.
 - Two words that share up to 50 ms meet in the middle. When they share more, or the second starts before the first, one of them is wrong and neither keeps its place. A word up to 50 ms outside its sentence is brought inside, and one further out has no place. Nor has one shorter than 2 ms, or a pair where meeting in the middle would leave one that short.

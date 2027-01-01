@@ -15,7 +15,7 @@ test("gives each word with the signs that touch it", () => {
 });
 
 test("cuts what holds several words where each one starts, and leaves out signs on their own", () => {
-  assert.deepEqual(tokens("It was added—at 1/16 — = 2."), ["It", "was", "added—", "at", "1/", "16", "2."]);
+  assert.deepEqual(tokens("She fell down—down 1/16 — = 2."), ["She", "fell", "down—", "down", "1/", "16", "2."]);
   assert.deepEqual(tokens("(a)/(b) …"), ["(a)/(", "b)"]);
   assert.deepEqual(tokens("…"), []);
 });
