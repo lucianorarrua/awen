@@ -1,7 +1,9 @@
 package app.awen.reader
 
 import android.content.ComponentName
+import android.icu.text.BreakIterator
 import android.os.Looper
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,6 +54,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.Duration
+import java.util.Locale
 
 /** Looking up a word or a sentence on the reading screen. */
 @RunWith(RobolectricTestRunner::class)
@@ -196,6 +199,16 @@ class LookingUpTest {
         card("He: él").assertIsDisplayed()
         touch(1, he, y = 4)
         assertEquals(emptyList<String>(), cards())
+    }
+
+    @Test
+    fun `a pronunciation is not split between two lines`() {
+        for (sound in listOf("ˈkjʊəriəsər ənd ˈkjʊəriəsə", "ˌʌndəˈstænd", "wɪˈðaʊt")) {
+            val written = betweenSlashes(sound)
+            val lines = BreakIterator.getLineInstance(Locale.ENGLISH).apply { setText(written) }
+            lines.first()
+            assertEquals(sound, written.length, lines.next())
+        }
     }
 
     @Test
@@ -424,6 +437,29 @@ class LookingUpTest {
     }
 
     @Test
+    fun `the page rests when the card closes and what is spoken is in view`() {
+        show()
+        // Low on the page, where a card would leave it less room than it needs.
+        val low = (1..20).last { compose.onAllNodes(hasText("He gave it up $it.")).fetchSemanticsNodes().isNotEmpty() && sentence(it).getUnclippedBoundsInRoot().bottom < 585.dp }
+        val top = sentence(low).getUnclippedBoundsInRoot().top
+        player.change {
+            position = low * 2_000L
+            playing = true
+        }
+        settle()
+        assertEquals(top, sentence(low).getUnclippedBoundsInRoot().top)
+
+        touch(low, he)
+        card("He: él").assertIsDisplayed()
+        // It may have moved up for the card.
+        val open = sentence(low).getUnclippedBoundsInRoot().top
+        back()
+
+        assertTrue(player.playing)
+        assertEquals(open, sentence(low).getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
     fun `with the largest text and a long expression the word that was touched stays in sight`() {
         RuntimeEnvironment.setFontScale(2f)
         val text = "He " + "slowly and ".repeat(40) + "left it."
@@ -574,6 +610,42 @@ class LookingUpTest {
         translation(1).assertIsDisplayed()
         act(sentence, "Hide the translation")
         translation(1).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the card is told to a screen reader before it takes the focus`() {
+        show()
+        val action = compose.onNode(hasText("He gave it up 1.")).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "Look up a word" }
+
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { action.action() }
+        // Android tells of a focus only when it changes in something already there, every tenth of a second at most.
+        var unfocused = 0
+        repeat(30) {
+            compose.mainClock.advanceTimeByFrame()
+            val card = compose.onAllNodes(hasText("He: él")).fetchSemanticsNodes().singleOrNull()
+            if (card != null && !card.config[SemanticsProperties.Focused]) unfocused++
+        }
+        compose.mainClock.autoAdvance = true
+
+        assertTrue("$unfocused frames", unfocused * 16 > 100)
+        card("He: él").assertIsFocused()
+    }
+
+    @Test
+    fun `the touch that TalkBack makes in the middle of a sentence looks nothing up`() {
+        val manager = RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java)
+        shadowOf(manager).setTouchExplorationEnabled(true)
+        player.playing = true
+        show()
+
+        touch(1, gave)
+
+        assertEquals(emptyList<String>(), cards())
+        assertTrue(player.playing)
+        act(hasText("He gave it up 1."), "Look up a word")
+        touch(1, gave)
+        assertEquals(emptyList<String>(), cards())
     }
 
     @Test

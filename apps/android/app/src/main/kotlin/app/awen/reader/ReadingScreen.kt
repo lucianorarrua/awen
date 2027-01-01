@@ -473,6 +473,8 @@ private fun Following(
         val pageWide = maxWidth
         var dockHeight by remember { mutableIntStateOf(0) }
         var cardHeight by remember { mutableIntStateOf(0) }
+        // Whether the height of the dock counts a card, which is there for a moment after it closes.
+        var cardInDock by remember { mutableStateOf(false) }
         val top = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding()
         // Known before the top bar shows, so that it never comes over the sentence it was waiting for.
         val barHeight by rememberUpdatedState(with(density) { (top + BAR_HEIGHT + BAR_LINE).toPx() })
@@ -545,7 +547,8 @@ private fun Following(
         }
         LaunchedEffect(page.opening, reader.follow, sideways, height, size) {
             if (!reader.follow) return@LaunchedEffect
-            snapshotFlow { (target to controls.settles).takeIf { dockHeight > 0 } }.filterNotNull().collect { (target, _) ->
+            fun dockSettled() = dockHeight > 0 && (!cardInDock || looking.card != null)
+            snapshotFlow { (target to controls.settles).takeIf { dockSettled() } }.filterNotNull().collect { (target, _) ->
                 val index = target.first
                 // While something is looked up the page is there for that, and while a translation folds, for nothing else.
                 if (index < 0 || controls.folds.moving || (placed && looking.interrupts)) return@collect
@@ -816,7 +819,10 @@ private fun Following(
         }
         val dock: @Composable (Modifier) -> Unit = { modifier ->
             Column(
-                modifier.background(palette.dock).onSizeChanged { dockHeight = it.height },
+                modifier.background(palette.dock).onSizeChanged {
+                    dockHeight = it.height
+                    cardInDock = !sideways && card != null
+                },
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

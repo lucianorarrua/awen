@@ -1,5 +1,6 @@
 package app.awen.reader
 
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -316,6 +318,8 @@ private fun Original(
     val spokenText = remember(sentence.text, row.reading.language) {
         buildAnnotatedString { withStyle(inLanguage(row.reading.language)) { append(sentence.text) } }
     }
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(open.takesFocus) {
         if (open.takesFocus) focus.requestFocus()
@@ -337,7 +341,8 @@ private fun Original(
             .pointerInput(look.left, look.right, look.gutter, inset, top) {
                 val column = (look.left + look.gutter).toPx()..size.width - (look.right + look.gutter).toPx()
                 // The margins are not part of the words, though what is under them is.
-                touches(within = { it.x in column }, { current.gliding() }) { at, glided ->
+                // TalkBack answers a double tap on the sentence with a touch in its middle, which is for no word.
+                touches(within = { it.x in column && !manager.isTouchExplorationEnabled }, { current.gliding() }) { at, glided ->
                     current.touch(at - Offset(column.start + inset.toPx(), top.toPx()), glided)
                 }
             }

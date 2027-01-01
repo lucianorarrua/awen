@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import app.awen.core.Lookup
 import app.awen.core.Meaning
+import kotlinx.coroutines.delay
 
 /** How the card looks where it is. */
 internal class CardLook(
@@ -202,7 +203,12 @@ private fun CardWords(
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(takesFocus) { if (takesFocus) focus.requestFocus() }
+    LaunchedEffect(takesFocus) {
+        if (!takesFocus) return@LaunchedEffect
+        // Compose tells Android of a focus only on something it told of before, and TalkBack follows what it is told.
+        delay(TOLD_MS)
+        focus.requestFocus()
+    }
     val scroll = rememberScrollState()
     LaunchedEffect(lookup) { scroll.scrollTo(0) }
     Column(
@@ -243,9 +249,7 @@ private fun CardWords(
                 withStyle(inLanguage(language).copy(fontSize = 1.1765.em, fontWeight = FontWeight.SemiBold)) { append(lookup.text) }
                 (meaning as? Meaning.Here)?.pronunciation?.let { sound ->
                     append("  ")
-                    // It goes to a line of its own rather than being split between two.
-                    val whole = sound.replace(' ', '\u00a0')
-                    withStyle(SpanStyle(fontFamily = Phonetic, fontSize = 0.8824.em)) { append("/$whole/") }
+                    withStyle(SpanStyle(fontFamily = Phonetic, fontSize = 0.8824.em)) { append(betweenSlashes(sound)) }
                 }
             },
             style = style,
@@ -260,6 +264,12 @@ private fun CardWords(
         )
     }
 }
+
+/** A pronunciation as it is written, which goes to a line of its own rather than being split between two. */
+internal fun betweenSlashes(sound: String) = "/${sound.replace(' ', '\u00a0')}/".replace(SPLITS, "\u2060")
+
+/** Where a line could be split: after the first slash and before a sign of stress. A word joiner prevents it. */
+private val SPLITS = Regex("(?<=^/)|(?=[ˈˌ])")
 
 internal fun inLanguage(language: String?) = SpanStyle(localeList = language?.let { LocaleList(it) })
 
@@ -317,5 +327,7 @@ private fun DrawScope.scrollMark(scroll: ScrollState, color: Color) {
     drawRect(color, Offset(size.width + 2.dp.toPx(), top), Size(width, high))
 }
 
+/** More than the tenth of a second that Compose can take to tell Android what is new on the screen. */
+private const val TOLD_MS = 200L
 private const val WAVE_MS = 450
 private const val WAVE_LATER_MS = 120
