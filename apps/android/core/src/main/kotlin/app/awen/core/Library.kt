@@ -47,8 +47,11 @@ data class Book(
         if (current != null) return Next.Here(current, current.positionMs)
         val heard = chapters.indexOfLast { it.state == ChapterState.HEARD }
         if (heard < 0 || finished) return chapters.firstOrNull { it.audio != null }?.let { Next.Here(it, 0) }
-        val following = chapters[heard + 1]
-        return if (following.audio != null) Next.Here(following, 0) else Next.Missing(following)
+        return when (val after = after(chapters[heard].start)) {
+            is After.Here -> Next.Here(after.chapter, 0)
+            is After.Missing -> Next.Missing(after.chapter)
+            After.End -> null
+        }
     }
 }
 
@@ -158,6 +161,14 @@ class Library(
         val book = book(fingerprint) ?: return null
         val chapter = book.chapter(start)?.takeIf { it.audio != null } ?: return null
         return book to chapter
+    }
+
+    /** The text of the chapter, paragraph by paragraph. Null when it is not on the phone or cannot be read. */
+    @Synchronized
+    fun paragraphs(id: String): List<List<Sentence>>? {
+        val (fingerprint, start) = parse(id) ?: return null
+        val chapter = record(fingerprint)?.contents?.find { it.start == start }?.chapter ?: return null
+        return read<ChapterText>(File(File(folder, fingerprint), chapter.text))?.paragraphs
     }
 
     /**
@@ -466,10 +477,10 @@ class Library(
         )
     }
 
-    private var lastRead: Pair<File, List<ChapterText.Sentence>>? = null
+    private var lastRead: Pair<File, List<Sentence>>? = null
 
     // The place is saved every few seconds, so the chapter being heard is kept at hand.
-    private fun sentencesOf(text: File): List<ChapterText.Sentence> =
+    private fun sentencesOf(text: File): List<Sentence> =
         lastRead?.takeIf { it.first == text }?.second
             ?: read<ChapterText>(text)?.sentences.orEmpty().also { lastRead = text to it }
 

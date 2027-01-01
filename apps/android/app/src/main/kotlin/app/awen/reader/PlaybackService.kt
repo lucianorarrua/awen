@@ -20,9 +20,11 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
+import app.awen.core.After
 import app.awen.core.Library
 import app.awen.core.PlaybackMemory
 import app.awen.core.ResumePoint
+import app.awen.core.after
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
@@ -107,6 +109,20 @@ class PlaybackService : MediaLibraryService() {
 
     private val MediaItem.path: String? get() = localConfiguration?.uri?.path
 
+    /**
+     * Goes on with the next chapter of the Book. It is done here, so that it happens with no screen
+     * open. A missing chapter is not skipped over: the audio stays at its end.
+     */
+    private fun goOn() {
+        val (book, chapter) = library.find(player.currentMediaItem?.mediaId ?: return) ?: return
+        val next = (book.after(chapter.start) as? After.Here)?.chapter ?: return
+        // The place at the end is kept before the chapter leaves the player.
+        savePosition()
+        memory.choose(next.id, next.title)
+        player.setMediaItem(memory.resumePoint!!.toMediaItem(), 0)
+        player.prepare()
+    }
+
     /** An import can replace the audio of the chapter in the player, whose old file is then gone. */
     private val reloadReplaced: () -> Unit = reload@{
         val item = player.currentMediaItem ?: return@reload
@@ -166,11 +182,19 @@ class PlaybackService : MediaLibraryService() {
             sounded = false
         }
 
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) goOn()
+        }
+
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason != Player.DISCONTINUITY_REASON_SEEK && reason != Player.DISCONTINUITY_REASON_REMOVE) return
             // What was heard since the last save is kept. Where it goes now counts once it sounds.
             oldPosition.mediaItem?.let { moveReadingPosition(it, oldPosition.positionMs, ended = false) }
             sounded = false
+            // A paused audio does not end by itself when it is skipped to its end. The next one stays paused too.
+            val length = player.duration
+            val skipped = reason == Player.DISCONTINUITY_REASON_SEEK && !player.playWhenReady
+            if (skipped && length != C.TIME_UNSET && newPosition.positionMs >= length) goOn()
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
@@ -234,6 +258,8 @@ class PlaybackService : MediaLibraryService() {
                 MediaMetadata.Builder()
                     .setTitle(title)
                     .setArtist(found?.first?.title)
+                    .setAlbumTitle(found?.first?.title)
+                    .setArtworkUri(found?.first?.cover?.toUri())
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
                     .build(),

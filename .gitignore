@@ -11,3 +11,4 @@ CLAUDE.local.md
 *.epub
 *.awen
 !docs/spec/cases/sample.awen
+__pycache__/

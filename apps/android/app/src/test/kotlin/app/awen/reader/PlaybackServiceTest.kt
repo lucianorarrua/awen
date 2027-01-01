@@ -245,11 +245,12 @@ class PlaybackServiceTest {
 
     @Test
     fun `replacing a chapter that ended does not start it, and it stays heard`() {
-        val (first) = importBook()
+        // The one after it is missing, so the audio stays at its end.
+        val (_, second) = importBook()
         val controller = startAndConnect()
-        controller.open(first, 9_000)
+        controller.open(second, 9_000)
         controller.play()
-        waitUntil { controller.playbackState == Player.STATE_ENDED && stateOf(first) == ChapterState.HEARD }
+        waitUntil { controller.playbackState == Player.STATE_ENDED && stateOf(second) == ChapterState.HEARD }
 
         importBook()
         waitUntil { controller.playbackState == Player.STATE_READY }
@@ -257,7 +258,7 @@ class PlaybackServiceTest {
 
         assertFalse(controller.isPlaying)
         assertFalse(controller.playWhenReady)
-        assertEquals(ChapterState.HEARD, stateOf(first))
+        assertEquals(ChapterState.HEARD, stateOf(second))
     }
 
     @Test
@@ -406,6 +407,52 @@ class PlaybackServiceTest {
     private fun MediaController.positionAfterLeaving(position: Long): Long {
         waitUntil { currentPosition != position }
         return currentPosition
+    }
+
+    @Test
+    fun `it goes on with the next chapter of the Book, and stops before a missing one`() {
+        val (first, second) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 9_000)
+        controller.play()
+        waitUntil { controller.currentMediaItem?.mediaId == second && controller.isPlaying }
+        assertEquals("Chapter 20", controller.mediaMetadata.title)
+        assertEquals("A Book", controller.mediaMetadata.artist)
+        assertTrue(controller.mediaMetadata.artworkUri.toString().endsWith("cover.png"))
+
+        waitUntil { controller.playbackState == Player.STATE_ENDED }
+        assertEquals(second, controller.currentMediaItem?.mediaId)
+    }
+
+    @Test
+    fun `skipping past the end while paused waits at the start of the next chapter, and stops before a missing one`() {
+        val (first, second) = importBook()
+        val controller = startAndConnect()
+        controller.open(first, 5_000)
+        waitUntil { controller.playbackState == Player.STATE_READY }
+
+        controller.seekForward()
+        waitUntil { controller.currentMediaItem?.mediaId == second && controller.playbackState == Player.STATE_READY }
+        settle()
+
+        assertFalse(controller.playWhenReady)
+        assertEquals(0L, controller.currentPosition)
+        // Nothing sounded: the one skipped does not count as heard, and the reading position does not get to the next one.
+        assertEquals(listOf(ChapterState.UNHEARD, ChapterState.UNHEARD), listOf(first, second).map(::stateOf))
+        // What play on the lock screen goes on with once the service was stopped.
+        assertEquals(second, PlaybackMemory(PreferencesPlaybackStorage(app)).resumePoint?.audio)
+
+        press(KeyEvent.KEYCODE_MEDIA_PLAY)
+        waitUntil { controller.isPlaying && controller.currentPosition > 0 }
+        assertEquals(second, controller.currentMediaItem?.mediaId)
+        controller.pause()
+        settle()
+        assertEquals(ChapterState.CURRENT, stateOf(second))
+
+        controller.seekForward()
+        settle()
+        assertEquals(second, controller.currentMediaItem?.mediaId)
+        assertEquals(controller.duration, controller.currentPosition)
     }
 
     /** A Book Package with 10 s of audio for each of [chapters]. */

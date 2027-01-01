@@ -30,7 +30,7 @@ The Gradle wrapper (`apps/android/gradlew`, `apps/android/gradlew.bat` and `apps
 
 The [Besley](https://github.com/indestructible-type/Besley) typeface in `design/fonts/` is under the SIL Open Font License 1.1, copied in [`design/fonts/OFL-besley.txt`](design/fonts/OFL-besley.txt). The app carries the full variable font, `apps/android/app/src/main/res/font/besley.ttf`, from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/besley), under the same license. The phonetic letters in `design/fonts/noto-serif-phonetic.woff2` are a subset of [Noto Serif](https://github.com/notofonts/latin-greek-cyrillic), under the same license, copied in [`design/fonts/OFL-noto-serif.txt`](design/fonts/OFL-noto-serif.txt).
 
-Some icons in `design/js/reader.js` come from [Lucide](https://github.com/lucide-icons/lucide) and keep their own license, as does the back arrow of the app's Library:
+Some icons in `design/js/reader.js` come from [Lucide](https://github.com/lucide-icons/lucide) and keep their own license, as do the back arrow of the app's Library and, in its reading screen, the icons of repeat, translate, up, down and back:
 
 ```text
 ISC License

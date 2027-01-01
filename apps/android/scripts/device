@@ -45,9 +45,17 @@ SCREEN = (1080, 2400)  # pixel_7, which the fixed positions below belong to
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "awen-device"
 PID_FILE = CACHE / f"{AVD}.pid"
 BUILD_FILE = CACHE / f"{AVD}.build.json"
-TONE = "awen test tone"  # The title of the only chapter of the test package.
+# The chapters of the test package: two short ones around a long one, and one that it lacks.
+OPENING = "awen opening"
+TONE = "awen test tone"
+ENDING = "awen ending"
+MISSING = "awen missing chapter"
+SENTENCE_MS = 10_000
 BOOK = "awen test book"
 PACKAGE = f"{BOOK}.awen"
+# In a folder of its own: another one for each change of what the package has.
+PACKAGE_FILE = CACHE / "package-2" / PACKAGE
+PICKER_SCROLLS = 40
 PIN = "1234"
 CALLER = "5551234"
 
@@ -141,7 +149,7 @@ def require_sdk():
 
 def require_ffmpeg():
     """The test package is made once, with ffmpeg. Better to know before starting an emulator."""
-    if (CACHE / PACKAGE).exists():
+    if PACKAGE_FILE.exists():
         return
     encoders = run("ffmpeg", "-hide_banner", "-encoders", check=False) if shutil.which("ffmpeg") else b""
     if b"libopus" not in encoders:
@@ -412,8 +420,18 @@ def find(nodes, value, attribute="text"):
     return next((node for node in nodes if node.get(attribute) == value), None)
 
 
+def find_control(nodes, name):
+    """By its words, or by the name an icon has for a screen reader."""
+    node = find(nodes, name)
+    return node if node is not None else find(nodes, name, "content-desc")
+
+
+def bounds(node):
+    return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+
+
 def tap_node(node):
-    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    left, top, right, bottom = bounds(node)
     tap_at(((left + right) // 2, (top + bottom) // 2))
 
 
@@ -423,9 +441,9 @@ def tap_at(point):
 
 def tap(text):
     nodes = dump_screen()
-    node = find(nodes, text)
+    node = find_control(nodes, text)
     if node is None:
-        texts = ", ".join(sorted({repr(n.get("text")) for n in nodes if n.get("text")}))
+        texts = ", ".join(sorted({repr(t) for n in nodes if (t := n.get("text") or n.get("content-desc"))}))
         raise Failure(f"{text!r} is not on screen. What is: {texts or 'no text'}")
     tap_node(node)
 
@@ -544,30 +562,58 @@ def crashes():
 # --- The walkthrough ---------------------------------------------------------
 
 
+def sentence_text(number):
+    return f"Sentence {number} hums along."
+
+
 def push_package():
-    """A Book Package with 10 minutes of tone, generated here so that no audio enters the repo."""
+    """A Book Package with tones, generated here so that no audio enters the repo."""
     require_ffmpeg()
-    path, rate, minutes = CACHE / PACKAGE, 8000, 10
+    path, rate = PACKAGE_FILE, 8000
     if not path.exists():
-        tone, opus = CACHE / "tone.wav", CACHE / "tone.opus"
+        path.parent.mkdir(parents=True, exist_ok=True)
         # One second of a 440 Hz square wave, repeated.
         second = array("h", (3000 if (n * 880 // rate) % 2 else -3000 for n in range(rate)))
-        with wave.open(str(tone), "wb") as file:
-            file.setnchannels(1)
-            file.setsampwidth(2)
-            file.setframerate(rate)
-            file.writeframes(second.tobytes() * 60 * minutes)
-        run("ffmpeg", "-y", "-i", tone, "-c:a", "libopus", "-b:a", "24k", opus, timeout=300)
-        length = minutes * 60_000
-        chapter = {"title": TONE, "start": 0, "end": 3, "words": 1, "narrated": True}
-        chapter["chapter"] = {"text": "chapters/0.json", "audio": "chapters/0.opus", "durationMs": length}
-        book = {"fingerprint": "1-" + "0" * 64, "title": BOOK, "authors": [], "language": "en"}
-        index = {"version": 1, "book": book, "translationLanguage": "es", "contents": [chapter]}
-        sentence = {"at": 0, "text": "Hum.", "startMs": 0, "endMs": length, "words": []}
-        with zipfile.ZipFile(path, "w") as package:
+        contents, files = [], {}
+        for start, (title, seconds) in enumerate([(OPENING, 20), (TONE, 600), (ENDING, 20), (MISSING, 0)]):
+            start *= 1000
+            section = {"title": title, "start": start, "end": start + 1000, "words": 1, "narrated": True}
+            contents.append(section)
+            if not seconds:
+                continue
+            tone, opus = path.parent / "tone.wav", path.parent / f"{start}.opus"
+            with wave.open(str(tone), "wb") as file:
+                file.setnchannels(1)
+                file.setsampwidth(2)
+                file.setframerate(rate)
+                file.writeframes(second.tobytes() * seconds)
+            run("ffmpeg", "-y", "-i", tone, "-c:a", "libopus", "-b:a", "24k", opus, timeout=300)
+            sentences = []
+            for number in range(1, seconds * 1000 // SENTENCE_MS + 1):
+                begins = (number - 1) * SENTENCE_MS
+                sentence = {"at": start + number, "text": sentence_text(number), "words": []}
+                sentence.update(startMs=begins, endMs=begins + SENTENCE_MS)
+                if number % 2:
+                    sentence["translation"] = "Zumba."
+                sentences.append(sentence)
+            blocks = [{"type": "text", "sentences": sentences[i : i + 3]} for i in range(0, len(sentences), 3)]
+            files[f"chapters/{start}.json"] = json.dumps({"blocks": blocks})
+            files[f"chapters/{start}.opus"] = opus.read_bytes()
+            section["chapter"] = {
+                "text": f"chapters/{start}.json",
+                "audio": f"chapters/{start}.opus",
+                "durationMs": seconds * 1000,
+            }
+        book = {"fingerprint": "1-" + "0" * 64, "title": BOOK, "authors": [], "language": "en", "cover": "cover.png"}
+        index = {"version": 1, "book": book, "translationLanguage": "es", "contents": contents}
+        stripes = [(bytes((23, 73, 74)) if row // 30 % 2 else bytes((230, 198, 210))) * 200 for row in range(300)]
+        write_png(path.parent / "cover.png", (200, 300, stripes))
+        with zipfile.ZipFile(path.with_suffix(".part"), "w") as package:
             package.writestr("awen.json", json.dumps(index))
-            package.writestr("chapters/0.json", json.dumps({"blocks": [{"type": "text", "sentences": [sentence]}]}))
-            package.write(opus, "chapters/0.opus")
+            package.write(path.parent / "cover.png", "cover.png")
+            for name, data in files.items():
+                package.writestr(name, data)
+        path.with_suffix(".part").rename(path)
     device.adb("push", path, "/sdcard/Download/", timeout=60)
 
 
@@ -584,6 +630,24 @@ def pick_package():
         time.sleep(1)
         tap("Downloads")
         time.sleep(1)
+        scroll_to_package()
+
+
+def scroll_to_package():
+    """Downloads can hold more files than fit on the screen."""
+    before = None
+    for _ in range(PICKER_SCROLLS):
+        nodes = dump_screen()
+        if find(nodes, PACKAGE) is not None:
+            return
+        now = [(node.get("text"), node.get("bounds")) for node in nodes]
+        if now == before:
+            raise Failure(f"{PACKAGE!r} is not in Downloads, seen to its end in the file picker")
+        before = now
+        # Less than a screen and slowly, so that no file is passed over.
+        device.shell("input swipe 540 1900 540 900 1000")
+        time.sleep(1)
+    raise Failure(f"{PACKAGE!r} was not found in Downloads after scrolling {PICKER_SCROLLS} times. Delete old files there.")
 
 
 def shows(text):
@@ -656,6 +720,58 @@ def pause():
     return expect_paused()
 
 
+def playing_chapter(title):
+    return lambda: title in device.shell("dumpsys media_session") and (s := session()) and s[0] == "PLAYING"
+
+
+def expect_played_from(position):
+    """For a jump while playing, where the state alone does not tell that it happened."""
+
+    def there():
+        now = session()
+        return now and now[0] == "PLAYING" and position - 100 <= now[1] <= position + SENTENCE_MS
+
+    wait_for(f"playing from {position} ms", there, seen=describe_state)
+
+
+def reading_along(evidence, button):
+    """Repeat, the margin of a sentence and the ways back, paused at the start of each."""
+    shot = evidence.shot
+    repeat = find(dump_screen(), "Repeat")
+    tap_node(repeat)
+    tap_node(repeat)
+    place = pause()
+    shot("previous", f"Repeat twice, one sentence back, at {place} ms")
+
+    nodes = dump_screen()
+    number = place // SENTENCE_MS + 1
+    other = next(
+        (n for i in (number + 3, number + 2, number - 2) if (n := find(nodes, sentence_text(i))) is not None),
+        None,
+    )
+    if other is None:
+        raise Failure(f"No sentence far from number {number} is on screen")
+    target = (int(other.get("text").split()[1]) - 1) * SENTENCE_MS
+    top, bottom = bounds(other)[1], bounds(other)[3]
+    tap_at((20, (top + bottom) // 2))
+    expect_resumed(target)
+    shot("jumped", f"a tap at the edge of the screen plays the sentence at {target} ms")
+    tap("Back to where you were")
+    expect_played_from((number - 1) * SENTENCE_MS)
+    tap_node(button)
+    place = expect_paused()
+    shot("jumped-back", "and the way back")
+
+    for _ in range(2):
+        device.shell("input swipe 540 1700 540 500 300")
+    time.sleep(1)
+    wait_for("the way back to the voice", shows("Back to the voice"))
+    shot("scrolled-away", "scrolled away by hand")
+    tap("Back to the voice")
+    wait_for("the voice in sight", lambda: find(dump_screen(), sentence_text(place // SENTENCE_MS + 1)) is not None)
+    shot("back-to-voice", "back to the voice")
+
+
 def expect_no_crash(evidence):
     if found := crashes():
         raise Failure("The app crashed:\n" + "\n".join(found[:5]))
@@ -699,11 +815,15 @@ def steps(evidence):
     tap("Open")
     wait_for("the chapters", shows(TONE))
     shot("book", "the Book's chapters")
-    tap(TONE)
-    wait_for("the player", shows("Play"))
+    tap(OPENING)
+    wait_for("the reading screen", shows(sentence_text(1)))
+    shot("reading-paused", "the first chapter, opened paused")
     tap("Play")
     expect_progress()
-    shot("playing", "the file plays")
+    shot("reading", "the voice leads")
+    wait_for("the next chapter playing", playing_chapter(TONE), timeout=40)
+    time.sleep(2)
+    shot("next-chapter", "the next chapter follows by itself")
 
     lock()
     sleep_screen()
@@ -779,29 +899,30 @@ def steps(evidence):
     unlock()
     place = pause()
     open_app()
-    wait_for("the app", lambda: find(nodes := dump_screen(), BOOK) is not None or find(nodes, "Library") is not None)
-    if find(dump_screen(), "Forward 10 s") is None:
+    wait_for("the app", lambda: find(nodes := dump_screen(), BOOK) is not None or find(nodes, "Repeat") is not None)
+    if find(dump_screen(), "Repeat") is None:
         # The Library opens, and its dock goes on with the Book.
         shot("library", f"the Library, saved at {place} ms")
         tap("Continue")
         expect_resumed(place)
         tap("Pause")
         place = expect_paused()
-    wait_for("the chapter title", shows(TONE))
+    wait_for("the reading screen", shows("Repeat"))
     shot("reopened", f"the app opened, saved at {place} ms")
     # Looked up while paused: the button stays in place, and the screen is still.
-    button = find(dump_screen(), "Play")
+    button = find_control(dump_screen(), "Play")
     if button is None:
         raise Failure("The app shows no Play button while paused")
-    tap("Forward 10 s")
-    place = expect_paused_at(place + 10_000)
-    tap("Back 10 s")
-    place = expect_paused_at(place - 10_000)
     tap_node(button)
     expect_resumed(place)
     tap_node(button)
     place = expect_paused()
-    shot("app-buttons", "forward, back, play and pause in the app")
+    if place < 2 * SENTENCE_MS:
+        for _ in range(3):
+            press_key("fast-forward")
+            place = expect_paused_at(place + 10_000)
+    reading_along(evidence, button)
+    place = pause()
 
     close_app()
     wait_for("the service stopped", lambda: session() is None)
@@ -840,6 +961,16 @@ def steps(evidence):
     open_app()
     wait_for("the app", lambda: find(nodes := dump_screen(), BOOK) is not None or find(nodes, "Library") is not None)
     shot("damaged", "an unreadable saved place counts as none")
+    if find(dump_screen(), ENDING) is None:
+        tap(BOOK)
+    wait_for("the chapters", shows(ENDING))
+    tap(ENDING)
+    wait_for("the reading screen", shows(sentence_text(1)))
+    tap("Play")
+    expect_progress()
+    wait_for("the voice stopped at the end", lambda: (s := session()) and s[0] != "PLAYING", timeout=60)
+    wait_for("the missing chapter named", shows("The voice stops here"))
+    shot("missing-chapter", "the voice stops before a chapter that is not on the phone")
     expect_no_crash(evidence)
 
 
@@ -862,7 +993,7 @@ COMMANDS = {
     "open": (open_app, "open the app"),
     "close": (close_app, "swipe the app away from the recent apps"),
     "kill": (kill_app, "end the app's process with no warning"),
-    "tap": (tap, "tap the element with exactly this text"),
+    "tap": (tap, "tap the element with exactly this text or name"),
     "shot": (shot_command, "save a reduced screenshot in the main checkout's .ignore/evidence"),
     "state": (lambda: print(f"{describe_build()} | {describe_state()}"), "playback and saved position"),
     "lock": (lock, "lock the phone with a PIN and show the lock screen"),
