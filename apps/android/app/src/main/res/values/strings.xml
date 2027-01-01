@@ -87,6 +87,7 @@
     <string name="next_word">Next word</string>
     <string name="previous_word">Previous word</string>
     <string name="being_spoken">Being spoken</string>
+    <string name="translation_shown">Translation shown</string>
     <string name="back_to_place">Back to where you were</string>
     <string name="back_to_voice">Back to the voice</string>
     <string name="chapter_heard">%1$d%% of the chapter heard</string>

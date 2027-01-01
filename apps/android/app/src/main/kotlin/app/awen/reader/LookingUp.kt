@@ -14,7 +14,7 @@ import kotlin.math.abs
 /** A sentence wherever its chapter is on the page: [at] is its position in the Book. */
 internal data class SentencePlace(val chapter: String, val at: Int)
 
-/** A word or an expression that was looked up, by the text of each of its words. */
+/** A word or an expression that was looked up, by where each of its words is in the text of its sentence. */
 internal data class LookedUp(val place: SentencePlace, val words: List<Span>)
 
 /** What is open on top of the dock: one thing at a time, and one closes another. */
@@ -27,8 +27,17 @@ internal sealed interface OnDock {
  * What the reader is looking up: a word, a sentence or both. The voice stops for the first that opens,
  * and goes on when the last one closes, if it was speaking.
  */
-internal class LookingUp(onDock: MutableState<OnDock?>, translation: MutableState<SentencePlace?>, resume: MutableState<Boolean>, heldAt: MutableState<Long>) {
+internal class LookingUp(
+    onDock: MutableState<OnDock?>,
+    translation: MutableState<SentencePlace?>,
+    resume: MutableState<Boolean>,
+    heldAt: MutableState<Long>,
+    cardTakesFocus: MutableState<Boolean>,
+) {
     var onDock by onDock
+
+    /** Whether the card was opened without a touch. Then the focus goes to it, and back to its sentence when it closes. */
+    var cardTakesFocus by cardTakesFocus
 
     /** The sentence whose translation is open. */
     var translation by translation
@@ -62,6 +71,7 @@ internal class LookingUp(onDock: MutableState<OnDock?>, translation: MutableStat
         onDock = null
         translation = null
         resume = false
+        cardTakesFocus = false
     }
 }
 
@@ -72,6 +82,7 @@ internal fun rememberLookingUp() = LookingUp(
     rememberSaveable(stateSaver = PlaceSaver) { mutableStateOf(null) },
     rememberSaveable { mutableStateOf(false) },
     rememberSaveable { mutableLongStateOf(0) },
+    rememberSaveable { mutableStateOf(false) },
 )
 
 /** A voice that is paused can still move a little. */

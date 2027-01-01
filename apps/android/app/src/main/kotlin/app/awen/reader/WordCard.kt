@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -52,6 +54,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -79,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import app.awen.core.Lookup
 import app.awen.core.Meaning
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** How the card looks where it is. */
 internal class CardLook(
@@ -106,7 +110,7 @@ internal class CardActions(
 
 /**
  * What a word, or the expression it belongs to, means where it was touched. It has no meaning to show when the word has
- * none of its own, and says so. [takesFocus] when it was opened with no touch.
+ * none of its own, and says so. It takes the focus for each [focusRequest], which is null when a touch opened it.
  */
 @Composable
 internal fun WordCard(
@@ -115,7 +119,7 @@ internal fun WordCard(
     translationLanguage: String?,
     look: CardLook,
     sounding: Boolean,
-    takesFocus: Boolean,
+    focusRequest: Int?,
     actions: CardActions,
     modifier: Modifier,
 ) {
@@ -135,7 +139,7 @@ internal fun WordCard(
         .windowInsetsPadding(look.insets)
         .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
     val words: @Composable (Modifier) -> Unit = {
-        CardWords(lookup, language, translationLanguage, look, takesFocus, actions, it)
+        CardWords(lookup, language, translationLanguage, look, focusRequest, actions, it)
     }
     val keys: @Composable (Modifier) -> Unit = { place ->
         val ink = if (woven) palette.voiceInk else palette.dockInk
@@ -173,7 +177,7 @@ private fun CardWords(
     language: String,
     translationLanguage: String?,
     look: CardLook,
-    takesFocus: Boolean,
+    focusRequest: Int?,
     actions: CardActions,
     modifier: Modifier,
 ) {
@@ -203,13 +207,17 @@ private fun CardWords(
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(takesFocus) {
-        if (!takesFocus) return@LaunchedEffect
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(focusRequest) {
+        if (focusRequest == null) return@LaunchedEffect
+        // TalkBack can leave the card without taking the focus from it, and is told only of one that changes.
+        if (isFocused) focusManager.clearFocus()
         // Compose tells Android of a focus only on something it told of before, and TalkBack follows what it is told.
         delay(TOLD_MS)
         focus.requestFocus()
     }
     val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     LaunchedEffect(lookup) { scroll.scrollTo(0) }
     Column(
         modifier
@@ -223,6 +231,16 @@ private fun CardWords(
                 } + CustomAccessibilityAction(close) { actions.close(); true }
             }
             .onKeyEvent { event ->
+                val down = when (event.key) {
+                    Key.PageDown -> 1
+                    Key.PageUp -> -1
+                    else -> 0
+                }
+                if (down != 0) {
+                    // About a line stays in sight, to go on from.
+                    if (event.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(down * 0.75f * scroll.viewportSize) }
+                    return@onKeyEvent true
+                }
                 val way = when (event.key) {
                     Key.DirectionRight -> 1
                     Key.DirectionLeft -> -1
@@ -237,8 +255,11 @@ private fun CardWords(
             .drawWithContent {
                 if (look.edges == null) bar(palette)
                 drawContent()
-                scrollMark(scroll, palette.voiceQuiet)
-                if (isFocused) focusOutline(palette.voiceInk, Offset.Zero, this.size, inside = 1.dp)
+                scrollMark(scroll, if (look.edges == null) palette.dockInk else palette.voiceQuiet)
+                if (!isFocused) return@drawWithContent
+                // Woven words have no room around them, so there it goes outside them and the scroll mark.
+                val mark = if (look.edges == null) 0f else 4.dp.toPx()
+                focusOutline(palette.voiceInk, Offset.Zero, this.size.copy(width = this.size.width + mark), if (look.edges == null) 1.dp else (-4).dp)
             }
             .then(if (look.edges == null) Modifier.padding(start = 14.dp, end = 17.dp, top = 10.dp, bottom = 10.dp) else Modifier)
             .heightIn(max = look.wordsHeight)

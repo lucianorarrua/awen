@@ -11,7 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The voice of the chapter, as far as looking something up goes. */
-internal class Voice(val speaks: () -> Boolean, val positionMs: () -> Long, val pause: () -> Unit, val goOn: () -> Unit)
+internal class ChapterPlayback(val speaks: () -> Boolean, val positionMs: () -> Long, val pause: () -> Unit, val goOn: () -> Unit)
 
 /** The word with its [card] open: the [index] of its sentence on the page, and what there is to say. */
 internal data class Found(val card: OnDock.Card, val index: Int, val lookup: Lookup)
@@ -23,16 +23,17 @@ internal data class Found(val card: OnDock.Card, val index: Int, val lookup: Loo
 internal class LookupControls(
     private val state: LookingUp,
     private val page: () -> Page,
-    private val voice: Voice,
+    private val voice: ChapterPlayback,
     private val hearing: Hearing,
     private val list: LazyListState,
     private val scope: CoroutineScope,
 ) {
     val folds = Folds(state.translation?.let(page()::indexOf))
 
-    /** Whether the card was opened without a touch. Then the focus goes to it, and back to its sentence when it closes. */
-    var cardTakesFocus by mutableStateOf(false)
-        private set
+    private var lookedUpFirst by mutableIntStateOf(0)
+
+    /** Another one each time the card has to take the focus, or null when it was opened by a touch. */
+    val cardFocus: Int? get() = lookedUpFirst.takeIf { state.cardTakesFocus }
 
     /** The sentence that the focus has to go back to. */
     var focusTo by mutableStateOf<Int?>(null)
@@ -71,7 +72,8 @@ internal class LookupControls(
     fun lookUpFirst(index: Int) {
         val first = page().line(index).lookups.all.firstOrNull() ?: return
         show(index, first, first.words.first())
-        cardTakesFocus = true
+        state.cardTakesFocus = true
+        lookedUpFirst++
     }
 
     /** What moves the card to the next word with something to say, or with -1 to the previous one. */
@@ -79,41 +81,43 @@ internal class LookupControls(
         val all = page().line(from.index).lookups.all
         val to = all.getOrNull(all.indexOf(from.lookup) + way) ?: return null
         return {
-            val focused = cardTakesFocus
+            val focused = state.cardTakesFocus
             show(from.index, to, to.words.first())
-            cardTakesFocus = focused
+            state.cardTakesFocus = focused
         }
     }
 
     private fun show(index: Int, lookup: Lookup, touched: Span) {
         hush()
         hearing.stop()
-        cardTakesFocus = false
+        state.cardTakesFocus = false
         state.onDock = OnDock.Card(LookedUp(page().place(index), lookup.words), touched)
     }
 
     fun closeCard() {
         if (state.card == null) return
-        drop()
+        drop(focusSentence = true)
         goOn()
     }
 
     /** The control of the sentence: shows its translation, or hides it. */
-    fun translate(index: Int) {
+    fun translate(index: Int) = translate(index, fromCard = false)
+
+    private fun translate(index: Int, fromCard: Boolean) {
         if (opened() == index) {
             shut()
             goOn()
         } else {
             hush()
             fold(index, still = index)
-            drop()
+            drop(focusSentence = fromCard)
         }
     }
 
     /** From the card of a word to the translation of its sentence, which can be open already. */
     fun translateFrom(card: Found) {
-        if (opened() != card.index) return translate(card.index)
-        drop()
+        if (opened() != card.index) return translate(card.index, fromCard = true)
+        drop(focusSentence = true)
         unseen = card.index
     }
 
@@ -124,9 +128,16 @@ internal class LookupControls(
         goOn()
     }
 
+    /** The reader leaves the screen, which closes it all too. */
+    fun leave() {
+        drop(focusSentence = false)
+        shut()
+        goOn()
+    }
+
     /** Closes it all, since the voice starts for another reason. The sentence [still] stays where it is. */
     fun closeAll(still: Int? = null) {
-        drop()
+        drop(focusSentence = false)
         shut(still)
         state.forget()
     }
@@ -142,13 +153,13 @@ internal class LookupControls(
         settles++
     }
 
-    /** Takes the card away and nothing else. */
-    private fun drop() {
+    /** Takes the card away and nothing else. With [focusSentence] it was closed from the card itself, which has the focus. */
+    private fun drop(focusSentence: Boolean) {
         val open = state.card ?: return
         state.onDock = null
         hearing.stop()
-        if (cardTakesFocus) focusTo = page().indexOf(open.word.place)
-        cardTakesFocus = false
+        if (focusSentence && state.cardTakesFocus) focusTo = page().indexOf(open.word.place)
+        state.cardTakesFocus = false
     }
 
     /** Closes the translation and nothing else. */

@@ -75,6 +75,9 @@ import app.awen.core.Lookup
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 
+/** How tall the controls of a sentence are when they go under it, with large text. */
+internal val CONTROLS_UNDER = 48.dp
+
 internal enum class Cover { NONE, ARRIVING, LEAVING }
 
 /** How a sentence looks: where it goes on the screen, and what of the voice is over it. */
@@ -145,7 +148,7 @@ internal fun SentenceRow(
     val below = if (row.closesParagraph) 12.dp else 0.dp
     val start = look.left + look.gutter + if (look.large) 10.dp else 14.dp
     val end = look.right + look.gutter + if (look.large) 8.dp else 12.dp
-    val controls = if (look.large) 48.dp else 0.dp
+    val controls = if (look.large) CONTROLS_UNDER else 0.dp
     val underWords = if (look.large) 0.dp else 12.dp
     val overTranslation = if (look.large) 8.dp else 0.dp
     val boxes = remember(layout, open.lookup) {
@@ -311,7 +314,10 @@ private fun Original(
     val sentence = row.sentence
     val current by rememberUpdatedState(actions)
     val playFrom = stringResource(R.string.play_from_here)
-    val beingSpoken = stringResource(R.string.being_spoken)
+    val state = listOfNotNull(
+        stringResource(R.string.being_spoken).takeIf { spoken },
+        stringResource(R.string.translation_shown).takeIf { open.opened },
+    ).joinToString()
     val translate = stringResource(if (open.opened) R.string.hide_translation else R.string.translate)
     val lookUp = stringResource(R.string.look_up)
     val canLookUp = row.lookups.all.isNotEmpty()
@@ -329,7 +335,7 @@ private fun Original(
             // One element for TalkBack, so that a long chapter does not have a thousand stops.
             .clearAndSetSemantics {
                 text = spokenText
-                if (spoken) stateDescription = beingSpoken
+                if (state.isNotEmpty()) stateDescription = state
                 focused = isFocused
                 requestFocus { focus.requestFocus() }
                 customActions = listOfNotNull(

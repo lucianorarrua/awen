@@ -12,7 +12,10 @@ import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -345,7 +348,7 @@ private val OfferSaver = listSaver<Offer?, Any>(
     restore = { Offer(WayBack(it[1] as Int, it[2] as Long, it.getOrNull(3) as Long?), it[0] as String) },
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun Following(
     player: Player,
@@ -405,7 +408,7 @@ private fun Following(
     val scope = rememberCoroutineScope()
     val currentPlayer by rememberUpdatedState(player)
     val controls = remember(page.opening) {
-        val voice = Voice(
+        val voice = ChapterPlayback(
             speaks = { listening().playing },
             positionMs = { listening().positionMs },
             pause = {
@@ -462,6 +465,10 @@ private fun Following(
         reader.offer = reader.offer?.let { it.copy(back = if (card != null) it.back.covered(now) else it.back.uncovered(now)) }
     }
     BackHandler(looking.open, controls::back)
+    fun leave(to: () -> Unit) {
+        controls.leave()
+        to()
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sideways = maxWidth > maxHeight && maxHeight <= 520.dp
@@ -514,6 +521,8 @@ private fun Following(
         val jumpFade = remember { Animatable(1f) }
         val view = LocalView.current
         var placed by remember { mutableStateOf(false) }
+        // The reader asked for the voice, which the page goes to also with a translation open.
+        var toVoice by remember { mutableStateOf(false) }
 
         // What the page follows: the sentence to be in view, the end of the voice, and the word in a long one.
         val target by remember {
@@ -551,7 +560,8 @@ private fun Following(
             snapshotFlow { (target to controls.settles).takeIf { dockSettled() } }.filterNotNull().collect { (target, _) ->
                 val index = target.first
                 // While something is looked up the page is there for that, and while a translation folds, for nothing else.
-                if (index < 0 || controls.folds.moving || (placed && looking.interrupts)) return@collect
+                if (index < 0 || controls.folds.moving || (placed && looking.open && !toVoice)) return@collect
+                toVoice = false
                 val end = index == currentPage.lines.size
                 // The page rests while what is spoken sits comfortably, and glides only when it does not.
                 val spot = if (end) currentGeometry.end(currentPage.rows.lastIndex) else spot(index)
@@ -600,11 +610,13 @@ private fun Following(
         }
         LaunchedEffect(controls, controls.unseen) {
             val index = controls.unseen ?: return@LaunchedEffect
-            val spot = currentGeometry.translation(index, controls.folds.height(index), if (large) with(density) { 48.dp.toPx() } else 0f)
-                ?: return@LaunchedEffect
-            val over = spot.bottom + underTranslation - floor()
-            // It comes into view, but never past its own first line.
-            if (over > 0) glide(minOf(over, (spot.top - barHeight - overWord).coerceAtLeast(0f)))
+            val spot = currentGeometry.translation(index, controls.folds.height(index), if (large) with(density) { CONTROLS_UNDER.toPx() } else 0f)
+            val over = if (spot == null) 0f else spot.bottom + underTranslation - floor()
+            // In a scope of its own, so that after a finger stops the glide it can still be asked for again.
+            coroutineScope {
+                // It comes into view, but never past its own first line.
+                if (spot != null && over > 0) launch { glide(minOf(over, (spot.top - barHeight - overWord).coerceAtLeast(0f))) }
+            }
             controls.unseen = null
         }
 
@@ -717,7 +729,10 @@ private fun Following(
                     lead(way.to)
                 }
             } ?: if (!reader.follow && away != 0) {
-                Notice(if (away < 0) Icon.UP else Icon.DOWN, stringResource(R.string.back_to_voice)) { reader.follow = true }
+                Notice(if (away < 0) Icon.UP else Icon.DOWN, stringResource(R.string.back_to_voice)) {
+                    toVoice = true
+                    reader.follow = true
+                }
             } else {
                 null
             }
@@ -729,6 +744,14 @@ private fun Following(
 
         // On its side the card is over the page, whose end has to come out from under it.
         val underCard = if (sideways && card != null) with(density) { cardHeight.toDp() } else 0.dp
+        val hidden by rememberUpdatedState(if (sideways && card != null) cardHeight else 0)
+        // And what takes the focus has to be over it.
+        val overCard = remember {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                    super.calculateScrollDistance(offset, size, containerSize - hidden)
+            }
+        }
 
         val text: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier.graphicsLayer { alpha = jumpFade.value }) {
@@ -745,7 +768,7 @@ private fun Following(
                         when (val row = page.rows[position]) {
                             is PageRow.Title -> Title(row.reading, left + gutter, side + gutter, follows = position > 0, pageWidth)
                             is PageRow.End -> End(row.reading, left + gutter, side + gutter, stopped, pageWidth) {
-                                onBook(row.reading.bookFingerprint)
+                                leave { onBook(row.reading.bookFingerprint) }
                             }
                             is PageRow.Line -> {
                                 val index = row.index
@@ -793,7 +816,7 @@ private fun Following(
                     }
                 }
                 AnimatedVisibility(!leading, enter = fadeIn(tween(BAR_MS)), exit = fadeOut(tween(BAR_MS))) {
-                    TopBar(page, listening, sideways, onLibrary)
+                    TopBar(page, listening, sideways) { leave(onLibrary) }
                 }
             }
         }
@@ -806,7 +829,7 @@ private fun Following(
                     reading.translationLanguage,
                     CardLook(size, large, edges, pageHeight * 0.34f, insets),
                     hearing.sounding,
-                    controls.cardTakesFocus,
+                    controls.cardFocus,
                     CardActions(
                         hear = found.lookup.hear?.let { times -> { hearing.hear(reading.audio, times) } },
                         sentence = { controls.translateFrom(found) }.takeIf { found.lookup.sentence },
@@ -871,7 +894,7 @@ private fun Following(
         if (sideways) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    text(Modifier.fillMaxSize())
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides overCard) { text(Modifier.fillMaxSize()) }
                     wordCard(
                         Modifier.align(Alignment.BottomEnd).width(min(360.dp, pageWide - 168.dp)).onSizeChanged { cardHeight = it.height },
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
@@ -1021,7 +1044,8 @@ private fun TopBar(page: Page, listening: () -> Listening, sideways: Boolean, on
     }
     val ended by remember(page) { derivedStateOf { listening().ended } }
     val insets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
-    Column(Modifier.fillMaxWidth().background(palette.ground).windowInsetsPadding(insets)) {
+    // What is touched on it does not go through to the page.
+    Column(Modifier.fillMaxWidth().background(palette.ground).pointerInput(Unit) {}.windowInsetsPadding(insets)) {
         Row(
             Modifier.align(Alignment.CenterHorizontally)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Left))

@@ -14,9 +14,13 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -44,6 +48,7 @@ import app.awen.core.Word
 import app.awen.core.WordTranslation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -111,10 +116,13 @@ class LookingUpTest {
     private var others = emptyList<Reading>()
     private val restoration = StateRestorationTester(compose)
 
+    private lateinit var input: InputModeManager
+
     private fun show(reading: Reading = shown) {
         shown = reading
         restoration.setContent {
-            ReadingScreen(player, { id -> (others + shown).find { it.id == id } }, shown, { left = true }, {}, { wordPlayer })
+            input = LocalInputModeManager.current
+            ReadingScreen(player, { id -> (others + shown).find { it.id == id } }, shown, { left = true }, { left = true }, { wordPlayer })
         }
         settle()
     }
@@ -641,7 +649,13 @@ class LookingUpTest {
     @Test
     fun `the card is told to a screen reader before it takes the focus`() {
         show()
-        val action = compose.onNode(hasText("He gave it up 1.")).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "Look up a word" }
+        tellsThenTakesTheFocus(1)
+        // The focus of TalkBack goes to another sentence and that of the input stays on the card, so it has to come anew.
+        tellsThenTakesTheFocus(3)
+    }
+
+    private fun tellsThenTakesTheFocus(number: Int) {
+        val action = compose.onNode(hasText("He gave it up $number.")).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "Look up a word" }
 
         compose.mainClock.autoAdvance = false
         compose.runOnUiThread { action.action() }
@@ -738,5 +752,281 @@ class LookingUpTest {
         touch(2, he)
 
         assertTrue(sentence(2).getUnclippedBoundsInRoot().bottom <= cardTop())
+    }
+
+    @Test
+    fun `the margin of the open translation closes only the translation`() {
+        player.playing = true
+        show()
+        rightMargin(1)
+        touch(1, he)
+
+        rightMargin(1)
+
+        card("He: él").assertIsDisplayed()
+        translation(1).assertDoesNotExist()
+        assertFalse(player.playing)
+    }
+
+    private fun scrollAway() {
+        compose.onRoot().performTouchInput {
+            down(Offset(centerX, 1_000f))
+            repeat(10) { moveBy(Offset(0f, -60f)) }
+            // Still before it is let go, so that the page does not go on by itself.
+            advanceEventTime(500)
+            move()
+            up()
+        }
+        settle()
+        compose.onNode(hasContentDescription("Library")).assertIsDisplayed()
+    }
+
+    private fun inSight(number: Int) = compose.onAllNodes(hasText("He gave it up $number.")).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun `a touch on the top bar does not reach the words behind it`() {
+        player.playing = true
+        show()
+        scrollAway()
+        // Every height of the bar, so that some of them are over the words of a sentence.
+        for (y in 4..52 step 8) {
+            compose.onRoot().performTouchInput { click(Offset(he.dp.toPx(), y.dp.toPx())) }
+            settle()
+            card("He: él").assertDoesNotExist()
+            assertTrue(player.playing)
+        }
+    }
+
+    @Test
+    fun `the way back to the voice works with a translation open`() {
+        for (speaking in listOf(true, false)) {
+            player.playing = speaking
+            if (speaking) show() else settle()
+            rightMargin(1)
+            repeat(3) { scrollAway() }
+            assertFalse(inSight(0))
+
+            compose.onNode(hasText("Back to the voice")).performClick()
+            settle()
+
+            sentence(0).assertIsDisplayed()
+            translation(1).assertIsDisplayed()
+            rightMargin(1)
+            compose.runOnIdle { player.pause() }
+            settle()
+        }
+    }
+
+    @Test
+    fun `leaving for the Library closes what is open, and the voice goes on if it was speaking`() {
+        player.playing = true
+        show()
+        scrollAway()
+        touch(8, he)
+        rightMargin(8)
+        touch(8, he)
+        assertFalse(player.playing)
+
+        compose.onNode(hasContentDescription("Library")).performClick()
+        settle()
+
+        assertTrue(left)
+        card("He: él").assertDoesNotExist()
+        translation(8).assertDoesNotExist()
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `the way to a missing chapter closes what is open too`() {
+        val missing = Chapter("awen:a/90", 90, "Two", null, null, ChapterState.MISSING, 0)
+        player.playing = true
+        show(reading(sentences(3)).copy(after = After.Missing(missing)))
+        touch(1, he)
+
+        compose.onNode(hasText("Go to the Library")).performClick()
+        settle()
+
+        assertTrue(left)
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `leaving while paused leaves the voice paused`() {
+        show()
+        touch(1, he)
+
+        compose.onNode(hasContentDescription("Library")).performClick()
+        settle()
+
+        assertTrue(left)
+        assertFalse(player.playing)
+    }
+
+    @Test
+    fun `a translation whose way into view was stopped is brought there from the card`() {
+        val long = "Se dio por vencido. ".repeat(20).trim()
+        show(reading(sentences(40).map { if (it.at == 160) it.copy(translation = long) else it }))
+        fun hidden() = compose.onNode(hasText(long)).getUnclippedBoundsInRoot().bottom - compose.onNode(hasText("Repeat")).getUnclippedBoundsInRoot().top
+        compose.mainClock.autoAdvance = false
+        sentence(8).performTouchInput { click(centerRight.copy(x = width - 4f)) }
+        val top = sentence(8).getUnclippedBoundsInRoot().top
+        repeat(60) { if (sentence(8).getUnclippedBoundsInRoot().top > top - 8.dp) compose.mainClock.advanceTimeByFrame() }
+        // A finger that stops the page.
+        compose.onRoot().performTouchInput {
+            down(Offset(centerX, 300f))
+            moveBy(Offset(0f, -30f))
+            moveBy(Offset(0f, -2f))
+            advanceEventTime(500)
+            move()
+            up()
+        }
+        compose.mainClock.autoAdvance = true
+        settle()
+        assertTrue("${hidden()}", hidden() > 60.dp)
+
+        touch(8, it)
+        compose.onNode(hasContentDescription("Translate the sentence")).performClick()
+        settle()
+
+        assertEquals(emptyList<String>(), cards())
+        assertTrue("${hidden()}", hidden() < 0.dp)
+    }
+
+    @Test
+    fun `each lookup without a touch takes the focus, also with a card open`() {
+        show()
+        act(hasText("He gave it up 1."), "Look up a word")
+        card("He: él").assertIsFocused()
+
+        for (number in listOf(1, 3)) {
+            sentence(number).performSemanticsAction(SemanticsActions.RequestFocus)
+            settle()
+            sentence(number).assertIsFocused()
+            act(hasText("He gave it up $number."), "Look up a word")
+            card("He: él").assertIsFocused()
+        }
+    }
+
+    @Test
+    fun `the focus stays where the reader is when something else closes the card`() {
+        show()
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        act(hasText("He gave it up 1."), "Look up a word")
+        val play = hasContentDescription("Play")
+        compose.onNode(play).performSemanticsAction(SemanticsActions.RequestFocus)
+        settle()
+        compose.onNode(play).performKeyInput { pressKey(Key.Enter) }
+        settle()
+        assertEquals(emptyList<String>(), cards())
+        assertTrue(player.playing)
+        compose.onNode(hasContentDescription("Pause")).assertIsFocused()
+
+        act(hasText("He gave it up 1."), "Look up a word")
+        sentence(3).performSemanticsAction(SemanticsActions.RequestFocus)
+        settle()
+        act(hasText("He gave it up 3."), "Translate")
+        assertEquals(emptyList<String>(), cards())
+        sentence(3).assertIsFocused()
+    }
+
+    @Test
+    fun `the focus goes back to the sentence from the control of the card that translates it`() {
+        show()
+        act(hasText("He gave it up 1."), "Look up a word")
+
+        act(hasText("He: él"), "Next word")
+        act(hasText(expression), "Next word")
+        compose.onNode(hasContentDescription("Translate the sentence")).performClick()
+        settle()
+
+        sentence(1).assertIsFocused()
+    }
+
+    @Test
+    fun `after a rotation the card takes the focus again, and gives it back`() {
+        show()
+        act(hasText("He gave it up 1."), "Look up a word")
+
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+
+        card("He: él").assertIsFocused()
+        act(hasText("He: él"), "Close")
+        sentence(1).assertIsFocused()
+    }
+
+    /** What the card says does not fit in it. */
+    private fun showLong(binding: String? = null) {
+        RuntimeEnvironment.setFontScale(2f)
+        val long = WordTranslation(listOf(0), "significado ".repeat(60))
+        show(reading(sentences(3).map { it.copy(wordTranslations = listOf(long)) }).copy(binding = binding))
+        act(hasText("He gave it up 1."), "Look up a word")
+    }
+
+    private val words get() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+
+    private fun pixel(x: Float, y: Float) = compose.onRoot().captureToImage().toPixelMap()[(x * 2).toInt(), (y * 2).toInt()]
+
+    @Test
+    fun `a card with more words than fit shows it, and scrolls with the keyboard`() {
+        showLong()
+        val box = words.getUnclippedBoundsInRoot()
+        // Its mark is past the double barline, and starts at the top.
+        fun mark(y: Float) = pixel(box.right.value + 3.5f, y)
+        val ink = Color(0xFFD5E8E2)
+        assertEquals(ink, mark(box.top.value + 4))
+
+        repeat(20) { words.performKeyInput { pressKey(Key.PageDown) }; settle() }
+        words.assertIsFocused()
+        assertEquals(Color(0xFF5A1F2B), mark(box.top.value + 4))
+        assertEquals(ink, mark(box.bottom.value - 4))
+
+        repeat(20) { words.performKeyInput { pressKey(Key.PageUp) }; settle() }
+        assertEquals(ink, mark(box.top.value + 4))
+    }
+
+    @Test
+    fun `the outline of a woven card is outside its words`() {
+        show(reading(sentences(3)).copy(binding = "woven"))
+        act(hasText("He gave it up 1."), "Look up a word")
+
+        val box = words.getUnclippedBoundsInRoot()
+        val y = (box.top + box.bottom).value / 2
+        val ink = pixel(box.left.value - 4, y)
+        val ground = pixel(box.left.value - 10, y)
+        assertNotEquals(ground, ink)
+        // Where the first letters start, there is none.
+        assertEquals(ground, pixel(box.left.value - 1.5f, y))
+        assertEquals(ground, pixel(box.left.value + 1, box.top.value + 1))
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side what takes the focus is not behind the card`() {
+        show()
+        touch(1, he)
+        // Of those the page has on the screen, the last one is behind the card.
+        val low = (0..20).last { inSight(it) && sentence(it).getUnclippedBoundsInRoot().top < 350.dp }
+        val bottom = sentence(low).getUnclippedBoundsInRoot().bottom
+        assertTrue("$bottom over ${cardTop()}", bottom > cardTop())
+
+        sentence(low).performSemanticsAction(SemanticsActions.RequestFocus)
+        settle()
+
+        sentence(low).assertIsFocused()
+        assertTrue(sentence(low).getUnclippedBoundsInRoot().bottom <= cardTop() + 1.dp)
+    }
+
+    @Test
+    fun `a screen reader is told that the translation of a sentence is open`() {
+        show()
+        fun state(number: Int) = sentence(number).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        assertEquals("Being spoken" to null, state(0) to state(1))
+
+        act(hasText("He gave it up 1."), "Translate")
+        assertEquals("Being spoken" to "Translation shown", state(0) to state(1))
+        act(hasText("He gave it up 0."), "Translate")
+
+        assertEquals("Being spoken, Translation shown" to null, state(0) to state(1))
     }
 }
