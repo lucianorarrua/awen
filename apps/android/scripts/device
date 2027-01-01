@@ -681,9 +681,9 @@ def push_package():
     device.adb("push", path, "/sdcard/Download/", timeout=60)
 
 
-def pick_package():
+def pick_package(button="Import a book"):
     """Choose the test package in Android's file picker, wherever it opens."""
-    tap("Import a book")
+    tap(button)
     wait_for("the file picker", lambda: "documentsui" in focused_window())
     nodes = dump_screen()
     if find(nodes, PACKAGE) is None:
@@ -1054,8 +1054,17 @@ def files_of_book():
     return sum(int(line.split()[0]) for line in lines if "/chapters/" in line or "/cover." in line)
 
 
+def reading_position():
+    """The start of the sentence in which the last Book read is, where it goes on once its audio is another one."""
+    places = json.loads(device.shell(f"cat /data/data/{APP}/files/library/places.json"))["places"]
+    sentence = places[0]["positionMs"] // SENTENCE_MS
+    if sentence == 0:
+        raise Failure("The place is in the first sentence, which does not tell it from the start")
+    return sentence * SENTENCE_MS
+
+
 def deleting(evidence):
-    """A chapter while it plays and then the whole Book, from its page. It comes back with the place where it was."""
+    """A chapter while it plays and then the whole Book, from its page. Each comes back with the place where it was."""
     shot = evidence.shot
     tap("Play")
     expect_progress()
@@ -1095,6 +1104,18 @@ def deleting(evidence):
     open_app()
     wait_for("the Library", shows("Your chapter is not on this phone"))
     shot("deleted-chapter-list", "the app was killed since, and play on a headset did nothing")
+    place = reading_position()
+    pick_package("Your chapter is not on this phone")
+    tap(PACKAGE)
+    wait_for("the chapter imported", shows(f"{BOOK} was updated"))
+    tap("Close")
+    tap("Continue")
+    expect_played_from(place)
+    shot("chapter-again", f"the chapter imported again, from its sentence at {place} ms")
+    pause()
+    place = reading_position()
+    device.shell("input keyevent BACK")
+    wait_for("the Library", shows("Continue"))
     tap(BOOK)
     wait_for("the chapters", shows("Delete from this phone"))
     tap("Delete from this phone")
@@ -1115,6 +1136,8 @@ def deleting(evidence):
     tap("Close")
     tap("Continue")
     wait_for("the same chapter", playing_chapter(TONE))
+    expect_played_from(place)
+    evidence.log(f"the Book goes on from its sentence at {place} ms | {describe_state()}")
     pause()
 
 
