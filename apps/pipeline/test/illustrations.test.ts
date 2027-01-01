@@ -226,7 +226,7 @@ test("what is shown changes nothing of what is read", async () => {
   // A page with nothing but an image is a section of its own, as before.
   assert.equal(shown.sections[0]!.title, "Cover");
   assert.deepEqual(shown.sections.slice(1).map(read), plain.sections.map(read));
-  assert.deepEqual(shown.sections.slice(1).map(keyOf), plain.sections.map(keyOf));
+  assert.deepEqual(shown.sections.slice(1).map((section) => keyOf(section)), plain.sections.map((section) => keyOf(section)));
   assert.deepEqual(shown.sections.slice(1).map(layoutOf), [
     ["[image a]", "One", "[image b]", "Alice [formula x]sat [formula y]down. / She slept.[formula z]", "[image c]", "[image d]"],
     ["[image e]", "Two", "She [formula undefined]woke.", "[image f]"],

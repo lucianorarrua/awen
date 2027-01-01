@@ -350,6 +350,14 @@ export type WordTranslation = { words: number[]; translation: string; pronunciat
  */
 export type SavedTranslation = (ContextualTranslation & { tries?: number }) | { translation?: undefined; refused: boolean };
 
+/**
+ * What a person decided about a formula. `reading` is how it is read in full, and is empty when nobody knows. What is said is
+ * that, the notice that it is on screen, or nothing because it is not a formula.
+ */
+export type FormulaDecision = { reading: string; say: "reading" | "notice" | "nothing" };
+/** By what identifies each formula in its Book. */
+export type FormulaDecisions = Readonly<Record<string, FormulaDecision>>;
+
 /** Keeps what has been worked out and decided about each Book between runs, and how long work takes on this computer. */
 export interface Progress {
   saveBook(book: Book): Promise<void>;
