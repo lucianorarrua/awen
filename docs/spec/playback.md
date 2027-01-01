@@ -56,12 +56,12 @@ The rules that decide which sentence is spoken, where the voice is inside it, wh
 It stops the voice by itself after 10, 20, 30 or 45 minutes, or at the end of the chapter.
 
 - It counts real time, whatever the speed, and only while the voice speaks. Hear does not count.
-- It works with the phone locked and with the app closed while it plays. It goes when the system ends the app.
+- It works with the phone locked and with the app closed while it plays. It goes when the system ends the app, and when the chapter in the player is [deleted](library.md#deleting).
 - The minutes left are rounded up. Those to the end of the chapter are the ones the voice takes at its speed.
 - The voice fades out and ends at the chosen time: over the last 10 seconds, or the last 3 of a chapter. How loud it is depends only on the time left, so pausing, jumping back, or choosing another timer never leaves it low. Once it stopped it is whole again.
 - At the end of the chapter, the chapter counts as heard and the next one waits paused at its start, when it is on the phone. A timer of minutes goes on into the next chapter. One for the end of the chapter is for the chapter the voice is in, also after the reader skips or goes to another.
 - After it ends, Sleep is at "Off" again.
-- **A notice** says that the timer ended, also when the app is opened again the next morning. It leads back to the sentence where the timer was set, unless the voice is still there or that sentence is not on the phone any more. It stays until something is played, or until Sleep is set again, also to "Off". Two ways of starting the voice keep it: "Continue" in the Library, and closing what was looked up. Pausing keeps it too. A screen reader says it once, also when it comes back after something else took its place.
+- **A notice** says that the timer ended, also when the app is opened again the next morning. It leads back to the sentence where the timer was set, unless the voice is still there or that sentence is not on the phone any more. It stays until something is played, until Sleep is set again, also to "Off", or until the chapter where the timer was set is [deleted](library.md#deleting). Two ways of starting the voice keep it: "Continue" in the Library, and closing what was looked up. Pausing keeps it too. A screen reader says it once, also when it comes back after something else took its place.
 
 The rules for the time left, the real time that a piece of audio takes at a speed, and the sound are in [`cases/sleep-timer.json`](cases/sleep-timer.json). Every reader runs them as tests. In each case the timer `choose` is set with `chapterMs` of audio left in the chapter, at `speed`, which is 1 when it is not there. Then the voice speaks for the `ms` of `play`, is paused for those of `wait`, or jumps back those of `back` in the audio. At the end `volume` goes from 0 to 1.
 

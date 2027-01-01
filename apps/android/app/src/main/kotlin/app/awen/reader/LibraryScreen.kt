@@ -545,7 +545,7 @@ private fun Dock(
     }
 }
 
-/** In the list the author is not in sight, so the edition goes with the title. */
+/** The edition as it follows other words, or nothing when no other Book has the same title and authors. */
 @Composable
 internal fun editionAfter(book: Book): String = book.edition?.let { " · " + stringResource(R.string.edition, it) }.orEmpty()
 

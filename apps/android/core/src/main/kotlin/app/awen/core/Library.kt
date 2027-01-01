@@ -173,8 +173,8 @@ class Library(
     // Parsed once: the screen lists the Books every few seconds, on the main thread.
     private val parsed = mutableMapOf<String, Record>()
 
-    // The length of each file, for the same reason.
-    private val sizes = mutableMapOf<File, Long>()
+    // Measured once for each record, for the same reason.
+    private val sizes = mutableMapOf<String, Sizes>()
 
     // Newest first.
     private var places: List<Place>
@@ -193,9 +193,8 @@ class Library(
     fun books(): List<Book> {
         val records = records()
         val editions = editions(records)
-        val read = places.withIndex().associate { (i, place) -> place.book to i }
         return records
-            .sortedWith(compareBy<Record> { read[it.fingerprint] ?: read.size }.thenBy { it.order })
+            .sortedWith(compareBy<Record> { record -> placeIn(record)?.let(places::indexOf) ?: places.size }.thenBy { it.order })
             .map { bookOf(it, editions[it.fingerprint]) }
     }
 
@@ -299,12 +298,13 @@ class Library(
     @Synchronized
     fun delete(fingerprint: String, start: Int? = null, later: (() -> Unit) -> Unit = { it() }): Boolean {
         val record = record(fingerprint) ?: return false
-        val here = record.contents.filter { it.chapter != null }
-        val section = here.find { it.start == start }
-        if (start != null && section == null) return false
+        // What is asked before is worked out here again, by the same rule.
+        val deletion = book(fingerprint)?.deletion(start) ?: return false
         val before = places
         settlePlace(record)
-        val leftover = if (section == null || here.size == 1) takeOut(fingerprint) else takeOut(record, section)
+        val leftover = deletion.chapter.let { chapter ->
+            if (chapter == null) takeOut(fingerprint) else takeOut(record, record.contents.first { it.start == chapter.start })
+        }
         if (leftover == null) {
             places = before
             return false
@@ -333,7 +333,6 @@ class Library(
         }
         parsed[record.fingerprint] = next
         val files = (record.files - next.files).map { File(book, it) }
-        sizes -= files.toSet()
         return {
             // Only its own, one by one: an import can be adding others.
             for (file in files) {
@@ -347,22 +346,25 @@ class Library(
     /** Takes a whole Book out of the Library, and returns what removes its files. Null when that cannot be done. */
     private fun takeOut(fingerprint: String): (() -> Unit)? {
         val book = File(folder, fingerprint)
-        val gone = File(staging, UUID.randomUUID().toString())
-        val moved = try {
-            staging.mkdirs()
+        val name = UUID.randomUUID().toString()
+        fun movedTo(gone: File): File? = try {
+            gone.parentFile!!.mkdirs()
             moveStored(book, gone)
-            true
+            gone
         } catch (_: IOException) {
-            false
+            null
         }
-        // With no room even for that: without its record it is no Book, and nothing else may come to its folder meanwhile.
-        if (!moved) {
+        var gone = movedTo(File(staging, name))
+        if (gone == null) {
+            // With no room for the other folder. Without its record it is no Book, so it can wait beside the rest.
             if (!File(book, RECORD).delete()) return null
-            book.deleteRecursively()
+            gone = movedTo(File(folder, name))
+            // Nothing may be in its place when it is imported again.
+            if (gone == null) book.deleteRecursively()
         }
         parsed -= fingerprint
-        sizes.keys.removeAll { it.startsWith(book) }
-        return { gone.deleteRecursively() }
+        sizes -= fingerprint
+        return { gone?.deleteRecursively() }
     }
 
     /** Keeps with the place how far it is into its chapter, which could not be told without the chapter. */
@@ -457,14 +459,14 @@ class Library(
         runningFile.delete()
     }
 
-    /** Removes what an import that did not finish left behind. Not to be called during an import. */
+    /** Removes what an import or a deletion that did not finish left behind. Not to be called during an import. */
     @Synchronized
     fun cleanUp() {
         staging.deleteRecursively()
         for (book in folder.listFiles().orEmpty().filter { it.isDirectory }) {
             val record = record(book.name)
-            // Only a Book whose first import did not finish has no record. One whose record cannot
-            // be read is left alone.
+            // A folder with no record is a first import that did not finish, or a Book that was being deleted.
+            // One whose record cannot be read is left alone.
             if (record != null && record.contents.any { it.chapter != null }) {
                 prune(book, record)
             } else if (record != null || !File(book, RECORD).exists()) {
@@ -602,7 +604,8 @@ class Library(
     private fun bookOf(record: Record, edition: Int?): Book {
         val book = File(folder, record.fingerprint)
         val sections = record.contents.filter { it.narrated }
-        val place = places.find { it.book == record.fingerprint }
+        val place = placeIn(record)
+        val sizes = sizesOf(record)
         val current = sections.indexOfFirst { it.start == place?.chapter }
         val positionMs = if (current < 0) 0 else sections[current].chapter?.let { reached(place!!, it, book) } ?: 0
         val words = sections.sumOf { it.words.toLong() }
@@ -624,7 +627,7 @@ class Library(
                 state,
                 if (state == ChapterState.CURRENT) positionMs else 0,
                 chapter?.translationLanguage,
-                chapter?.files.orEmpty().sumOf { sizeOf(File(book, it)) },
+                sizes.chapters[section.start] ?: 0,
             )
         }
         return Book(
@@ -636,11 +639,10 @@ class Library(
             record.cover?.let { File(book, it) },
             chapters,
             percentHeard = if (words == 0L) 0 else (heard * 100 / words).toInt(),
-            // A place in a chapter that the Book does not list is none to go on from.
-            read = current >= 0,
+            read = place != null,
             edition = edition,
             coverDim = record.coverDim,
-            bytes = record.files.sumOf { sizeOf(File(book, it)) },
+            bytes = sizes.whole,
         )
     }
 
@@ -664,7 +666,20 @@ class Library(
         }
     }
 
-    private fun sizeOf(file: File): Long = sizes.getOrPut(file) { file.length() }
+    /** The reading position of a Book. One in a chapter that it does not list counts as none. */
+    private fun placeIn(record: Record): Place? =
+        places.find { it.book == record.fingerprint }?.takeIf { place -> record.contents.any { it.narrated && it.start == place.chapter } }
+
+    /** The space that the files of [record] take: those of each chapter, by where it starts, and all of them. */
+    private class Sizes(val record: Record, val chapters: Map<Int, Long>, val whole: Long)
+
+    private fun sizesOf(record: Record): Sizes {
+        sizes[record.fingerprint]?.takeIf { it.record === record }?.let { return it }
+        val book = File(folder, record.fingerprint)
+        val lengths = record.files.associateWith { File(book, it).length() }
+        val chapters = record.contents.associate { section -> section.start to section.chapter?.files.orEmpty().sumOf(lengths::getValue) }
+        return Sizes(record, chapters, lengths.values.sum()).also { sizes[record.fingerprint] = it }
+    }
 
     private var lastRead: Pair<File, List<Sentence>>? = null
 

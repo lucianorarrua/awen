@@ -428,10 +428,15 @@ class LibraryTest {
         val next = Library(temp)
         assertEquals(library.books(), next.books())
 
-        assertTrue(next.delete(fingerprint))
+        var free = {}
+        assertTrue(next.delete(fingerprint) { free = it })
         assertEquals(emptyList(), next.books())
         assertEquals(emptyList(), Library(temp).books())
+        // Nothing is in the way of importing it again, and removing the files is left for later here too.
         assertTrue(!File(temp, fingerprint).exists())
+        assertTrue(space() > 0)
+        free()
+        assertEquals(0, space())
     }
 
     @Test

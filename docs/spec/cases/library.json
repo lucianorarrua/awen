@@ -236,13 +236,18 @@
     "name": "a place in a chapter that a deleted Book does not list any more, once it is back, counts as none",
     "steps": [
       { "do": "import", "book": "a", "chapters": [10, 20] },
+      { "do": "import", "book": "b", "chapters": [10] },
+      { "do": "reach", "book": "b", "chapter": 10, "ms": 5000 },
       { "do": "reach", "book": "a", "chapter": 10, "ms": 5000 },
       { "do": "delete", "book": "a" },
       { "do": "import", "book": "a", "chapters": [20], "contents": [20, 30] },
       { "do": "delete", "book": "a", "question": { "whole": true, "keepsPlace": false } },
       { "do": "import", "book": "a", "chapters": [20], "contents": [20, 30] }
     ],
-    "books": [{ "book": "a", "title": "Title a", "heard": 0, "chapters": ["20 unheard", "30 missing"], "continue": { "chapter": 20, "ms": 0 } }]
+    "books": [
+      { "book": "b", "title": "Title b", "heard": 16, "chapters": ["10 current", "20 missing", "30 missing"] },
+      { "book": "a", "title": "Title a", "heard": 0, "chapters": ["20 unheard", "30 missing"], "continue": { "chapter": 20, "ms": 0 } }
+    ]
   },
   {
     "name": "a deleted Book is not in the Library, and the other one with its title has no edition any more",
