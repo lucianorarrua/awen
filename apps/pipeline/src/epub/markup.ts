@@ -83,3 +83,6 @@ export function wrappedIn(svg: Element): string | undefined {
   }
   return image && (image.attribs.href ?? image.attribs["xlink:href"]);
 }
+
+/** Whether an address names something outside the book, such as `https:`, or carries it, as `data:` does. */
+export const hasScheme = (href: string): boolean => /^[a-z][a-z\d+.-]*:/i.test(href);

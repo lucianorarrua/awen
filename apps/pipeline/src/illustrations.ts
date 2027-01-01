@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Book, Section } from "./book.ts";
+import type { Book, Inside, Section } from "./book.ts";
 import { IMAGES_VERSION, sizeOf } from "./images.ts";
 import { UnusableImage, type BookContent, type ChapterFile, type Formula, type Illustration, type Line, type Picture, type PrepareImage, type Progress, type SavedImage, type Script, type Table } from "./ports.ts";
 
@@ -12,7 +12,7 @@ const SMALLEST_EM = 16;
 
 type ImageInFile = { image: string; width: number; height: number; formula?: true; drawing?: true; pixelsPerEm?: number; description?: string };
 type Caption = { caption?: string; captionScripts?: Script[] };
-export type BlockInFile = ({ type: "image" } & ImageInFile & Caption) | ({ type: "table"; rows: Table["rows"] } & Caption) | ({ type: "formula" } & Line);
+export type BlockInFile = ({ type: "image" } & ImageInFile & Caption) | ({ type: "table"; rows: Table["rows"] } & Caption) | ({ type: "formula" } & Line & Caption);
 export type SentenceExtras = { scripts?: Script[]; images?: ({ offset: number } & ImageInFile)[]; formulas?: ({ offset: number } & Line)[] };
 
 /** What a chapter shows besides what it says, as a Book Package carries it. */
@@ -47,9 +47,9 @@ type Job = {
 export async function illustrating({ book, chapters, image, prepare, progress, onProgress }: Job): Promise<Illustrated> {
   const leftOut: LeftOut[] = [];
   const made = new Map<Section, ChapterIllustrations>();
-  const pictures = chapters.flatMap((chapter) => inOrder(chapter).filter((shown) => shown.type === "image"));
+  const pictures = chapters.flatMap((chapter) => allShown(chapter).filter((shown) => shown.type === "image"));
   const pixelsPerEm = pictures.length ? await textSize(book.sections, image) : undefined;
-  const ready = new Map<string, Promise<(SavedImage & { key: string }) | UnusableImage>>();
+  const ready = new Map<string, Promise<SavedImage | UnusableImage>>();
   let [bytes, done] = [0, 0];
 
   const prepared = (source: string, formula: boolean) => {
@@ -73,12 +73,12 @@ export async function illustrating({ book, chapters, image, prepare, progress, o
       if (source === undefined) return leave("a drawing", "it is not an image in a file, or is an SVG drawing");
       const found = await prepared(source, formula);
       if (found instanceof UnusableImage) return leave(source, found.message);
-      let path = paths.get(found.key);
+      let path = paths.get(found.hash);
       if (!path) {
         if (bytes + found.bytes > MOST_BYTES) return leave(source, `the images of this package would take over ${MOST_BYTES / 1e6} MB`);
         bytes += found.bytes;
         path = `images/${chapter.start}-${files.length + 1}.${found.type}`;
-        paths.set(found.key, path);
+        paths.set(found.hash, path);
         files.push({ path, read: found.read });
       }
       return {
@@ -100,7 +100,7 @@ export async function illustrating({ book, chapters, image, prepare, progress, o
         if (shown.type === "table") block = { type: "table", ...captionOf(shown), rows: shown.rows };
         else if (shown.type === "formula") {
           const line = write(shown);
-          block = line && { type: "formula", ...line };
+          block = line && { type: "formula", ...line, ...captionOf(shown) };
         } else {
           const packed = await pack(shown, false);
           block = packed && { type: "image", ...packed, ...captionOf(shown) };
@@ -129,9 +129,7 @@ export async function illustrating({ book, chapters, image, prepare, progress, o
   return { of: (chapter) => made.get(chapter), leftOut, bytes };
 }
 
-const captionOf = ({ caption }: Picture | Table): Caption => ({ ...(caption && { caption: caption.text }), ...(caption?.scripts && { captionScripts: caption.scripts }) });
-
-type Inside = Section["illustrations"]["inside"] extends ReadonlyMap<number, infer Value> ? Value : never;
+const captionOf = ({ caption }: Illustration): Caption => ({ ...(caption && { caption: caption.text }), ...(caption?.scripts && { captionScripts: caption.scripts }) });
 
 /** Goes through what a chapter shows in the order it is seen, which is the one its files are numbered in. */
 async function eachInOrder(chapter: Section, onBetween: (before: number, shown: Illustration) => Promise<void>, onSentence: (at: number, inside: Inside) => Promise<void>): Promise<void> {
@@ -147,19 +145,19 @@ async function eachInOrder(chapter: Section, onBetween: (before: number, shown: 
 }
 
 /** Everything that a section shows, in no order that matters. */
-const inOrder = ({ illustrations: { inside, between } }: Section): Illustration[] => [...between.map(({ shown }) => shown), ...inside.values().flatMap(({ shown }) => shown.map((one) => one.shown))];
+const allShown = ({ illustrations: { inside, between } }: Section): Illustration[] => [...between.map(({ shown }) => shown), ...inside.values().flatMap(({ shown }) => shown.map((one) => one.shown))];
 
 /** An image as it goes in a package, from an earlier run when there is one. What is wrong with it is an answer too, so that it is not tried again. */
-async function prepareOnce(fingerprint: string, source: string, formula: boolean, { image, prepare, progress }: Pick<Job, "image" | "prepare" | "progress">): Promise<(SavedImage & { key: string }) | UnusableImage> {
+async function prepareOnce(fingerprint: string, source: string, formula: boolean, { image, prepare, progress }: Pick<Job, "image" | "prepare" | "progress">): Promise<SavedImage | UnusableImage> {
   try {
     const original = await image(source);
     const key = createHash("sha256").update(`${IMAGES_VERSION} ${formula} `).update(original.data).digest("hex");
     const saved = await progress.loadImage(fingerprint, key);
-    if (saved) return { ...saved, key };
+    if (saved) return saved;
     await progress.saveImage(fingerprint, key, await prepare(original, formula));
     const again = await progress.loadImage(fingerprint, key);
     if (!again) throw new Error("an image that was just saved is not there");
-    return { ...again, key };
+    return again;
   } catch (error) {
     if (error instanceof UnusableImage) return error;
     throw error;

@@ -83,7 +83,7 @@ Each image is prepared once, by what is in its file and whether it is a formula,
 - **Ink on a plain ground.** An image is a drawing (`drawing`) when it is a formula, when at least 20% of it is transparent, or when less than 12% of it has middle tones: a luminance between 0.2 and 0.85, seen over white. A shaded drawing has more, and counts as a photograph.
 - **Margins.** A drawing loses the margins where nothing can be seen over white. Without that, a formula that was drawn in the middle of an empty column would be as wide as the column.
 - **Size.** One that is longer than 4,096 pixels on a side is made smaller.
-- **Everything else** is carried byte by byte. What was trimmed or made smaller is written again as PNG, or as JPEG for an opaque photograph. Of a moving image only the first picture counts.
+- **Everything else** is carried byte by byte. What was trimmed or made smaller is written again as PNG, or as JPEG for an opaque photograph. Of a GIF that moves only the first picture counts.
 
 `pixelsPerEm` is an assumption about the Book, since no file says it. It is the median height of all the images inside its sentences divided by 1.2, which is how tall books usually show them. In a Book with none, it is the median width of its formulas, with their margins, divided by 24, which is about how many em wide a column is. It is never under 16. It comes from the whole Book, so it does not depend on which chapters are generated, and an image that was made smaller has its own in proportion.
 
@@ -91,9 +91,9 @@ An image is used once in each chapter however many times it is there, and is not
 
 These are left out, with their caption, and never stop a chapter:
 
-- an image that is not in the EPUB, is damaged or blank, or is not JPEG, PNG, GIF or WebP. What is on the web is never downloaded
+- an image that is not in the EPUB, is blank, is not JPEG, PNG, GIF or WebP, or that `ffmpeg` cannot open, such as a damaged one or a WebP that moves. One that is cut short and still opens is carried as it is. What is on the web is never downloaded
 - one of over 20 MB, over 50 million pixels or over 20,000 pixels on a side
-- those after the first 500 MB of a package
+- one that would take the images of the package over 500 MB
 - an SVG drawing, and a formula written as text that [cannot be a line](book-text.md#images-tables-and-formulas)
 
 They are in the report. They do not count as something left to do, because another run would leave them out too.

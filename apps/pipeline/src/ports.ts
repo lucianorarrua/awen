@@ -65,7 +65,7 @@ export type Table = { type: "table"; rows: { cells: Cell[] }[]; caption?: Line }
 /** `columns` and `rows` are how many it takes, when more than one. */
 export type Cell = Line & { header?: true; columns?: number; rows?: number };
 /** A formula written as text. Without a line, `unsupported` says what keeps it from being one. */
-export type Formula = { type: "formula" } & ({ line: Line; unsupported?: undefined } | { line?: undefined; unsupported: string });
+export type Formula = { type: "formula"; caption?: Line } & ({ line: Line; unsupported?: undefined } | { line?: undefined; unsupported: string });
 
 /** How many things a section has that are not read aloud. */
 export type Unread = Record<UnreadKind, number>;
@@ -208,7 +208,7 @@ export type ImageDetails = {
   scale: number;
 };
 /** An image that was prepared before. */
-export type SavedImage = ImageDetails & { type: Image["type"]; bytes: number; read(): Promise<Buffer> };
+export type SavedImage = ImageDetails & { type: Image["type"]; bytes: number; /** Of what is in it, so that two that came out the same are known. */ hash: string; read(): Promise<Buffer> };
 /** Makes an image ready to be shown on the phone. Rejects with `UnusableImage` when it cannot be. */
 export type PrepareImage = (image: Image, formula: boolean) => Promise<PreparedImage>;
 

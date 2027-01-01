@@ -82,19 +82,19 @@ Images are not text, and captions, data tables and `math` are silent. None of th
 
 - **In a block with sentences**, an image or a `math` goes inside the sentence that holds its point, by how many characters of that sentence come before it. Between two sentences it goes at the start of the next one. After the last one it goes at the end of that one.
 - **Anywhere else** it goes between two blocks.
-- **In a `figure`**, every image goes between blocks, whatever text is beside it, and the caption (`figcaption`) goes with the last one that is not inside the caption itself. A table in a figure takes the caption in the same way. When the last one of a figure already has the caption of a figure inside it, the two captions are joined.
+- **In a `figure`**, every image goes between blocks, whatever text is beside it, before that text when it is written before all of it, and after it otherwise. The caption (`figcaption`) goes with the last thing that the figure shows between blocks: an image, a table or a `math`. What is inside the caption does not take it. When the last one of a figure already has the caption of a figure inside it, the two captions are joined.
 - **A data table** goes between blocks, with its `caption`. Images in its cells go between blocks too, after it. A table inside a cell is shown as the text of that cell. A table that only places text on the page is read as text.
 - **Raised and lowered text** (`sup`, `sub`) keeps its characters in the text and says which they are. One inside another counts as part of the outer one.
 
-These are not shown: images with `role="presentation"`, and anything in a footnote or in the mark that calls it. An empty `alt` does not mean that an image is decoration, because many books leave all of them empty.
+These are not shown: images with `role="presentation"`, images in an `object`, the numbers of printed pages, and anything in a footnote or in the mark that calls it. An empty `alt` does not mean that an image is decoration, because many books leave all of them empty.
 
 An image is a **formula** when it is not in a `figure` or a data table, and any of these is true:
 
 - the file says so, with `role="math"` or `data-tex`
 - its class, or that of its block, has "math", "formula", "equation" or a word that starts with "equ", other than "equal"
-- there is text to read in its block
+- its block has something else written in it, other than silent text
 
-A `math` element is shown with the image it names (`altimg`), if any. Otherwise it is written as a line of text, when it only has identifiers, numbers, operators, text, rows, subscripts, superscripts, fractions and roots, and no subscript or superscript inside another. In a caption or a cell it goes where it is in the text. A fraction is written as a/b, with brackets where it would be read as something else without them, and a root as √. Any other, such as a matrix or a sum with limits above and below, is left out.
+A `math` element is shown with the image it names (`altimg`), if any. Otherwise it is written as a line of text, when it only has identifiers, numbers, operators, text, rows, subscripts, superscripts, fractions and roots, and no subscript or superscript inside another. In a caption or a cell it goes where it is in the text. A fraction is written as a/b, and a root as √, both with brackets where they would be read as something else without them. Things that would be read as one are written with a space between them. Any other, such as a matrix or a sum with limits above and below, is left out.
 
 An SVG drawing that only holds a JPEG, PNG, GIF or WebP image is shown as that image. Any other is left out, because an EPUB is not trusted and an SVG can carry programs and links.
 

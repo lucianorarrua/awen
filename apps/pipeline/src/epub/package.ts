@@ -3,7 +3,7 @@ import type { ChildNode, Document, Element, ParentNode } from "domhandler";
 import { DomHandler, Parser, type ParserOptions } from "htmlparser2";
 import { UnreadableBook, UnusableImage, type Image } from "../ports.ts";
 import type { Archive } from "./archive.ts";
-import { childElements, cleanText, elements, findAll, nameOf, textOf, typesOf, wrappedIn } from "./markup.ts";
+import { childElements, cleanText, elements, findAll, hasScheme, nameOf, textOf, typesOf, wrappedIn } from "./markup.ts";
 
 /** A place inside the EPUB. An empty `id` is the start of the page. */
 export type Target = { page: string; id: string };
@@ -192,7 +192,7 @@ export async function readPackage(archive: Archive): Promise<Package> {
     // Not worth refusing the book for, as the same would be in one of its pages.
     const svg = await archive.read(path).then((text) => text && findAll(parse(path, text, XML), "svg")[0]).catch(() => undefined);
     const wrapped = svg && wrappedIn(svg);
-    if (!wrapped || /^[a-z][a-z\d+.-]*:/i.test(wrapped)) throw new UnusableImage(svg ? "it is an SVG drawing" : "it is missing or damaged");
+    if (!wrapped || hasScheme(wrapped)) throw new UnusableImage(svg ? "it is an SVG drawing" : "it is missing or damaged");
     return archive.readImage(resolve(path, wrapped).page);
   };
   return {

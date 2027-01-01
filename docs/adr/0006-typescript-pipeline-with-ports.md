@@ -2,7 +2,7 @@
 
 The pipeline is a TypeScript command-line program built as ports and adapters, so that a voice, a language model or an input format can be swapped without touching the rest. Speech and alignment models run as external programs behind their adapters; any Python they need stays inside that adapter. Under narrate, the speech model only says one text in one voice: caching, levelling and pauses are the same for any model and stay outside its adapter.
 
-Ports are named for what the pipeline needs, not for the technology: read the book, narrate, hear back what was narrated, find each word in the audio, translate, read formulas aloud, work out who is speaking, choose voices, and keep progress. The four that use a language model share one connection but stay separate ports, so one can move to another provider alone.
+Ports are named for what the pipeline needs, not for the technology: read the book, narrate, hear back what was narrated, find each word in the audio, translate, read formulas aloud, work out who is speaking, choose voices, and keep progress. The four that use a language model share one connection but stay separate ports, so one can move to another provider alone. Two functions that run `ffmpeg` are handed in the same way: one writes the audio, and one prepares the images that chapters show.
 
 ## Considered Options
 

@@ -1,7 +1,7 @@
 import { hasChildren, isTag, isText, type ChildNode, type Element } from "domhandler";
 import { countWords, joinLines, lineOf, readableText, visibleCharacters } from "../book.ts";
 import { isOpening, leavesOutNested, narrateByName, plain } from "../names.ts";
-import { UNREAD_KINDS, type Illustration, type Line, type Picture, type Run, type SectionContent, type Table } from "../ports.ts";
+import { UNREAD_KINDS, type Formula, type Illustration, type Picture, type Run, type SectionContent } from "../ports.ts";
 import { formulaOf, isFormulaImage, mathRuns, pictureOf, scriptOf, shownText, tableOf } from "./illustrations.ts";
 import { blockOf, childElements, cleanText, elements, holds, holdsBlocks, holdsText, isBlock, nameOf, rowsOf, textOf, typesOf } from "./markup.ts";
 import { findNotes, isSingleNote } from "./notes.ts";
@@ -72,16 +72,18 @@ export function splitSections(book: Package): SectionContent[] {
   return joinDrafts(draftSections(book), book).map(({ title, narrate, blocks, between, unread }) => ({ title, narrate, blocks, between, unread }));
 }
 
+/** A `figure`, with the last thing shown in it, which takes its caption. */
+type Figure = { last?: Illustration; caption: Run[] };
+
 /** What the walk knows from the elements that hold the one it is at. */
 type Inherited = {
   silent: boolean;
   declared: boolean | undefined;
   link: boolean;
   script: Run["script"];
-  /** The `figure` around it, with the last picture or table in it, which takes its caption. */
-  figure: { last?: Picture | Table; caption?: Line } | undefined;
-  /** The data table or the caption around it, which is shown as one thing. */
-  within: "table" | "caption" | undefined;
+  figure: Figure | undefined;
+  /** What is around it and is shown as one thing. */
+  within: "table" | "caption" | "math" | undefined;
   /** In a footnote or in what calls it, which are not shown. */
   hidden: boolean;
 };
@@ -109,11 +111,11 @@ function draftSections(book: Package): Draft[] {
   const notes = findNotes(book);
   const called = new Set(notes.marks.values());
   const counted = new Set<Element>();
-  const isLeftOut = (element: Element): boolean => SKIPPED.has(nameOf(element)) || notes.marks.has(element) || notes.bodies.has(element);
+  const isLeftOut = (element: Element): boolean => SKIPPED.has(nameOf(element)) || isPageNumber(element) || notes.marks.has(element) || notes.bodies.has(element);
   const drafts: Draft[] = [];
   let runs: Run[] = [];
-  /** The images among the runs. Whether they are formulas is known once their block is complete. */
-  let waiting: { element: Element; picture: Picture }[] = [];
+  /** What is shown among the runs. Where it goes, and which images are formulas, is known once their block is complete. */
+  let waiting = new Map<Picture | Formula, { /** Of an image. */ element?: Element; figure: Figure | undefined }>();
   let heading = false;
 
   const current = (): Draft => drafts.at(-1)!;
@@ -128,17 +130,35 @@ function draftSections(book: Package): Draft[] {
   };
   const show = (shown: Illustration) => current().between.push({ before: current().blocks.length, shown });
   const flush = () => {
-    const around = waiting.length && runs.some(({ text, silent }) => !silent && cleanText(text)) ? "text" : "alone";
-    for (const { element, picture } of waiting) {
-      picture.formula = isFormulaImage(element, around);
-      current().unread[picture.formula ? "formulas" : "images"]++;
+    const after: Illustration[] = [];
+    if (waiting.size) {
+      const isRead = ({ text, silent }: Run) => !silent && cleanText(text) !== "";
+      const hasText = runs.some(isRead);
+      let begun = false;
+      runs = runs.filter((run) => {
+        const { shown } = run;
+        begun ||= isRead(run);
+        if (!shown) return true;
+        const { element, figure } = waiting.get(shown)!;
+        if (shown.type === "image" && element) {
+          shown.formula = isFormulaImage(element, figure ? "figure" : hasText ? "text" : "alone");
+          current().unread[shown.formula ? "formulas" : "images"]++;
+        }
+        // Only what shares its block with text stays in it, and an image of a figure not even then.
+        if (hasText && !(figure && shown.type === "image")) return true;
+        if (figure) figure.last = shown;
+        if (begun) after.push(shown);
+        else show(shown);
+        return false;
+      });
+      waiting = new Map();
     }
-    waiting = [];
     // What is only shown never makes a block, or it would change where sections start.
     if (runs.some((run) => run.text.trim())) {
       if (!current().blocks.length) current().startsWithHeading = heading;
       current().blocks.push(runs);
-    } else for (const { shown } of runs) if (shown) show(shown);
+    }
+    after.forEach(show);
     runs = [];
   };
   const open = (page: Page, start: Partial<Draft>) => {
@@ -205,12 +225,11 @@ function draftSections(book: Package): Draft[] {
       else if ((name === "img" || name === "svg") && node.attribs.role !== "presentation") {
         const picture = pictureOf(node, page.path);
         if (inherited.hidden) unread[isFormulaImage(node, "alone") ? "formulas" : "images"]++;
-        else if (inherited.figure || inherited.within) {
+        else if (inherited.within) {
           unread.images++;
-          show(picture);
-          if (!inherited.within) inherited.figure!.last = picture;
+          if (inherited.within !== "math") show(picture);
         } else {
-          waiting.push({ element: node, picture });
+          waiting.set(picture, { element: node, figure: inherited.figure });
           runs.push({ text: "", silent: false, shown: picture });
         }
       }
@@ -229,32 +248,38 @@ function draftSections(book: Package): Draft[] {
       }
       const silent = inherited.silent || dataTable || isNote || note !== undefined || isSilent(node);
       const hidden = inherited.hidden || isNote || note !== undefined;
-      const figure: Inherited["figure"] = name === "figure" ? {} : inherited.figure;
+      const figure: Inherited["figure"] = name === "figure" ? { caption: [] } : inherited.figure;
       let within = inherited.within;
       if (!hidden && within) {
         // What could be written is in the text of the cell or of the caption.
-        if (name === "math" && !mathRuns(node).length) show(formulaOf(node, page.path));
+        if (name === "math" && within !== "math" && !mathRuns(node).length) show(formulaOf(node, page.path));
       } else if (!hidden && dataTable) {
         const table = tableOf(node, isLeftOut);
         show(table);
         if (figure) figure.last = table;
         within = "table";
       } else if (!hidden && name === "figcaption" && figure) {
-        const caption = lineOf(shownText(node, isLeftOut));
-        if (caption) figure.caption = figure.caption ? joinLines(figure.caption, caption) : caption;
+        for (const run of shownText(node, isLeftOut)) figure.caption.push(run);
+        figure.caption.push({ text: " ", silent: false });
         within = "caption";
-      } else if (!hidden && name === "math") runs.push({ text: "", silent: false, shown: formulaOf(node, page.path) });
+      } else if (!hidden && name === "math") {
+        const shown = formulaOf(node, page.path);
+        waiting.set(shown, { figure });
+        runs.push({ text: "", silent: false, shown });
+      }
       const link = name === "a" && Boolean(node.attribs.href) && !/^[a-z]+:/i.test(node.attribs.href!);
       if (link) {
         current().links.count++;
         // Links often have nothing between them, and would count as one word.
         current().links.text += " ";
       }
+      if (name === "math") within = "math";
       if (rank) heading = true;
       for (const child of node.children) walk(child, { silent, declared, link: inherited.link || link, script: inherited.script ?? scriptOf(node), figure, within, hidden });
       if (block) flush();
       if (name === "figure" && figure?.last) {
-        const { last, caption } = figure;
+        const { last } = figure;
+        const caption = lineOf(figure.caption);
         if (caption) last.caption = last.caption ? joinLines(last.caption, caption) : caption;
         if (inherited.figure) inherited.figure.last = last;
       }
@@ -272,7 +297,10 @@ function draftSections(book: Package): Draft[] {
 
 /** Text that belongs to the Book but makes no sense read aloud. */
 const isSilent = (element: Element): boolean =>
-  ["math", "figcaption"].includes(nameOf(element)) || typesOf(element).includes("pagebreak") || /(^|\s)pagenum(\s|$)/i.test(element.attribs.class ?? "");
+  ["math", "figcaption"].includes(nameOf(element)) || isPageNumber(element);
+
+/** Where a page of the printed edition starts. */
+const isPageNumber = (element: Element): boolean => typesOf(element).includes("pagebreak") || /(^|\s)pagenum(\s|$)/i.test(element.attribs.class ?? "");
 
 /** Tables are also used to place text on the page: those have one column, or hold headings. */
 function isDataTable(table: Element): boolean {

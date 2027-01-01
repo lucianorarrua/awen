@@ -49,6 +49,16 @@ const CASES: [what: string, math: string, line: string][] = [
   ["a root of one thing", el("sqrt", x), "√x"],
   ["a root with its index", el("root", x, `<mn>3</mn>`), "^{3}√x"],
   ["what programs add", `<semantics><mrow>${x}</mrow><annotation encoding="tex">\\x</annotation></semantics>`, "x"],
+  ["two things apart", `${x}${o("=")}${one}<mspace width="2em"/>${a}${o("=")}${two}`, "x = 1 a = 2"],
+  ["two things apart by text", `${x}${o("=")}${one}<mtext>&#xa0;&#xa0;</mtext>${a}${o("=")}${two}`, "x = 1 a = 2"],
+  ["a number that multiplies a power of another", `${two}${o("&#x2062;")}${el("sup", "<mn>10</mn>", two)}`, "2 10^{2}"],
+  ["a number that multiplies a root with an index", `${two}${el("root", x, one)}`, "2 ^{1}√x"],
+  ["a power of a power", el("sup", el("sup", x, two), one), "(x^{2})^{1}"],
+  ["a power of a root", el("sup", el("sqrt", x), two), "(√x)^{2}"],
+  ["a root that multiplies", `${el("sqrt", x)}${a}`, "√x a"],
+  ["a mixed number", `${two}${o("&#x2064;")}${el("frac", one, two)}`, "2 + 1/2"],
+  ["a sign that is a word", `${x}${o("and")}${a}`, "x and a"],
+  ["a fraction with a thin line", `<mfrac linethickness="0.5px">${n}${two}</mfrac>`, "n/2"],
   ["a matrix", "<mtable><mtr><mtd/></mtr></mtable>", "(it has mtable)"],
   ["limits above and below", el("underover", o("∑"), a, b), "(it has munderover)"],
   ["a script inside another", el("sup", x, el("sup", a, two)), "(it has a script inside another)"],
@@ -81,6 +91,9 @@ test("reads a page full of formulas, scripts and figures without slowing down", 
   const many = (html: string) => html.repeat(20_000);
   const shown = await shownIn(`<p>${many(`A<sup>b</sup> <math>${x}</math> <img src="a.png"/> `)}</p><figure>${many('<img src="a.png"/>')}</figure><table>${many("<tr><td>a</td><td>b</td></tr>")}</table>`);
   assert.equal(shown.length, 60_001);
+  assert.equal((await shownIn(`<p>One.</p><figure><img src="a.png"/>${many("<figcaption>a</figcaption>")}</figure>`)).length, 1);
+  assert.equal((await shownIn(`<p>One.</p><div class="${"a ".repeat(200_000)}">${many('<img src="a.png"/>')}</div>`)).length, 20_000);
+  assert.equal((await shownIn(`<p>One.</p>${"<math>".repeat(400)}${many(x)}${"</math>".repeat(400)}`)).length, 1);
   const nested = 400;
   assert.equal((await shownIn(`<p>One.</p>${"<figure><img src='a.png'/>".repeat(nested)}${"<figcaption>a</figcaption></figure>".repeat(nested)}`)).length, nested);
 });

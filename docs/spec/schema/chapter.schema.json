@@ -16,7 +16,7 @@
           { "if": { "properties": { "type": { "const": "text" } } }, "then": { "$ref": "#/$defs/textBlock" } },
           { "if": { "properties": { "type": { "const": "image" } } }, "then": { "$ref": "#/$defs/imageBlock" } },
           { "if": { "properties": { "type": { "const": "table" } } }, "then": { "$ref": "#/$defs/tableBlock" } },
-          { "if": { "properties": { "type": { "const": "formula" } } }, "then": { "$ref": "#/$defs/line" } }
+          { "if": { "properties": { "type": { "const": "formula" } } }, "then": { "$ref": "#/$defs/formulaBlock" } }
         ]
       }
     }
@@ -66,6 +66,15 @@
             "properties": { "cells": { "type": "array", "items": { "$ref": "#/$defs/cell" } } }
           }
         }
+      }
+    },
+    "formulaBlock": {
+      "description": "A formula between two paragraphs.",
+      "type": "object",
+      "$ref": "#/$defs/line",
+      "properties": {
+        "caption": { "type": "string", "minLength": 1 },
+        "captionScripts": { "$ref": "#/$defs/scripts" }
       }
     },
     "cell": {

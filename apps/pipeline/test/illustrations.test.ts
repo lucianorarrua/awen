@@ -85,6 +85,31 @@ test("a figure keeps its images together, and its caption goes with the last", a
   }
 });
 
+test("what a figure shows stays in order with its text, and a formula takes its caption too", async () => {
+  const x = "<math><mi>x</mi></math>";
+  assert.deepEqual(layoutOf(await sectionOf(`<figure>Before. ${img("a")} After.</figure>`)), ["Before. / After.", "[image a]"]);
+  assert.deepEqual(layoutOf(await sectionOf(`<p>One.</p><figure>${img("a")} After.</figure>`)), ["One.", "[image a]", "After."]);
+  assert.deepEqual(layoutOf(await sectionOf(`<p>One.</p><figure><div>${x}${img("a")}</div></figure>`)), ["One.", "[x]", "[image a]"]);
+  for (const math of [x, '<math altimg="art/a.png"><mtable/></math>']) {
+    const { illustrations } = await sectionOf(`<p>One.</p><figure>${math}<figcaption>Why</figcaption></figure>`);
+    assert.deepEqual(illustrations.between.map(({ shown }) => shown.caption), [{ text: "Why" }]);
+  }
+});
+
+test("the number of a printed page is not in a caption or a cell", async () => {
+  const number = '<span class="pagenum">77</span>';
+  const { illustrations } = await sectionOf(`<p>One.</p><table><caption>Si${number}zes</caption><tr><td>x${number}</td><td>y</td></tr></table>`);
+  assert.deepEqual(illustrations.between[0]!.shown, { type: "table", caption: { text: "Sizes" }, rows: [{ cells: [{ text: "x" }, { text: "y" }] }] });
+});
+
+test("a table is in the order it is seen, and no cell goes past its head", async () => {
+  const row = (name: string, attributes = "") => `<tr><td ${attributes}>${name}</td><td>1</td></tr>`;
+  const { illustrations } = await sectionOf(`<p>One.</p><table><thead>${row("head", 'rowspan="0"')}</thead><tfoot>${row("foot")}</tfoot><tbody>${row("a")}${row("b", 'rowspan="9"')}</tbody></table>`);
+  const [{ shown }] = illustrations.between as [(typeof illustrations.between)[0]];
+  assert.ok(shown.type === "table");
+  assert.deepEqual(shown.rows.map(({ cells }) => [cells[0]!.text, cells[0]!.rows]), [["head", undefined], ["a", undefined], ["b", undefined], ["foot", undefined]]);
+});
+
 test("a figure inside another keeps its caption, and the last one takes both", async () => {
   const inner = (name: string) => `<figure>${img(name)}<figcaption>${name}<sub>1</sub></figcaption></figure>`;
   const { illustrations } = await sectionOf(`<p>One.</p><figure>${inner("a")}${inner("b")}<figcaption>Both <sub>2</sub></figcaption></figure>`);
@@ -222,6 +247,12 @@ test("a package has its images, each once in its chapter, with their size", asyn
   assert.deepEqual(files.get(`images/${two}-1.png`), PHOTO);
 });
 
+test("an image that comes out the same as a formula and as an image is there once", async () => {
+  const { files, chapters } = await packaged({ pages: { "1.xhtml": `<p>Let ${img("drawing")} be.</p>${img("drawing")}<figure><math><mi>x</mi></math><figcaption>Why</figcaption></figure>` }, files: art });
+  assert.deepEqual([...files.keys()].filter((name) => name.startsWith("images/")), ["images/0-1.png"]);
+  assert.deepEqual(chapters[0]!.blocks.at(-1), { type: "formula", text: "x", caption: "Why" });
+});
+
 test("images are prepared once, and added without narrating again", async () => {
   const { data, again } = await packaged(BOOK);
   const [folder] = await readdir(join(data, "books"));
@@ -304,7 +335,7 @@ test("the list of sections counts formulas that are images", async () => {
 
 test("a package stops taking images at 500 MB, and counts each file once for each chapter", async () => {
   const book = await bookOf({ pages: { "1.xhtml": `<h1>One</h1>${img("a")}${img("a")}${img("b")}`, "2.xhtml": `<h1>Two</h1>${img("a")}${img("c")}` } });
-  const progress = { loadImage: async () => ({ width: 1, height: 1, drawing: false, scale: 1, type: "jpg", bytes: 200_000_000, read: async () => PHOTO }) } as unknown as Progress;
+  const progress = { loadImage: async (_: string, hash: string) => ({ width: 1, height: 1, drawing: false, scale: 1, type: "jpg", bytes: 200_000_000, hash, read: async () => PHOTO }) } as unknown as Progress;
   const image = async (source: string) => ({ data: Buffer.from(source), type: "png" }) as const;
   const { bytes, leftOut, of } = await illustrating({ book, chapters: book.sections, image, prepare: () => assert.fail("they were prepared before"), progress });
   assert.equal(bytes, 400_000_000);

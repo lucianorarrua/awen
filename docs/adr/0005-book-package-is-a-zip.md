@@ -1,6 +1,6 @@
 # A Book Package is a ZIP with our own layout
 
-The pipeline hands a book to the reader as `.awen` files: an ordinary ZIP holding a versioned JSON index, text, translations, cover and one audio file per chapter. Every package carries the whole book's details and table of contents, plus one or more chapters. A complete book is just the package that has them all, so there is one format and one way to import it. Importing adds the book if it is new, adds missing chapters, and replaces those already there.
+The pipeline hands a book to the reader as `.awen` files: an ordinary ZIP holding a versioned JSON index, text, translations, cover, images and one audio file per chapter. Every package carries the whole book's details and table of contents, plus one or more chapters. A complete book is just the package that has them all, so there is one format and one way to import it. Importing adds the book if it is new, adds missing chapters, and replaces those already there.
 
 ## Considered Options
 

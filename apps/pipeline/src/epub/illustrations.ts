@@ -2,7 +2,7 @@ import { hasChildren, isTag, isText, type ChildNode, type Element, type ParentNo
 import { lineOf } from "../book.ts";
 import type { Cell, Formula, Picture, Run, Table } from "../ports.ts";
 import { formulaRuns, UnsupportedMath } from "./math.ts";
-import { blockOf, childElements, cleanText, isBlock, nameOf, rowsOf, textOf, wrappedIn } from "./markup.ts";
+import { blockOf, childElements, cleanText, hasScheme, isBlock, nameOf, rowsOf, textOf, wrappedIn } from "./markup.ts";
 import { resolve } from "./package.ts";
 
 /** Where an image is: in a block with text to read, in one without, or where none is taken for a formula. */
@@ -20,8 +20,16 @@ export function isFormulaImage(image: Element, around: Surroundings): boolean {
   if (around === "figure" || around === "table") return false;
   if (around === "text" || isMarkedFormula(image)) return true;
   const block = blockOf(image);
+  return hasFormulaClass(image) || (block !== undefined && hasFormulaClass(block));
+}
+
+/** Worked out once, because many images can share one block. */
+const formulaClasses = new WeakMap<Element, boolean>();
+function hasFormulaClass(element: Element): boolean {
+  let has = formulaClasses.get(element);
   // The class of a whole page says nothing about one image in it.
-  return [image, block].some((element) => element && nameOf(element) !== "body" && FORMULA_CLASS.test(element.attribs.class ?? ""));
+  if (has === undefined) formulaClasses.set(element, (has = nameOf(element) !== "body" && FORMULA_CLASS.test(element.attribs.class ?? "")));
+  return has;
 }
 
 /** An `img` or an `svg`, whose page is at a path. What `formula` says is settled later, by `isFormulaImage`. */
@@ -38,7 +46,7 @@ function picture(page: string, href: string | undefined, description = ""): Pict
 }
 
 /** What is on the web or written in the page itself is not a file of the book: its name is kept to say so. */
-const sourceOf = (page: string, href: string): string => (/^[a-z][a-z\d+.-]*:/i.test(href) ? href : resolve(page, href).page);
+const sourceOf = (page: string, href: string): string => (hasScheme(href) ? href : resolve(page, href).page);
 
 /** A `math` element: the image that stands for it, or else a line of text. */
 export function formulaOf(math: Element, page: string): Picture | Formula {
@@ -63,7 +71,7 @@ export function shownText(root: Element, isLeftOut: (element: Element) => boolea
     const name = nameOf(node);
     // A row that is not in a table of its own is a row of the table that the cell is in.
     if (isLeftOut(node) || (name === "tr" && !nested)) return;
-    if (name === "math") return void runs.push(...mathRuns(node).map((run) => ({ ...run, ...(script && { script }) })));
+    if (name === "math") return mathRuns(node).forEach((run) => void runs.push({ ...run, ...(script && { script }) }));
     const apart = isBlock(node) || name === "br";
     if (apart) add(" ", undefined);
     for (const child of node.children) walk(child, script ?? scriptOf(node), nested || name === "table");
@@ -94,15 +102,22 @@ const MOST_COLUMNS = 1_000;
 
 /** A table with data, as it is shown. Its images are not in it. */
 export function tableOf(element: Element, isLeftOut: (element: Element) => boolean): Table {
-  const rows = rowsOf(element).map((row) => ({ cells: childElements(row).filter((cell) => ["td", "th"].includes(nameOf(cell)) && !isLeftOut(cell)).map((cell) => cellOf(cell, row, isLeftOut)) }));
-  // Those that reach past the last row end there.
-  rows.forEach(({ cells }, i) => {
-    for (const cell of cells) {
+  // The head goes first and the foot last, wherever they are written.
+  const placeOf = (row: Element) => (isNamed(row.parent, "thead") ? 0 : isNamed(row.parent, "tfoot") ? 2 : 1);
+  const found = rowsOf(element).toSorted((a, b) => placeOf(a) - placeOf(b));
+  const rows = found.map((row) => ({ cells: childElements(row).filter((cell) => ["td", "th"].includes(nameOf(cell)) && !isLeftOut(cell)).map((cell) => cellOf(cell, row, isLeftOut)) }));
+  // A cell reaches at most to the last row of its head, body or foot.
+  const left = new Map<ParentNode | null, number>();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const { parent } = found[i]!;
+    const rest = (left.get(parent) ?? 0) + 1;
+    left.set(parent, rest);
+    for (const cell of rows[i]!.cells) {
       if (cell.rows === undefined) continue;
-      cell.rows = Math.min(cell.rows || Infinity, rows.length - i);
+      cell.rows = Math.min(cell.rows || Infinity, rest);
       if (cell.rows < 2) delete cell.rows;
     }
-  });
+  }
   const title = childElements(element).find((child) => nameOf(child) === "caption");
   const caption = title && lineOf(shownText(title, isLeftOut));
   return { type: "table", rows, ...(caption && { caption }) };

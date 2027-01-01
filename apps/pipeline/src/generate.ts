@@ -107,7 +107,8 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   });
 
   const { toSay, work } = await maker.expect([...toNarrate], finished);
-  // Before anything that takes long, so that what cannot be shown is known, and how much room the rest takes.
+  if (translation.left.length) await cleaningUp(() => translator.close(), () => translator.check());
+  // Before the chapters, so that how much room their images take is known.
   const illustrated = await illustrating({
     book,
     chapters,
@@ -120,7 +121,6 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   });
   const asking: Work = { by: translator.id, usual: USUAL.translating };
   await progress.checkSpace(toSay * ROOM.passages, { folder: dirname(output), bytes: chapters.reduce((sum, { words }) => sum + words, 0) * ROOM.packages + illustrated.bytes });
-  if (translation.left.length) await cleaningUp(() => translator.close(), () => translator.check());
 
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
   warnAboutOthers(chosen, narrated, chapters, stdout);
