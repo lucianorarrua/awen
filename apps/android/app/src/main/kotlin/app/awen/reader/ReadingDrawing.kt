@@ -38,6 +38,13 @@ internal class Icon(data: String, val solid: Boolean = false) {
         // The rest come from Lucide (ISC license).
         val REPEAT = Icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5")
         val TRANSLATE = Icon("M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6")
+        val SPEAKER = Icon(
+            "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416" +
+                "a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z",
+        )
+
+        /** The waves of the sound that leaves the speaker. */
+        val WAVES = listOf(Icon("M16 9a5 5 0 0 1 0 6"), Icon("M19.364 18.364a9 9 0 0 0 0-12.728"))
         val UP = Icon("M12 19V5M5 12l7-7 7 7")
         val DOWN = Icon("M12 5v14M19 12l-7 7-7-7")
         val BACK = Icon("M19 12H5M12 19l-7-7 7-7")

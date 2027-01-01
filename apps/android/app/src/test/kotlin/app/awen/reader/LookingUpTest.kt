@@ -1,0 +1,543 @@
+package app.awen.reader
+
+import android.content.ComponentName
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
+import app.awen.core.After
+import app.awen.core.Sentence
+import app.awen.core.Word
+import app.awen.core.WordTranslation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+
+/** Looking up a word or a sentence on the reading screen. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h800dp-xhdpi")
+class LookingUpTest {
+    /** Zero is a phone with animations removed. */
+    private val motion = object : MotionDurationScale {
+        override var scaleFactor by mutableFloatStateOf(1f)
+    }
+    private val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(effectContext = motion))
+
+    private val activity = object : ExternalResource() {
+        override fun before() {
+            val app = RuntimeEnvironment.getApplication()
+            shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        }
+    }
+
+    @get:Rule
+    val rules: TestRule = RuleChain.outerRule(activity).around(compose)
+
+    private val player = FakePlayer()
+
+    /** The one that says a word again. */
+    private val wordPlayer = FakePlayer()
+    private var left = false
+
+    /** "He gave it up 3." for each, 2 seconds long, with "gave … up" as an expression and nothing for "it". */
+    private fun sentences(count: Int) = (0 until count).map { i ->
+        val at = i * 2_000L
+        val spans = listOf(0 to 2, 3 to 7, 8 to 10, 11 to 13)
+        Sentence(
+            at = i * 20,
+            text = "He gave it up $i.",
+            startMs = at,
+            endMs = at + 2_000,
+            words = spans.mapIndexed { w, (from, to) -> Word(from, to, at + w * 400, at + w * 400 + 300) },
+            translation = "Se dio por vencido $i.",
+            wordTranslations = listOf(WordTranslation(listOf(0), "él", "hi"), WordTranslation(listOf(1, 3), "se dio por vencido", "ɡeɪv ʌp")),
+        )
+    }
+
+    private fun reading(sentences: List<Sentence>) =
+        Reading("awen:a/0", "One", "1-a", "A Book", "en", null, sentences.size * 2_000L, listOf(sentences), After.End, File("/0.opus"), "es")
+
+    private var shown by mutableStateOf(reading(sentences(40)))
+    private val restoration = StateRestorationTester(compose)
+
+    private fun show(reading: Reading = shown) {
+        shown = reading
+        restoration.setContent {
+            ReadingScreen(player, { id -> shown.takeIf { it.id == id } }, shown, { left = true }, {}, { wordPlayer })
+        }
+        settle()
+    }
+
+    private fun settle() {
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+    }
+
+    private fun sentence(number: Int) = compose.onNode(hasText("He gave it up $number."))
+
+    private fun translation(number: Int) = compose.onNode(hasText("Se dio por vencido $number."))
+
+    /** What the card says, which is one element. */
+    private fun card(says: String) = compose.onNode(hasText(says))
+
+    private fun cards() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+        .fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text }
+
+    /** Touches a place of a sentence, in dp from the left of the screen and the top of its words. */
+    private fun touch(number: Int, x: Int, y: Int = 26) {
+        sentence(number).performTouchInput { click(Offset(x.dp.toPx(), y.dp.toPx())) }
+        settle()
+    }
+
+    // In the first line, from the left: "He", "gave", "it", "up".
+    private val he = 72
+    private val gave = 105
+    private val it = 139
+    private val up = 160
+
+    private fun rightMargin(number: Int) {
+        sentence(number).performTouchInput { click(centerRight.copy(x = width - 4f)) }
+        settle()
+    }
+
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+    }
+
+    private val expression = "gave … up: se dio por vencido"
+
+    @Test
+    fun `a word stops the voice and opens its card, and touching elsewhere closes it and goes on`() {
+        player.playing = true
+        show()
+
+        touch(1, he)
+
+        card("He: él").assertIsDisplayed()
+        assertFalse(player.playing)
+        // Above the first sentence there is only the title.
+        compose.onRoot().performTouchInput { click(Offset(180.dp.toPx(), 40.dp.toPx())) }
+        settle()
+        assertEquals(emptyList<String>(), cards())
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `any word of an expression opens all of it, and the same one closes it`() {
+        show()
+
+        touch(1, gave)
+        card(expression).assertIsDisplayed()
+        touch(1, he)
+        card("He: él").assertIsDisplayed()
+        touch(1, up)
+        card(expression).assertIsDisplayed()
+        touch(1, gave)
+
+        assertEquals(emptyList<String>(), cards())
+        // It was paused, so it stays so.
+        assertFalse(player.playing)
+    }
+
+    @Test
+    fun `a touch beside a word counts for it, unless there is a card to close`() {
+        show()
+
+        touch(1, 220)
+        assertEquals(emptyList<String>(), cards())
+        // Above the letters.
+        touch(1, he, y = 4)
+        card("He: él").assertIsDisplayed()
+        touch(1, he, y = 4)
+        assertEquals(emptyList<String>(), cards())
+    }
+
+    @Test
+    fun `a word with no meaning of its own says so, and leads to its sentence without the voice going on`() {
+        player.playing = true
+        show()
+
+        touch(1, it)
+        card("it: No meaning of its own here").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Translate the sentence")).performClick()
+        settle()
+
+        translation(1).assertIsDisplayed()
+        assertEquals(emptyList<String>(), cards())
+        assertFalse(player.playing)
+        rightMargin(1)
+        translation(1).assertDoesNotExist()
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `words that were not translated say so, and one with nothing to offer does not respond`() {
+        val plain = sentences(4).map { it.copy(wordTranslations = null) }
+        val silent = plain[2].copy(words = plain[2].words.map { it.copy(startMs = null, endMs = null) })
+        player.playing = true
+        show(reading(listOf(plain[0], plain[1], silent, silent.copy(at = 60, text = plain[3].text, startMs = 6_000, translation = null))))
+
+        touch(3, he)
+        assertEquals(emptyList<String>(), cards())
+        assertTrue(player.playing)
+        touch(2, he)
+        card("He: This word is not translated").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Hear: He")).assertDoesNotExist()
+        compose.onNode(hasContentDescription("Translate the sentence")).assertIsDisplayed()
+        touch(1, he)
+        compose.onNode(hasContentDescription("Hear: He")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a word is heard where the Narrator says it, and the place of the voice stays`() {
+        player.position = 700
+        show()
+        touch(1, gave)
+
+        compose.onNode(hasContentDescription("Hear: gave … up")).performClick()
+        settle()
+
+        val piece = wordPlayer.item!!.clippingConfiguration
+        assertEquals(2_400L to 3_500L, piece.startPositionMs to piece.endPositionMs)
+        assertEquals("/0.opus", wordPlayer.item!!.localConfiguration!!.uri.path)
+        assertTrue(wordPlayer.playing)
+        assertEquals(700L, player.position)
+        assertFalse(player.playing)
+        back()
+        assertFalse(wordPlayer.playing)
+    }
+
+    @Test
+    fun `the right margin shows and hides the translation, one at a time`() {
+        player.playing = true
+        show()
+
+        rightMargin(2)
+        translation(2).assertIsDisplayed()
+        assertFalse(player.playing)
+        val top = sentence(4).getUnclippedBoundsInRoot().top
+        rightMargin(4)
+        translation(2).assertDoesNotExist()
+        translation(4).assertIsDisplayed()
+        // The one above closed, and the page has nowhere to go up to: it only stays where it can.
+        assertTrue(sentence(4).getUnclippedBoundsInRoot().top <= top)
+        rightMargin(4)
+        translation(4).assertDoesNotExist()
+
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `the sentence that is touched stays where it is while another closes above it`() {
+        player.position = 40_000
+        show()
+        rightMargin(20)
+        val top = sentence(22).getUnclippedBoundsInRoot().top.value
+
+        compose.mainClock.autoAdvance = false
+        sentence(22).performTouchInput { click(centerRight.copy(x = width - 4f)) }
+        repeat(20) {
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(top, sentence(22).getUnclippedBoundsInRoot().top.value, 0.6f)
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun `without a translation the right margin is part of the page`() {
+        show(reading(sentences(6).map { if (it.at == 40) it.copy(translation = null) else it }))
+        touch(1, he)
+
+        rightMargin(2)
+
+        assertEquals(emptyList<String>(), cards())
+        compose.onAllNodes(hasText("Se dio por vencido", substring = true)).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+    }
+
+    @Test
+    fun `with a card open a margin whose icon is out of sight only closes it`() {
+        player.playing = true
+        show()
+
+        touch(1, he)
+        rightMargin(3)
+        assertEquals(emptyList<String>(), cards())
+        translation(3).assertDoesNotExist()
+        assertTrue(player.playing)
+
+        touch(1, he)
+        sentence(3).performTouchInput { click(centerLeft.copy(x = 2f)) }
+        settle()
+        assertTrue(player.playing)
+        assertEquals(0L, player.position)
+
+        // The spoken sentence shows its icons, so its margin does what it says.
+        touch(1, he)
+        rightMargin(0)
+        translation(0).assertIsDisplayed()
+    }
+
+    @Test
+    fun `looking something up does not bring the top bar, which a pause does`() {
+        player.playing = true
+        show()
+        val bar = hasContentDescription("Library")
+
+        touch(1, he)
+        compose.onNode(bar).assertDoesNotExist()
+        rightMargin(0)
+        compose.onNode(bar).assertDoesNotExist()
+        back()
+
+        compose.onNode(hasContentDescription("Pause")).performClick()
+        settle()
+        touch(1, he)
+        compose.onNode(bar).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Back closes the card, then the translation`() {
+        player.playing = true
+        show()
+        rightMargin(1)
+        touch(1, he)
+
+        back()
+        assertEquals(emptyList<String>(), cards())
+        translation(1).assertIsDisplayed()
+        assertFalse(player.playing)
+        back()
+
+        translation(1).assertDoesNotExist()
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `a voice started from outside closes what is open, and it is not started again`() {
+        player.playing = true
+        show()
+        rightMargin(1)
+        touch(1, he)
+
+        player.change { playing = true }
+        settle()
+        assertEquals(emptyList<String>(), cards())
+        translation(1).assertDoesNotExist()
+
+        player.change { playing = false }
+        settle()
+        touch(1, he)
+        back()
+        assertFalse(player.playing)
+    }
+
+    @Test
+    fun `play and a jump close the card and speak`() {
+        show()
+        touch(1, he)
+        compose.onNode(hasContentDescription("Play")).performClick()
+        settle()
+        assertEquals(emptyList<String>(), cards())
+        assertTrue(player.playing)
+
+        rightMargin(1)
+        compose.onNode(hasText("Repeat")).performClick()
+        settle()
+        translation(1).assertDoesNotExist()
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `the time of the way back does not run under a card`() {
+        show()
+        val way = hasText("Back to where you were")
+        sentence(4).performTouchInput { click(centerLeft.copy(x = 2f)) }
+        settle()
+        compose.onNode(way).assertIsDisplayed()
+
+        touch(4, he)
+        compose.onNode(way).assertDoesNotExist()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        settle()
+        back()
+
+        compose.onNode(way).assertIsDisplayed()
+    }
+
+    private fun cardTop() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).getUnclippedBoundsInRoot().top
+
+    @Test
+    fun `the page moves up when the card would cover the word`() {
+        show()
+        // The last one that can be touched over the dock.
+        val last = (1..20).last { compose.onAllNodes(hasText("He gave it up $it.")).fetchSemanticsNodes().isNotEmpty() && sentence(it).getUnclippedBoundsInRoot().bottom < 690.dp }
+
+        touch(last, he)
+
+        assertTrue(sentence(last).getUnclippedBoundsInRoot().bottom <= cardTop())
+    }
+
+    @Test
+    fun `with the largest text and a long expression the word that was touched stays in sight`() {
+        RuntimeEnvironment.setFontScale(2f)
+        val text = "He " + "slowly and ".repeat(40) + "left it."
+        val words = Regex("[a-z]+", RegexOption.IGNORE_CASE).findAll(text).map { Word(it.range.first, it.range.last + 1) }.toList()
+        val all = WordTranslation(words.indices.toList(), "significado ".repeat(60))
+        show(reading(listOf(Sentence(0, text, 0, 40_000, words, null, listOf(all)))).copy(durationMs = 40_000))
+        val node = compose.onNode(hasText(text))
+        val y = 640f
+
+        val before = node.getUnclippedBoundsInRoot().top.value
+        compose.onRoot().performTouchInput { click(Offset(100.dp.toPx(), y.dp.toPx())) }
+        settle()
+
+        val now = y + node.getUnclippedBoundsInRoot().top.value - before
+        assertTrue("$now under ${cardTop()}", now + 20 < cardTop().value)
+        assertTrue("$now", now > 0)
+    }
+
+    @Test
+    fun `it is all still open after a rotation, and the voice goes on once it is closed`() {
+        player.playing = true
+        show()
+        rightMargin(1)
+        touch(1, gave)
+
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+
+        card(expression).assertIsDisplayed()
+        translation(1).assertIsDisplayed()
+        back()
+        back()
+        assertTrue(player.playing)
+    }
+
+    @Test
+    fun `a chapter whose text was replaced has nothing open`() {
+        player.playing = true
+        show()
+        rightMargin(1)
+        touch(1, gave)
+
+        compose.runOnIdle { shown = reading(sentences(40).map { it.copy(endMs = it.endMs - 1) }) }
+        settle()
+
+        assertEquals(emptyList<String>(), cards())
+        translation(1).assertDoesNotExist()
+        assertFalse(player.playing)
+    }
+
+    private fun act(node: SemanticsMatcher, name: String) {
+        val action = compose.onNode(node).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == name }
+        compose.runOnIdle { action.action() }
+        settle()
+    }
+
+    private fun actions(node: SemanticsMatcher) =
+        compose.onNode(node).fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
+
+    @Test
+    fun `a screen reader looks up a word from its sentence, and goes from one to another`() {
+        player.playing = true
+        show()
+        val sentence = hasText("He gave it up 1.")
+        assertEquals(listOf("Play from here", "Translate", "Look up a word"), actions(sentence))
+
+        act(sentence, "Look up a word")
+        card("He: él").assertIsFocused()
+        assertEquals(listOf("Next word", "Close"), actions(hasText("He: él")))
+        act(hasText("He: él"), "Next word")
+        card(expression).assertIsDisplayed()
+        act(hasText(expression), "Next word")
+        assertEquals(listOf("Previous word", "Close"), actions(hasText("it: No meaning of its own here")))
+        act(hasText("it: No meaning of its own here"), "Close")
+
+        assertEquals(emptyList<String>(), cards())
+        sentence(1).assertIsFocused()
+        assertTrue(player.playing)
+        act(sentence, "Translate")
+        translation(1).assertIsDisplayed()
+        act(sentence, "Hide the translation")
+        translation(1).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with a keyboard a word is looked up from its sentence`() {
+        show()
+        sentence(1).performSemanticsAction(SemanticsActions.RequestFocus)
+        settle()
+
+        sentence(1).performKeyInput { pressKey(Key.Enter) }
+        settle()
+        card("He: él").assertIsFocused()
+        card("He: él").performKeyInput { pressKey(Key.DirectionRight) }
+        settle()
+        card(expression).assertIsFocused()
+        back()
+
+        sentence(1).assertIsFocused()
+    }
+
+    @Test
+    fun `with animations removed a translation is there at once`() {
+        motion.scaleFactor = 0f
+        show()
+
+        sentence(1).performTouchInput { click(centerRight.copy(x = width - 4f)) }
+        compose.mainClock.advanceTimeBy(50)
+
+        translation(1).assertIsDisplayed()
+        assertTrue(translation(1).getUnclippedBoundsInRoot().let { it.bottom - it.top } > 20.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side the card does not cover the word either`() {
+        show()
+
+        touch(2, he)
+
+        assertTrue(sentence(2).getUnclippedBoundsInRoot().bottom <= cardTop())
+    }
+}

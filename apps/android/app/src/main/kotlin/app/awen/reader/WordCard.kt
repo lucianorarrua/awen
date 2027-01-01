@@ -1,0 +1,321 @@
+package app.awen.reader
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.focused
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.requestFocus
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
+import app.awen.core.Lookup
+import app.awen.core.Meaning
+
+/** How the card looks where it is. */
+internal class CardLook(
+    /** Of the reading text, which that of the card goes with. */
+    val textSize: Dp,
+    /** The controls go under the words. */
+    val large: Boolean,
+    /** Null in the ruled Binding. */
+    val edges: Edges?,
+    /** What the words take up to. More than that scrolls inside. */
+    val wordsHeight: Dp,
+    /** Those of the system beside it, which its color fills. */
+    val insets: WindowInsets,
+)
+
+internal class CardActions(
+    /** Null when there is nothing to hear. */
+    val hear: (() -> Unit)?,
+    /** Null when the sentence is not offered. */
+    val sentence: (() -> Unit)?,
+    /** To the next word, or with -1 to the previous one. Null when there is none. */
+    val step: (Int) -> (() -> Unit)?,
+    val close: () -> Unit,
+)
+
+/**
+ * What a word, or the expression it belongs to, means where it was touched. It has no meaning to show when the word has
+ * none of its own, and says so. [takesFocus] when it was opened with no touch.
+ */
+@Composable
+internal fun WordCard(
+    lookup: Lookup,
+    language: String,
+    translationLanguage: String?,
+    look: CardLook,
+    sounding: Boolean,
+    takesFocus: Boolean,
+    actions: CardActions,
+    modifier: Modifier,
+) {
+    val palette = LocalPalette.current
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(APPEAR_MS)) }
+    val woven = look.edges != null
+    val frame = modifier
+        // Without a layer of its own, which would cut the edge that is over its top.
+        .graphicsLayer {
+            alpha = appear.value
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+        .drawBehind { cardGround(palette, look.edges) }
+        // What falls beside its controls does not go through to the page.
+        .pointerInput(Unit) {}
+        .windowInsetsPadding(look.insets)
+        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
+    val words: @Composable (Modifier) -> Unit = {
+        CardWords(lookup, language, translationLanguage, look, takesFocus, actions, it)
+    }
+    val keys: @Composable (Modifier) -> Unit = { place ->
+        val ink = if (woven) palette.voiceInk else palette.dockInk
+        Row(place, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            actions.hear?.let { hear ->
+                val waves = waves(sounding)
+                CardKey(stringResource(R.string.hear), stringResource(R.string.hear_word, lookup.text), ink, hear) {
+                    icon(Icon.SPEAKER, ink, Offset.Zero, size.width)
+                    Icon.WAVES.forEachIndexed { i, wave -> icon(wave, ink.copy(alpha = waves[i].value), Offset.Zero, size.width) }
+                }
+            }
+            actions.sentence?.let { sentence ->
+                CardKey(stringResource(R.string.whole_sentence), stringResource(R.string.translate_sentence), ink, sentence) {
+                    icon(Icon.TRANSLATE, ink, Offset.Zero, size.width)
+                }
+            }
+        }
+    }
+    if (look.large) {
+        Column(frame, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            words(Modifier.fillMaxWidth())
+            keys(Modifier.align(Alignment.End))
+        }
+    } else {
+        Row(frame, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            words(Modifier.weight(1f))
+            keys(Modifier)
+        }
+    }
+}
+
+@Composable
+private fun CardWords(
+    lookup: Lookup,
+    language: String,
+    translationLanguage: String?,
+    look: CardLook,
+    takesFocus: Boolean,
+    actions: CardActions,
+    modifier: Modifier,
+) {
+    val palette = LocalPalette.current
+    val meaning = lookup.meaning
+    val noMeaning = stringResource(R.string.no_meaning)
+    val notTranslated = stringResource(R.string.not_translated)
+    val says = when (meaning) {
+        is Meaning.Here -> meaning.translation
+        Meaning.None -> noMeaning
+        Meaning.NotTranslated -> notTranslated
+    }
+    val translated = translationLanguage?.takeIf { meaning is Meaning.Here }
+    val size = with(LocalDensity.current) { min(maxOf(17.sp.toDp(), look.textSize * 0.7f), 26.dp).toSp() }
+    val style = TextStyle(fontFamily = Besley, fontSize = size, lineHeight = 1.4.em, color = palette.voiceInk)
+
+    val next = stringResource(R.string.next_word)
+    val previous = stringResource(R.string.previous_word)
+    val close = stringResource(R.string.close)
+    val spoken = remember(lookup, says, language, translated) {
+        buildAnnotatedString {
+            withStyle(inLanguage(language)) { append(lookup.text) }
+            append(": ")
+            withStyle(inLanguage(translated)) { append(says) }
+        }
+    }
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (takesFocus) focus.requestFocus() }
+    val scroll = rememberScrollState()
+    LaunchedEffect(lookup) { scroll.scrollTo(0) }
+    Column(
+        modifier
+            .clearAndSetSemantics {
+                text = spoken
+                liveRegion = LiveRegionMode.Polite
+                focused = isFocused
+                requestFocus { focus.requestFocus() }
+                customActions = listOf(1 to next, -1 to previous).mapNotNull { (way, name) ->
+                    actions.step(way)?.let { step -> CustomAccessibilityAction(name) { step(); true } }
+                } + CustomAccessibilityAction(close) { actions.close(); true }
+            }
+            .onKeyEvent { event ->
+                val way = when (event.key) {
+                    Key.DirectionRight -> 1
+                    Key.DirectionLeft -> -1
+                    else -> return@onKeyEvent false
+                }
+                // At the last word the key still does nothing else, so that the focus does not leave by surprise.
+                if (event.type == KeyEventType.KeyDown) actions.step(way)?.invoke()
+                true
+            }
+            .focusRequester(focus)
+            .focusable(interactionSource = source)
+            .drawWithContent {
+                if (look.edges == null) bar(palette)
+                drawContent()
+                scrollMark(scroll, palette.voiceQuiet)
+                if (isFocused) focusOutline(palette.voiceInk, Offset.Zero, this.size, inside = 1.dp)
+            }
+            .then(if (look.edges == null) Modifier.padding(start = 14.dp, end = 17.dp, top = 10.dp, bottom = 10.dp) else Modifier)
+            .heightIn(max = look.wordsHeight)
+            .verticalScroll(scroll),
+    ) {
+        BasicText(
+            buildAnnotatedString {
+                withStyle(inLanguage(language).copy(fontSize = 1.1765.em, fontWeight = FontWeight.SemiBold)) { append(lookup.text) }
+                (meaning as? Meaning.Here)?.pronunciation?.let { sound ->
+                    append("  ")
+                    // It goes to a line of its own rather than being split between two.
+                    val whole = sound.replace(' ', '\u00a0')
+                    withStyle(SpanStyle(fontFamily = Phonetic, fontSize = 0.8824.em)) { append("/$whole/") }
+                }
+            },
+            style = style,
+        )
+        BasicText(
+            AnnotatedString(says),
+            Modifier.padding(top = 2.dp),
+            style = style.copy(
+                fontStyle = if (meaning is Meaning.Here) FontStyle.Italic else FontStyle.Normal,
+                localeList = translated?.let { LocaleList(it) },
+            ),
+        )
+    }
+}
+
+internal fun inLanguage(language: String?) = SpanStyle(localeList = language?.let { LocaleList(it) })
+
+@Composable
+private fun CardKey(label: String, says: String, ink: Color, onClick: () -> Unit, drawing: DrawScope.() -> Unit) {
+    Column(
+        Modifier.widthIn(min = 68.dp).heightIn(min = 64.dp).press(ink, onClick = onClick).semantics { contentDescription = says },
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.size(24.dp).drawBehind(drawing))
+        Text(label, Modifier.clearAndSetSemantics {}, color = ink, style = chrome(13f, 16f), maxLines = 1)
+    }
+}
+
+/** How much of each wave is seen: they light up one after the other while the word sounds. */
+@Composable
+private fun waves(sounding: Boolean): List<State<Float>> {
+    if (!sounding) return remember { List(Icon.WAVES.size) { mutableFloatStateOf(1f) } }
+    val transition = rememberInfiniteTransition()
+    return Icon.WAVES.indices.map {
+        transition.animateFloat(0.2f, 1f, infiniteRepeatable(tween(WAVE_MS, easing = LinearEasing), initialStartOffset = StartOffset(it * WAVE_LATER_MS)))
+    }
+}
+
+/** One more band of the blanket, or in the ruled Binding the dock itself. */
+private fun DrawScope.cardGround(palette: Palette, woven: Edges?) {
+    if (woven == null) {
+        drawRect(palette.dock)
+        drawRect(palette.unheard, size = Size(size.width, 1.dp.toPx()))
+        return
+    }
+    // The text ends in a straight line above the pattern.
+    val strip = 12.5.dp.toPx()
+    drawRect(palette.ground, Offset(0f, -strip), Size(size.width, strip))
+    with(woven.up) { draw(palette.edge, 0f, size.width, -woven.height.toFloat()) }
+    drawRect(palette.voice)
+    drawRect(palette.voiceQuiet, size = Size(size.width, 1.5.dp.toPx()))
+}
+
+/** The bar of music that holds the words. */
+private fun DrawScope.bar(palette: Palette) {
+    drawRect(palette.voice)
+    barlines(palette.lit, 0f, size.width, 0f, size.height)
+}
+
+/** There only when not all the words fit. */
+private fun DrawScope.scrollMark(scroll: ScrollState, color: Color) {
+    if (scroll.maxValue == 0 || scroll.maxValue == Int.MAX_VALUE) return
+    val width = 3.dp.toPx()
+    val share = scroll.viewportSize.toFloat() / (scroll.viewportSize + scroll.maxValue)
+    val high = size.height * share
+    val top = (size.height - high) * scroll.value / scroll.maxValue
+    // Beside the words: past the double barline, or in the room before the controls.
+    drawRect(color, Offset(size.width + 2.dp.toPx(), top), Size(width, high))
+}
+
+private const val WAVE_MS = 450
+private const val WAVE_LATER_MS = 120

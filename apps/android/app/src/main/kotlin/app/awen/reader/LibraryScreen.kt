@@ -843,8 +843,6 @@ private fun Cover(book: Book, width: Dp) {
     }
 }
 
-private const val APPEAR_MS = 150
-
 @Composable
 private fun PlayIcon() {
     val color = LocalPalette.current.pressInk

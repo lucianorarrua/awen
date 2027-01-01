@@ -270,11 +270,11 @@ class PlaybackService : MediaLibraryService() {
     private companion object {
         const val SKIP_MS = 10_000L
         const val SAVE_INTERVAL_MS = 5_000L
-
-        /** Speech pauses for a short interruption, such as a spoken direction, instead of playing under it. */
-        val SPEECH: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
-            .build()
     }
 }
+
+/** Speech pauses for a short interruption, such as a spoken direction, instead of playing under it. */
+internal val SPEECH: AudioAttributes = AudioAttributes.Builder()
+    .setUsage(C.USAGE_MEDIA)
+    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+    .build()
