@@ -145,5 +145,6 @@ A ZIP without `awen.json` is not a Book Package.
 - two chapters, with their text and audio
 - a third chapter that is listed but not in the package
 - a cover, and a suggestion of `woven`
+- translations into Spanish, written by hand, of some of its sentences: with an expression whose parts are apart, with words that have no meaning of their own, and one whose words were not translated
 
 The pipeline's tests make it again and compare it with this file, so it is always what the pipeline writes. Every reader has to be able to import it. `pnpm sample`, in `apps/pipeline/`, updates it.
