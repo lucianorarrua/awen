@@ -287,9 +287,12 @@ export type Question = {
   instructions: string;
   /** What to do it with. */
   input: string;
+  /** What goes with it, each after its name. */
+  images?: NamedImage[];
   /** A JSON Schema of the answer. */
   schema: object;
 };
+export type NamedImage = { name: string; image: Image };
 export type Answer = { answer: unknown; tokens: Tokens };
 /** What a request used. `input` counts what was cached too. */
 export type Tokens = { input: number; output: number };
@@ -350,6 +353,26 @@ export type WordTranslation = { words: number[]; translation: string; pronunciat
  */
 export type SavedTranslation = (ContextualTranslation & { tries?: number }) | { translation?: undefined; refused: boolean };
 
+/** Writes how formulas are read aloud, in English. */
+export interface FormulaReader {
+  /** Changes whenever another one would answer. */
+  readonly id: string;
+  /** Where the formulas go and what that costs, to say before any is sent. */
+  readonly notice: string;
+  /** Rejects with `Refusal` when it cannot be asked. */
+  check(): Promise<void>;
+  /** Rejects as `LanguageModel.ask` does. What it answers still has to be checked. */
+  read(request: ToRead): Promise<{ formulas: (ReadFormula | undefined)[]; tokens: Tokens }>;
+  close(): void;
+}
+
+/** Formulas of one chapter, in order. Each is an image, as it can be sent, or a line of text, with what is written around it. */
+export type ToRead = { book: string; chapter: string; formulas: ({ before: string; after: string } & ({ image: Image; line?: undefined } | { line: Line; image?: undefined }))[] };
+/** What was answered for a formula. What `isFormula` denies has no reading. */
+export type ReadFormula = { isFormula: boolean; reading: string };
+/** What a language model proposed for a formula, so that it is only asked once. Without `isFormula`, it was asked and gave nothing that can be used. */
+export type ProposedReading = ReadFormula | { isFormula?: undefined };
+
 /**
  * What a person decided about a formula. `reading` is how it is read in full, and is empty when nobody knows. What is said is
  * that, the notice that it is on screen, or nothing because it is not a formula.
@@ -381,6 +404,12 @@ export interface Progress {
   /** What a sentence means, so that it is only asked once. Undefined when it was not asked yet. */
   loadTranslation(fingerprint: string, key: string): Promise<SavedTranslation | undefined>;
   saveTranslation(fingerprint: string, key: string, translation: SavedTranslation): Promise<void>;
+  /** What was decided about the formulas of a Book. Empty when nothing was yet. Rejects with `UnreadableChoice` rather than losing a decision. */
+  loadFormulas(fingerprint: string): Promise<FormulaDecisions>;
+  saveFormulas(fingerprint: string, decisions: FormulaDecisions): Promise<void>;
+  /** What was proposed for a formula. Undefined when it was not asked yet. */
+  loadReading(fingerprint: string, key: string): Promise<ProposedReading | undefined>;
+  saveReading(fingerprint: string, key: string, reading: ProposedReading): Promise<void>;
   /** A chapter made by an earlier run, or by this one. Undefined when it was not finished, or not all of it is there. */
   loadChapter(fingerprint: string, key: string): Promise<FinishedChapter | undefined>;
   saveChapter(fingerprint: string, key: string, chapter: FinishedChapter): Promise<void>;

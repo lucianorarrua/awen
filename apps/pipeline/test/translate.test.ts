@@ -415,3 +415,15 @@ test("of a very long sentence without a full translation it shows the start", as
   assert.equal(code, 0);
   assert.match(out, /Chapter 1 {2}Alice saw another.{150,190}…\n {4}no meaning for "Alice", "saw", .{150,190}…\n/);
 });
+
+test("a translation is asked for exactly as before formulas were read", async () => {
+  const { claude, generate } = await prepared();
+  await generate();
+  const [{ args, images }] = (await claude.calls()) as [Awaited<ReturnType<typeof claude.calls>>[number]];
+  const hidden = args.map((arg, i) => (["--system-prompt", "--json-schema"].includes(args[i - 1]!) ? "…" : arg));
+  assert.deepEqual(hidden, [
+    ...["-p", "--model", "claude-sonnet-5-6", "--effort", "low", "--tools", "", "--restricted", "--strict-mcp-config", "--no-session-persistence"],
+    ...["--settings", '{"switchModelsOnFlag":false}', "--system-prompt", "…", "--json-schema", "…", "--output-format", "json"],
+  ]);
+  assert.deepEqual(images, []);
+});
