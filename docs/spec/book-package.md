@@ -168,12 +168,13 @@ A ZIP without `awen.json` is not a Book Package.
 
 ## The sample
 
-[`cases/sample.awen`](cases/sample.awen) is made from the start of three chapters of *Alice's Adventures in Wonderland* (1865), which is in the public domain. Its audio is silence. It has:
+[`cases/sample.awen`](cases/sample.awen) is made from the start of three chapters of *Alice's Adventures in Wonderland* (1865), which is in the public domain. Its audio is silence. At the end of the second one there is a little that was written for this sample. It has:
 
 - a title page, which is left out
 - two chapters, with their text and audio
 - a third chapter that is listed but not in the package
 - a cover, and a suggestion of `woven`
+- at the end of the second chapter, a formula inside a sentence, as an image, a transparent drawing with a colored line and a caption, and a table with a raised digit
 - translations into Spanish, written by hand, of some of its sentences: with an expression whose parts are apart, with words that have no meaning of their own, and one whose words were not translated
 
 The pipeline's tests make it again and compare it with this file, so it is always what the pipeline writes. Every reader has to be able to import it. `pnpm sample`, in `apps/pipeline/`, updates it.

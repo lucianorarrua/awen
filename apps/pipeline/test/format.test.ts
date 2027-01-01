@@ -15,7 +15,7 @@ test("the shared sample is what the pipeline writes today", async () => {
   assert.deepEqual(shared.index, today.index, advice);
   assert.deepEqual(shared.chapters, today.chapters, advice);
   const images = (files: Map<string, Buffer>) => [...files].filter(([name]) => name.endsWith(".png"));
-  assert.equal(images(shared.files).length, 1);
+  assert.equal(images(shared.files).length, 3);
   assert.deepEqual(images(shared.files), images(today.files), advice);
   // Another version of ffmpeg can write other bytes, but not a sound of another length.
   for (const { chapter } of shared.index.contents) {
