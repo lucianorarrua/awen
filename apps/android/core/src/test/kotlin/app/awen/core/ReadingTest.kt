@@ -14,6 +14,7 @@ class ReadingTest {
     private data class Cases(
         val spoken: List<Spoken>,
         val characters: List<Character>,
+        val saying: List<Says>,
         val repeat: List<Repeat>,
         val wayBack: List<Jumps>,
         val lookup: List<Tapped>,
@@ -34,6 +35,9 @@ class ReadingTest {
         val ms: Long,
         val expect: Int,
     )
+
+    @Serializable
+    private data class Says(val name: String, val words: List<Word>, val startMs: Long, val endMs: Long, val ms: Long, val expect: String)
 
     @Serializable
     private data class Repeat(val name: String, val taps: List<Tap>)
@@ -103,6 +107,14 @@ class ReadingTest {
         DynamicTest.dynamicTest(case.name) {
             val sentence = Sentence(0, case.text, case.startMs, case.endMs, case.words)
             assertEquals(case.expect, sentence.characterAt(case.ms))
+        }
+    }
+
+    @TestFactory
+    fun `whether the voice is in the words or in the formulas around them`() = cases.saying.map { case ->
+        DynamicTest.dynamicTest(case.name) {
+            val sentence = Sentence(0, "", case.startMs, case.endMs, case.words)
+            assertEquals(case.expect, sentence.sayingAt(case.ms).name.lowercase())
         }
     }
 

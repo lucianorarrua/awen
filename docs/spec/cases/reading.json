@@ -12,6 +12,17 @@
     { "name": "a word placed before the start of the text counts as its first character", "text": "0123456789", "startMs": 0, "endMs": 2000, "words": [{ "from": -3, "to": 2, "startMs": 0 }], "ms": 1000, "expect": 0 },
     { "name": "characters are code points", "text": "🐇🐇🐇🐇", "startMs": 0, "endMs": 4000, "words": [], "ms": 2000, "expect": 2 }
   ],
+  "saying": [
+    { "name": "until its last word ends, the voice is in the words", "words": [{ "from": 0, "to": 4, "startMs": 0, "endMs": 400 }, { "from": 5, "to": 7, "startMs": 400, "endMs": 800 }], "startMs": 0, "endMs": 2800, "ms": 799, "expect": "words" },
+    { "name": "with a second left after the last word, what follows are the formulas after it", "words": [{ "from": 0, "to": 4, "startMs": 0, "endMs": 400 }, { "from": 5, "to": 7, "startMs": 400, "endMs": 800 }], "startMs": 0, "endMs": 1800, "ms": 800, "expect": "after" },
+    { "name": "with less than that it is only silence", "words": [{ "from": 0, "to": 4, "startMs": 0, "endMs": 400 }, { "from": 5, "to": 7, "startMs": 400, "endMs": 800 }], "startMs": 0, "endMs": 1799, "ms": 1700, "expect": "words" },
+    { "name": "a last word whose time is not known takes 100 ms for each character, counted from the last one that is known", "words": [{ "from": 0, "to": 4, "startMs": 0, "endMs": 400 }, { "from": 5, "to": 13 }], "startMs": 0, "endMs": 2299, "ms": 2200, "expect": "words" },
+    { "name": "with more than that there are formulas too", "words": [{ "from": 0, "to": 4, "startMs": 0, "endMs": 400 }, { "from": 5, "to": 13 }], "startMs": 0, "endMs": 2300, "ms": 400, "expect": "after" },
+    { "name": "the pieces of a formula after its first word have no time, and are said with it", "words": [{ "from": 0, "to": 4, "startMs": 0, "endMs": 1600 }, { "from": 5, "to": 6 }], "startMs": 0, "endMs": 3100, "ms": 1600, "expect": "after" },
+    { "name": "with a second before the first word, the formulas before it come first", "words": [{ "from": 0, "to": 4, "startMs": 3000, "endMs": 3400 }, { "from": 5, "to": 7, "startMs": 3400, "endMs": 3800 }], "startMs": 0, "endMs": 3800, "ms": 2999, "expect": "before" },
+    { "name": "once they are said it is in the words", "words": [{ "from": 0, "to": 4, "startMs": 3000, "endMs": 3400 }, { "from": 5, "to": 7, "startMs": 3400, "endMs": 3800 }], "startMs": 0, "endMs": 3800, "ms": 3000, "expect": "words" },
+    { "name": "without the times of the words nothing is known", "words": [{ "from": 0, "to": 4 }], "startMs": 0, "endMs": 9000, "ms": 8000, "expect": "words" }
+  ],
   "repeat": [
     { "name": "one tap goes to the start of the sentence", "taps": [{ "ms": 0, "spoken": 4, "expect": 4 }] },
     { "name": "a second tap within 2 seconds goes to the one before, and a third further back", "taps": [{ "ms": 0, "spoken": 4, "expect": 4 }, { "ms": 1999, "spoken": 4, "expect": 3 }, { "ms": 3000, "spoken": 3, "expect": 2 }] },
