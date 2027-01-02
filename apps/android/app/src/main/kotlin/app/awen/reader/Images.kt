@@ -173,7 +173,7 @@ internal fun openImage(file: File, width: Int, height: Int, coloring: Coloring):
 private fun color(image: Bitmap, coloring: Coloring): Bitmap? {
     if (coloring == Coloring.Plain) return image
     val change = when (coloring) {
-        is Coloring.Drawing -> inkOf(coloring.ground, coloring.ink, lit = coloring.isDark && image.isDark())
+        is Coloring.Drawing -> inkOf(coloring.ground, coloring.ink, lit = image.isDark())
         Coloring.Mask -> Recolor { pixel -> ((pixel ushr 24) * (1 - lightness(pixel))).roundToInt() shl 24 }
         is Coloring.Dimmed -> {
             val factor = dimOf(image, 0, 0, image.width, image.height).coerceAtLeast(coloring.least)
@@ -193,22 +193,21 @@ private fun color(image: Bitmap, coloring: Coloring): Bitmap? {
     return result
 }
 
-private val Coloring.Drawing.isDark get() = lightness(ground) < lightness(ink)
-
 /** Whether its own ground is dark, as in the picture of a terminal. What can be seen through has that of the page. */
 private fun Bitmap.isDark(): Boolean {
     val row = IntArray(width)
+    val pixels = width.toLong() * height
     var light = 0.0
-    var opaque = 0L
+    var clear = 0L
     for (y in 0 until height) {
         getPixels(row, 0, width, 0, y, width, 1)
         for (pixel in row) {
             light += lightness(pixel)
-            opaque += pixel ushr 24
+            clear += 255 - (pixel ushr 24)
         }
+        if (clear > 255 * 0.02 * pixels) return false
     }
-    val pixels = width.toLong() * height
-    return opaque > 255 * 0.98 * pixels && light < pixels / 2
+    return light < pixels / 2
 }
 
 /** Gives each pixel another color. */
@@ -223,11 +222,13 @@ private fun lightness(pixel: Int) =
 /**
  * What a pixel of a drawing becomes on a page with this [ground] and [ink]: black is the ink, white is the ground, and a
  * color keeps part of what makes it one. Its smallest channel counts three times, or a light color could not be told
- * from the ground. In one that is [lit], white is the ink and black the ground, and the largest channel is what counts.
+ * from the ground. One that is [lit] has light on a dark
+ * ground of its own: black is the darker of both, white the lighter, and the largest channel is what counts.
  */
 internal fun inkOf(ground: Int, ink: Int, lit: Boolean = false): Recolor {
-    val from = IntArray(3) { (if (lit) ground else ink) shr (16 - 8 * it) and 255 }
-    val to = IntArray(3) { (if (lit) ink else ground) shr (16 - 8 * it) and 255 }
+    val turned = lit && lightness(ground) < lightness(ink)
+    val from = IntArray(3) { (if (turned) ground else ink) shr (16 - 8 * it) and 255 }
+    val to = IntArray(3) { (if (turned) ink else ground) shr (16 - 8 * it) and 255 }
     return Recolor { pixel ->
         val light = lightness(pixel)
         val red = pixel shr 16 and 255

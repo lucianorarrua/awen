@@ -17,15 +17,14 @@ const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m
 
 // A drawing takes the colors of the page by the formula of DESIGN.md. Black is the ink and white the ground, and the
 // strong colors that books draw with have to stand out from the ground as an icon does. A pale one stays pale. One that is
-// lit brings its own dark ground, which it keeps in the dark: black is the ground there.
+// lit brings its own dark ground: black is the darker of both, and its colors have to stand out from that.
 const DRAWN = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff", "#ff8000", "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#bcbd22", "#17becf"];
 const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const drawn = (hex, ground, ink, lit = false) => {
   const own = channels(hex);
   const light = 0.2126 * own[0] + 0.7152 * own[1] + 0.0722 * own[2];
   const place = (light + 3 * (lit ? Math.max : Math.min)(...own)) / 4;
-  const [black, white] = (lit ? [ground, ink] : [ink, ground]).map(channels);
-  return `#${black.map((from, i) => from + (white[i] - from) * place + 0.4 * (own[i] - light))
+  return `#${channels(ink).map((from, i) => from + (channels(ground)[i] - from) * place + 0.4 * (own[i] - light))
     .map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, "0")).join("")}`;
 };
 
@@ -64,13 +63,12 @@ for (const [, palette, body] of css.matchAll(/data-palette="([\w-]+)"\] \{([^}]*
       failed = true;
       console.log(`${palette} ${theme}: ${color} in a drawing is ${ratio.toFixed(2)} on ground, needs 3`);
     }
-    if (theme === "dark") {
-      for (const color of [...DRAWN, "#ffffff"]) {
-        const ratio = contrast(drawn(color, ground, ink, true), ground);
-        if (ratio >= 3) continue;
-        failed = true;
-        console.log(`${palette} ${theme}: ${color} in a drawing on black is ${ratio.toFixed(2)} on ground, needs 3`);
-      }
+    const [dark, light] = [ground, ink].sort((a, b) => luminance(a) - luminance(b));
+    for (const color of [...DRAWN, "#ffffff"]) {
+      const ratio = contrast(drawn(color, light, dark, true), dark);
+      if (ratio >= 3) continue;
+      failed = true;
+      console.log(`${palette} ${theme}: ${color} in a drawing on black is ${ratio.toFixed(2)} on its ground, needs 3`);
     }
     // The chosen option has to stand out too, among the choices of a ruled dock.
     if (Math.max(...["voice", "voice-ink"].map((role) => contrast(roles[role][theme], roles.dock[theme]))) < 3) {

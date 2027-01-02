@@ -89,18 +89,18 @@ class ImagesTest {
     }
 
     @Test
-    fun `a drawing on a dark ground keeps it in the dark, and its colors can be seen there`() {
+    fun `a drawing on a dark ground keeps it in both themes, and its colors can be seen there`() {
         val colors = listOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFF8000, 0xFFFFFF)
         val screen = file(40, 20) { x, y -> if (y == 10 && x < colors.size) Color.BLACK or colors[x] else Color.BLACK }
         val woodcut = file(40, 20) { x, _ -> if (x < 4) Color.TRANSPARENT else Color.BLACK }
         for (palette in palettes) {
             val drawing = Coloring.Drawing(palette.ground.toArgb(), palette.ink.toArgb())
             fun opened(file: File) = openImage(file, 40, 20, drawing)!!.bitmap.asAndroidBitmap()
-            assertEquals(if (palette.isDark) drawing.ground else drawing.ink, opened(screen)[20, 2])
+            val (dark, light) = if (palette.isDark) drawing.ground to drawing.ink else drawing.ink to drawing.ground
+            assertEquals(dark, opened(screen)[20, 2])
+            assertEquals(light, opened(screen)[7, 10])
             assertEquals("the page is its ground", drawing.ink, opened(woodcut)[20, 2])
-            if (!palette.isDark) continue
-            assertEquals(drawing.ink, opened(screen)[7, 10])
-            for (x in colors.indices) assertTrue("${colors[x].toString(16)} on $palette", contrast(opened(screen)[x, 10], drawing.ground) >= 3)
+            for (x in colors.indices) assertTrue("${colors[x].toString(16)} on $palette", contrast(opened(screen)[x, 10], dark) >= 3)
         }
     }
 

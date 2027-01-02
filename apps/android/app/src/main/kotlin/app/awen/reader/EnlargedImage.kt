@@ -71,7 +71,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.requestFocus
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -172,16 +171,13 @@ internal fun EnlargedImage(
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(APPEAR_MS)) }
     val zoom = remember(image) { Zoom() }
-    val title = stringResource(R.string.enlarged_image)
     val close = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val frame = Modifier.fillMaxSize().graphicsLayer { alpha = appear.value }.background(palette.ground)
         // Nothing goes through to the page.
         .pointerInput(Unit) { detectTapGestures { } }
-        .semantics {
-            paneTitle = title
-            isTraversalGroup = true
-        }
+        // Without a pane title, which takes TalkBack to the button or to the image, now one and now the other.
+        .semantics { isTraversalGroup = true }
         // Tab goes from the image to the button and back, and never to the page behind.
         .onPreviewKeyEvent { event ->
             if (event.key != Key.Tab) return@onPreviewKeyEvent false

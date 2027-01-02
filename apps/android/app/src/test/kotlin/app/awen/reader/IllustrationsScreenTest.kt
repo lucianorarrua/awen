@@ -189,7 +189,7 @@ class IllustrationsScreenTest {
 
     private fun near(a: Color, b: Color) = abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue) < 0.03f
 
-    private val enlarged = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Enlarged image")
+    private val enlarged = SemanticsMatcher("is enlarged") { "Enlarged" in it.config.getOrElse(SemanticsProperties.StateDescription) { "" } }
 
     private fun isEnlarged() = compose.onAllNodes(enlarged).fetchSemanticsNodes().isNotEmpty()
 
@@ -347,7 +347,7 @@ class IllustrationsScreenTest {
         show(text(sentence(0)), figure, text(sentence(1)))
         enlarge()
         val image = compose.onNode(hasText("A wide pool. The pool"))
-        fun zoomed(times: String) = compose.onNode(hasStateDescription(times)).assertExists()
+        fun zoomed(times: String) = compose.onNode(hasStateDescription("Enlarged, $times")).assertExists()
         zoomed("1x")
 
         image.performTouchInput { doubleClick() }
@@ -367,7 +367,7 @@ class IllustrationsScreenTest {
 
         image.performTouchInput { pinch(center - Offset(40f, 0f), center - Offset(90f, 0f), center + Offset(40f, 0f), center + Offset(90f, 0f)) }
         settle()
-        compose.onNode(hasStateDescription("1x")).assertDoesNotExist()
+        compose.onNode(hasStateDescription("Enlarged, 1x")).assertDoesNotExist()
     }
 
     private fun act(name: String) {
@@ -392,11 +392,11 @@ class IllustrationsScreenTest {
 
         picture.performSemanticsAction(SemanticsActions.OnClick)
         settle()
-        compose.onNode(hasStateDescription("1x")).assertIsFocused()
+        compose.onNode(hasStateDescription("Enlarged, 1x")).assertIsFocused()
         act("Zoom in")
-        compose.onNode(hasStateDescription("2x")).assertExists()
+        compose.onNode(hasStateDescription("Enlarged, 2x")).assertExists()
         act("Zoom out")
-        compose.onNode(hasStateDescription("1x")).assertExists()
+        compose.onNode(hasStateDescription("Enlarged, 1x")).assertExists()
         back()
         compose.onNode(hasText("A wide pool. The pool")).assertIsFocused()
 
@@ -414,7 +414,7 @@ class IllustrationsScreenTest {
         settle()
         compose.onNode(hasText("A wide pool. The pool")).performKeyInput { pressKey(Key.Enter) }
         settle()
-        val image = compose.onNode(hasStateDescription("1x"))
+        val image = compose.onNode(hasStateDescription("Enlarged, 1x"))
         image.assertIsFocused()
 
         repeat(3) {
@@ -641,7 +641,7 @@ class IllustrationsScreenTest {
         compose.onNode(cannot).performSemanticsAction(SemanticsActions.OnClick)
         settle()
 
-        assertTrue(isEnlarged())
+        compose.onNode(hasText("Close")).assertExists()
         assertFalse(SemanticsActions.CustomActions in compose.onNode(cannot).fetchSemanticsNode().config)
     }
 
@@ -701,10 +701,10 @@ class IllustrationsScreenTest {
     fun `steps asked for while it still zooms add up`() {
         show(text(sentence(0)), figure, text(sentence(1)))
         enlarge()
-        val action = compose.onNode(hasStateDescription("1x")).fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Zoom in" }
+        val action = compose.onNode(hasStateDescription("Enlarged, 1x")).fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Zoom in" }
         compose.runOnIdle { repeat(2) { action.action() } }
         settle()
-        compose.onNode(hasStateDescription("4x")).assertExists()
+        compose.onNode(hasStateDescription("Enlarged, 4x")).assertExists()
     }
 
     private fun cells(vararg texts: String, header: Boolean = false) = Row(texts.map { Cell(it, header = header) })
