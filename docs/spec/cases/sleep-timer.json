@@ -1,0 +1,13 @@
+[
+  { "name": "it counts down in real minutes, whatever the speed", "choose": "10", "steps": [{ "do": "play", "ms": 150000 }], "speed": 0.5, "chapterMs": 3600000, "expect": { "minutes": 8, "volume": 1, "ended": false } },
+  { "name": "a minute that started counts whole", "choose": "20", "steps": [{ "do": "play", "ms": 1 }], "chapterMs": 3600000, "expect": { "minutes": 20, "volume": 1, "ended": false } },
+  { "name": "it counts only while the voice speaks", "choose": "10", "steps": [{ "do": "play", "ms": 60000 }, { "do": "wait", "ms": 3600000 }, { "do": "play", "ms": 60000 }], "chapterMs": 3600000, "expect": { "minutes": 8, "volume": 1, "ended": false } },
+  { "name": "it fades over the last 10 seconds", "choose": "10", "steps": [{ "do": "play", "ms": 595000 }], "chapterMs": 3600000, "expect": { "minutes": 1, "volume": 0.5, "ended": false } },
+  { "name": "until then the voice is whole", "choose": "10", "steps": [{ "do": "play", "ms": 590000 }], "chapterMs": 3600000, "expect": { "minutes": 1, "volume": 1, "ended": false } },
+  { "name": "it ends at the time that was chosen", "choose": "10", "steps": [{ "do": "play", "ms": 600000 }], "chapterMs": 3600000, "expect": { "minutes": 0, "volume": 0, "ended": true } },
+  { "name": "the end of a chapter does not stop a timer of minutes", "choose": "10", "steps": [{ "do": "play", "ms": 30000 }], "chapterMs": 30000, "expect": { "minutes": 10, "volume": 1, "ended": false } },
+  { "name": "at the end of the chapter, the minutes left are those of the chapter at this speed", "choose": "chapter", "steps": [{ "do": "play", "ms": 60000 }], "speed": 0.5, "chapterMs": 300000, "expect": { "minutes": 9, "volume": 1, "ended": false } },
+  { "name": "it fades over the last 3 seconds of the chapter", "choose": "chapter", "steps": [{ "do": "play", "ms": 58500 }], "chapterMs": 60000, "expect": { "minutes": 1, "volume": 0.5, "ended": false } },
+  { "name": "3 seconds are so at any speed", "choose": "chapter", "steps": [{ "do": "play", "ms": 38500 }], "speed": 1.5, "chapterMs": 60000, "expect": { "minutes": 1, "volume": 0.5, "ended": false } },
+  { "name": "going back from the last seconds of the chapter brings the voice back whole", "choose": "chapter", "steps": [{ "do": "play", "ms": 58500 }, { "do": "back", "ms": 10000 }], "chapterMs": 60000, "expect": { "minutes": 1, "volume": 1, "ended": false } }
+]

@@ -63,3 +63,7 @@ _Avoid_: Theme, skin, style
 **Palette**:
 A complete set of colors, with a light and a dark version, that can dress any **Binding**.
 _Avoid_: Theme, color scheme
+
+**Look**:
+The **Binding** and the **Palette** that a **Book** wears together. It is the one the Book brings until the reader chooses another.
+_Avoid_: Theme, appearance, design

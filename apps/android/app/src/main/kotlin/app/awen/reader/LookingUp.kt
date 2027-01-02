@@ -8,11 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import app.awen.core.SentencePlace
 import app.awen.core.Span
 import kotlin.math.abs
-
-/** A sentence wherever its chapter is on the page: [at] is its position in the Book. */
-internal data class SentencePlace(val chapter: String, val at: Int)
 
 /** A word or an expression that was looked up, by where each of its words is in the text of its sentence. */
 internal data class LookedUp(val place: SentencePlace, val words: List<Span>)
@@ -21,6 +19,12 @@ internal data class LookedUp(val place: SentencePlace, val words: List<Span>)
 internal sealed interface OnDock {
     /** The card of a word. [touched] is the word of the expression that was asked for. */
     data class Card(val word: LookedUp, val touched: Span) : OnDock
+
+    /** What one of the controls of the dock offers. The voice goes on meanwhile. */
+    enum class Choices : OnDock { SPEED, SLEEP }
+
+    /** The settings, which cover the dock. */
+    data object Settings : OnDock
 }
 
 /**
@@ -48,6 +52,10 @@ internal class LookingUp(
     private var heldAt by heldAt
 
     val card get() = onDock as? OnDock.Card
+    val choices get() = onDock as? OnDock.Choices
+    val tuning get() = onDock == OnDock.Settings
+
+    /** Whether the voice stops for what is open. */
     val open get() = card != null || translation != null
 
     /** Whether the voice only waits for this to be closed. */
@@ -66,9 +74,9 @@ internal class LookingUp(
     /** To call after closing something. Whether the voice has to go on. */
     fun end(): Boolean = (resume && !open).also { if (it) resume = false }
 
-    /** Closes it all and leaves the voice as it is. */
+    /** Closes all that was looked up and leaves the voice as it is. */
     fun forget() {
-        onDock = null
+        if (card != null) onDock = null
         translation = null
         resume = false
         cardTakesFocus = false
@@ -93,15 +101,23 @@ private val PlaceSaver = listSaver<SentencePlace?, Any>(
     restore = { SentencePlace(it[0] as String, it[1] as Int) },
 )
 
+// What is open, before what else has to be saved of it. A card has the chapter of its word there.
+private const val SETTINGS = "SETTINGS"
+private const val CHOICES = "CHOICES"
+
 private val OnDockSaver = listSaver<OnDock?, Any>(
     save = { open ->
         when (open) {
             is OnDock.Card -> listOf(open.word.place.chapter, open.word.place.at) +
                 (listOf(open.touched) + open.word.words).flatMap { listOf(it.from, it.to) }
+            is OnDock.Choices -> listOf(CHOICES, open.name)
+            OnDock.Settings -> listOf(SETTINGS)
             null -> emptyList()
         }
     },
-    restore = { saved ->
+    restore = restore@{ saved ->
+        if (saved.firstOrNull() == SETTINGS) return@restore OnDock.Settings
+        if (saved.firstOrNull() == CHOICES) return@restore OnDock.Choices.valueOf(saved[1] as String)
         val spans = saved.drop(2).chunked(2) { Span(it[0] as Int, it[1] as Int) }
         OnDock.Card(LookedUp(SentencePlace(saved[0] as String, saved[1] as Int), spans.drop(1)), spans.first())
     },

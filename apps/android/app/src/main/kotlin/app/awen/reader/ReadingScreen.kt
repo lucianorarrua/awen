@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -48,9 +50,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -63,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -74,11 +77,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +91,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -111,15 +116,24 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import app.awen.core.After
+import app.awen.core.Binding
+import app.awen.core.EndedTimer
+import app.awen.core.Look
 import app.awen.core.LookedUpWord
 import app.awen.core.Lookups
 import app.awen.core.Repeated
 import app.awen.core.Sentence
+import app.awen.core.SentencePlace
+import app.awen.core.Settings
+import app.awen.core.SleepUntil
 import app.awen.core.Span
 import app.awen.core.WayBack
 import app.awen.core.characterAt
+import app.awen.core.realMs
 import app.awen.core.spokenAt
+import app.awen.core.wholeMinutes
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -276,6 +290,8 @@ fun ReadingScreen(
     onLibrary: () -> Unit,
     onBook: (String) -> Unit,
     saving: Saving,
+    settings: SettingsStore,
+    sleep: Sleep,
     newWordPlayer: (Context) -> Player = ::wordPlayer,
 ) {
     // One place for the whole life of the screen, so that what reads it goes on after the player is replaced.
@@ -325,12 +341,15 @@ fun ReadingScreen(
     val context = LocalContext.current.applicationContext
     val hearing = remember { Hearing { newWordPlayer(context) } }
     DisposableEffect(hearing) { onDispose { hearing.release() } }
-    val binding = chapters.lastOrNull()?.binding
-    val palette = paletteFor(binding)
+    val look = chapters.lastOrNull()?.let { settings.current.look(it.bookFingerprint, it.binding) } ?: Look.suggested(null)
+    val palette = paletteOf(look.palette, isDark(settings.current.theme))
     CompositionLocalProvider(LocalPalette provides palette) {
         Box(Modifier.fillMaxSize().background(palette.ground)) {
             if (player != null && page.lines.isNotEmpty()) {
-                Following(player, page, reader, hearing, isWoven(binding), listening, saving, { latest.value = player.listening() }, onLibrary, onBook)
+                Following(
+                    player, page, reader, hearing, look.binding == Binding.WOVEN, listening, saving, settings, sleep,
+                    { currentLoad(it) }, { latest.value = player.listening() }, onLibrary, onBook,
+                )
             }
         }
     }
@@ -341,6 +360,9 @@ private class Reader(follow: MutableState<Boolean>, offer: MutableState<Offer?>,
     var follow by follow
     var offer by offer
 }
+
+/** The sentence where the timer that ended was set. */
+private class SetAt(val reading: Reading, val sentence: Sentence)
 
 /** The way back, to a sentence of the page that starts with the chapter [from]. */
 private data class Offer(val back: WayBack, val from: String)
@@ -360,6 +382,9 @@ private fun Following(
     woven: Boolean,
     listening: () -> Listening,
     saving: Saving,
+    settings: SettingsStore,
+    sleep: Sleep,
+    load: suspend (String) -> Reading?,
     refresh: () -> Unit,
     onLibrary: () -> Unit,
     onBook: (String) -> Unit,
@@ -419,6 +444,7 @@ private fun Following(
                 refresh()
             },
             goOn = {
+                sleep.carryOn()
                 currentPlayer.prepare()
                 currentPlayer.play()
                 refresh()
@@ -445,19 +471,22 @@ private fun Following(
     }
 
     /** Every order from the reader brings the page back to the voice. */
-    fun lead(index: Int) {
-        val line = currentPage.line(index.coerceIn(0, currentPage.lines.lastIndex))
-        controls.closeAll(still = line.index)
+    fun lead(reading: Reading, sentence: Sentence) {
+        controls.closeAll(still = currentPage.indexOf(SentencePlace(reading.id, sentence.at)))
+        controls.closeChoices()
+        sleep.forget()
         reader.follow = true
-        if (player.currentMediaItem?.mediaId == line.reading.id) {
-            player.seekTo(line.sentence.startMs)
+        if (player.currentMediaItem?.mediaId == reading.id) {
+            player.seekTo(sentence.startMs)
         } else {
-            player.setMediaItem(chapterItem(line.reading.id, line.reading.title, line.reading.bookTitle), line.sentence.startMs)
+            player.setMediaItem(chapterItem(reading.id, reading.title, reading.bookTitle), sentence.startMs)
         }
         player.prepare()
         player.play()
         refresh()
     }
+
+    fun lead(index: Int) = currentPage.line(index.coerceIn(0, currentPage.lines.lastIndex)).let { lead(it.reading, it.sentence) }
 
     fun jump(index: Int) {
         val back = WayBack.after(offer, spoken.coerceAtLeast(0), index, SystemClock.uptimeMillis())
@@ -470,12 +499,30 @@ private fun Following(
     LaunchedEffect(controls) {
         snapshotFlow { looking.open && (playing || looking.leftBehind(listening().positionMs)) }.filter { it }.collect { controls.closeAll() }
     }
-    // The card covers the way back.
-    LaunchedEffect(card != null) {
+    // What opens on the dock covers the way back.
+    val covered = looking.onDock != null
+    LaunchedEffect(covered) {
         val now = SystemClock.uptimeMillis()
-        reader.offer = reader.offer?.let { it.copy(back = if (card != null) it.back.covered(now) else it.back.uncovered(now)) }
+        reader.offer = reader.offer?.let { it.copy(back = if (covered) it.back.covered(now) else it.back.uncovered(now)) }
     }
     BackHandler(looking.open, controls::back)
+
+    // Where the voice was when the timer that ended was set, which can be in a chapter that is not on the page any more.
+    val setAt by produceState<SetAt?>(null, sleep.ended, page) {
+        value = sleep.ended?.place?.let { place ->
+            load(place.chapter)?.let { reading -> reading.paragraphs.flatten().find { it.at == place.at }?.let { SetAt(reading, it) } }
+        }
+    }
+    val toggleFocus = remember { FocusRequester() }
+    val settingsFocus = remember { FocusRequester() }
+    val choiceFocus = remember { OnDock.Choices.entries.associateWith { FocusRequester() } }
+
+    /** Closes the choices from themselves, which gives the focus back to their control. */
+    fun chosen(choices: OnDock.Choices) {
+        controls.closeChoices()
+        choiceFocus.getValue(choices).requestFocus()
+    }
+    BackHandler(looking.choices != null) { looking.choices?.let(::chosen) }
     fun leave(to: () -> Unit) {
         controls.leave()
         to()
@@ -491,21 +538,53 @@ private fun Following(
         val pageWide = maxWidth
         var dockHeight by remember { mutableIntStateOf(0) }
         var cardHeight by remember { mutableIntStateOf(0) }
-        // Whether the height of the dock counts a card, which is there for a moment after it closes.
+        // Whether the height of the dock counts something open on it, which is there for a moment after it closes.
         var cardInDock by remember { mutableStateOf(false) }
+        val tuning = looking.tuning
+        // What opens on the dock itself. The settings go over all of it.
+        val onDock = looking.onDock.takeUnless { tuning }
+        var panelHeight by remember { mutableIntStateOf(0) }
         val top = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding()
         // Known before the top bar shows, so that it never comes over the sentence it was waiting for.
         val barHeight by rememberUpdatedState(with(density) { (top + BAR_HEIGHT + BAR_LINE).toPx() })
-        val size = with(density) { min(18.sp.toDp(), 48.dp) }
+        val chosenSize = settings.current.textSize
+        val size = with(density) { min(chosenSize.sp.toDp(), LARGEST) }
         val large = size >= 26.dp
         val gutter = if (large) 16.dp else 48.dp
         val textTop = with(density) { 12.dp.roundToPx() }
 
-        // What has to stay in sight is comfortable between highest() and lowest().
-        fun floor() = if (sideways) height else height - dockHeight
+        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, height)
+        val currentGeometry by rememberUpdatedState(geometry)
+
+        // What has to stay in sight is comfortable between highest() and lowest(). The settings leave little of the page and
+        // take the top bar away, so there it is nearly all of it.
+        val statusBar by rememberUpdatedState(with(density) { top.toPx() })
+        // The top bar and the card leave this much of the page in sight.
+        val leading = reader.follow && (playing || looking.interrupts)
+        val upper by rememberUpdatedState(if (leading) with(density) { top.toPx() } else barHeight)
         val overBar = with(density) { 24.dp.toPx() }
-        fun highest() = maxOf(height * 0.12f, barHeight + overBar)
-        fun lowest() = floor() - height * 0.1f
+        val besidePanel = with(density) { 16.dp.toPx() }
+
+        /** On its side the choices lie over the page, and what is spoken goes over them when there is room for both. */
+        fun overChoices(): Boolean {
+            val index = coming()
+            if (!sideways || looking.choices == null || index !in currentPage.lines.indices) return false
+            val room = height - cardHeight - upper - 2 * besidePanel
+            val character = if (index == spoken) currentPage.line(index).sentence.characterAt(listening().positionMs) else 0
+            val spot = currentGeometry.of(index, character, room) ?: return false
+            return spot.bottom - spot.top <= room
+        }
+        fun floor() = when {
+            !sideways -> height - if (looking.tuning) panelHeight else dockHeight
+            overChoices() -> height - cardHeight
+            else -> height
+        }
+        fun highest() = when {
+            looking.tuning -> statusBar + besidePanel
+            overChoices() -> upper + besidePanel
+            else -> maxOf(height * 0.12f, barHeight + overBar)
+        }
+        fun lowest() = floor() - if (looking.tuning || overChoices()) besidePanel else height * 0.1f
         fun room() = lowest() - highest()
         val (overWord, underWord, underTranslation) = with(density) { Triple(16.dp.toPx(), 32.dp.toPx(), 24.dp.toPx()) }
         // The page is at most 480dp wide, and its margins reach the edges of the screen.
@@ -513,8 +592,6 @@ private fun Following(
         // The words keep clear of the camera, and the margin beside them does not: it reaches the edge of the screen.
         val left = side + with(density) { sides.getLeft(this, LayoutDirection.Ltr).toDp() }
         val edge = if (side > 0.dp) left else 0.dp
-        val geometry = Geometry(list, page, layouts, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, height)
-        val currentGeometry by rememberUpdatedState(geometry)
 
         /** The part of the page the voice is at: a sentence, or in one that does not fit, its line. */
         fun spot(index: Int): Spot? {
@@ -527,6 +604,12 @@ private fun Following(
             return currentGeometry.of(index, character, room())
         }
         fun comfortable(spot: Spot) = spot.top >= highest() - 1 && spot.bottom <= lowest() + 1
+
+        /** Whether what is being said is whole on the page, or its line in a sentence that is too long. */
+        fun inSight(): Boolean {
+            val spot = if (coming() == currentPage.lines.size) currentGeometry.end(currentPage.rows.lastIndex) else spot(spoken)
+            return spot != null && spot.top >= (if (looking.tuning) statusBar else barHeight) - 1 && spot.bottom <= floor() + 1
+        }
         fun rowOf(index: Int) = if (index < currentPage.lines.size) currentPage.lines[index] else currentPage.rows.lastIndex
 
         val jumpFade = remember { Animatable(1f) }
@@ -565,14 +648,37 @@ private fun Following(
                 forTheVoice { list.animateScrollBy(distance, tween(FOLLOW_MS, easing = EaseInOutSine)) }
             }
         }
-        LaunchedEffect(page.opening, reader.follow, sideways, height, size) {
+        // A scroll by hand with the settings open left the voice in sight, and there the page stays until it moves on.
+        var letRest by remember { mutableStateOf(false) }
+
+        /**
+         * To call before a change that lays the page out again. One sentence stays where it is: the one being spoken if any
+         * of it can be seen, or else the first in sight.
+         */
+        fun holdPage() {
+            val info = list.layoutInfo
+            fun seen(row: LazyListItemInfo) = row.offset + row.size > info.viewportStartOffset && row.offset - info.viewportStartOffset < floor()
+            val its = if (spoken < 0) null else info.visibleItemsInfo.find { it.index == currentPage.lines[spoken] }?.takeIf(::seen)
+            val row = its ?: info.visibleItemsInfo.find(::seen) ?: return
+            // It stops a glide on its way, which is not a scroll by hand.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { forTheVoice { repeat(2) { withFrameNanos { } } } }
+            list.requestScrollToItem(row.index, -row.offset)
+        }
+        LaunchedEffect(page.opening, reader.follow, sideways, height, size, tuning) {
             if (!reader.follow) return@LaunchedEffect
-            fun dockSettled() = dockHeight > 0 && (!cardInDock || looking.card != null)
-            snapshotFlow { (target to controls.settles).takeIf { dockSettled() } }.filterNotNull().collect { (target, _) ->
+            // What changed has to be laid out first.
+            if (placed) repeat(2) { withFrameNanos { } }
+            fun settled() = dockHeight > 0 && (!cardInDock || (looking.onDock != null && !looking.tuning)) && (!looking.tuning || sideways || panelHeight > 0)
+            snapshotFlow { Triple(target, controls.settles, if (looking.tuning) panelHeight else 0).takeIf { settled() } }.filterNotNull().collect { (target, _) ->
                 val index = target.first
                 // While something is looked up the page is there for that, and while a translation folds, for nothing else.
-                if (index < 0 || controls.folds.moving || (placed && looking.open && !toVoice)) return@collect
+                // The settings are over both.
+                if (index < 0 || controls.folds.moving || (placed && looking.open && !toVoice && !looking.tuning)) return@collect
                 toVoice = false
+                if (letRest) {
+                    letRest = false
+                    return@collect
+                }
                 val end = index == currentPage.lines.size
                 // The page rests while what is spoken sits comfortably, and glides only when it does not.
                 val spot = if (end) currentGeometry.end(currentPage.rows.lastIndex) else spot(index)
@@ -586,7 +692,8 @@ private fun Following(
                 }
                 placed = true
                 if (comfortable(spot)) return@collect
-                val to = if (spot.tall || spot.bottom - spot.top > room() * 0.6f) highest() else rest
+                val high = spot.bottom - spot.top
+                val to = if (looking.tuning || spot.tall || high > room() * 0.6f) highest() else minOf(rest, lowest() - high)
                 val distance = spot.top - to
                 // In a scope of its own, so that a finger on the page stops the glide and nothing else.
                 coroutineScope {
@@ -595,9 +702,8 @@ private fun Following(
             }
         }
 
-        // The top bar and the card leave this much of the page in sight.
-        val leading = reader.follow && (playing || looking.interrupts)
-        val upper by rememberUpdatedState(if (leading) with(density) { top.toPx() } else barHeight)
+        // The settings take it away, to leave more of the page in sight.
+        val barShown = !leading && !tuning
         fun cardTop() = height - if (sideways) cardHeight else dockHeight
 
         /** When not all of an expression fits, the word that was touched does. */
@@ -653,16 +759,65 @@ private fun Following(
         // effect, since the dock changes its height as the notice comes.
         val currentSpot by rememberUpdatedState(::spot)
         val currentComfortable by rememberUpdatedState(::comfortable)
+        val currentInSight by rememberUpdatedState(::inSight)
+        val currentControls by rememberUpdatedState(controls)
         LaunchedEffect(list) {
             snapshotFlow { list.isScrollInProgress && gliding == 0 }.drop(1).collect { byHand ->
                 // What the reader asked for while the page was still moving wins over where it stops.
-                if (byHand || !reader.follow) reader.follow = !byHand && currentSpot(spoken)?.let { currentComfortable(it) } == true
+                if (!byHand && reader.follow) return@collect
+                if (byHand) currentControls.closeChoices()
+                val comfortable = !byHand && currentSpot(spoken)?.let { currentComfortable(it) } == true
+                val inSight = !byHand && looking.tuning && currentInSight()
+                letRest = inSight && !comfortable
+                reader.follow = comfortable || inSight
             }
         }
         LaunchedEffect(page.opening) {
             snapshotFlow { spoken }.drop(1).collect {
                 if (!reader.follow && currentSpot(it)?.let { spot -> currentComfortable(spot) } == true) reader.follow = true
             }
+        }
+
+        // The choices cover some of the page. Once they are laid out, what is spoken has to be over them.
+        LaunchedEffect(looking.choices) {
+            if (looking.choices == null) return@LaunchedEffect
+            repeat(2) { withFrameNanos { } }
+            if (reader.follow && !currentInSight()) controls.settle()
+        }
+
+        // The top bar comes back over the page, which goes down clear of it once.
+        var clears by remember { mutableIntStateOf(0) }
+        LaunchedEffect(clears) {
+            if (clears == 0) return@LaunchedEffect
+            repeat(2) { withFrameNanos { } }
+            currentSpot(spoken)?.takeUnless { currentComfortable(it) }?.let { glide(it.top - highest()) }
+        }
+
+        fun openSettings() {
+            val sighted = inSight()
+            holdPage()
+            controls.openSettings()
+            reader.follow = sighted
+        }
+
+        // Counts the times they were closed, since what takes the focus then has to be on the screen first.
+        var tuned by remember { mutableIntStateOf(0) }
+        fun closeSettings() {
+            val sighted = inSight() || gliding > 0
+            holdPage()
+            controls.closeSettings()
+            // With a translation open the page does not go to the voice by itself. One that waits for it had been scrolled
+            // away from, or the bar with the control would not have been there.
+            if (looking.open && sighted) clears++
+            if (looking.interrupts) reader.follow = false
+            tuned++
+        }
+        BackHandler(tuning) { closeSettings() }
+        val currentBarShown by rememberUpdatedState(barShown)
+        LaunchedEffect(tuned) {
+            if (tuned == 0) return@LaunchedEffect
+            delay(TOLD_MS)
+            (if (currentBarShown) settingsFocus else toggleFocus).requestFocus()
         }
 
         DisposableEffect(playing) {
@@ -673,10 +828,12 @@ private fun Following(
         // request of a window still being made, as after a rotation, so it asks again on the focus and while it shows.
         val focused = LocalWindowInfo.current.isWindowFocused
         val barShows = WindowInsets.areStatusBarsVisible
-        LaunchedEffect(leading, focused, barShows) {
+        // On its side it would be over the page and the dock at once, and no color of its icons can be seen on both.
+        val statusShown = barShown && !sideways
+        LaunchedEffect(statusShown, focused, barShows) {
             val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
             val bars = WindowCompat.getInsetsController(window, view)
-            if (leading) bars.hide(ViewInsets.Type.statusBars()) else bars.show(ViewInsets.Type.statusBars())
+            if (statusShown) bars.show(ViewInsets.Type.statusBars()) else bars.hide(ViewInsets.Type.statusBars())
         }
         DisposableEffect(Unit) {
             onDispose {
@@ -686,14 +843,6 @@ private fun Following(
                     WindowCompat.getInsetsController(activity.window, view).show(ViewInsets.Type.statusBars())
                 }
             }
-        }
-        DisposableEffect(Unit) {
-            // The dock is dark in both themes, so the icons of the navigation bar have to be light.
-            val window = (view.context as? Activity)?.window
-            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-            val before = controller?.isAppearanceLightNavigationBars
-            controller?.isAppearanceLightNavigationBars = false
-            onDispose { before?.let { controller.isAppearanceLightNavigationBars = it } }
         }
 
         // The voice turns the page over: the new block comes in as the previous one leaves.
@@ -748,32 +897,45 @@ private fun Following(
             }
         }
         val failed by remember { derivedStateOf { listening().failed } }
+        val backToVoice = if (!reader.follow && away != 0) {
+            Notice(icon = if (away < 0) Icon.UP else Icon.DOWN, offers = stringResource(R.string.back_to_voice)) {
+                toVoice = true
+                reader.follow = true
+            }
+        } else {
+            null
+        }
+        // What was told of a timer that ended, which another notice can take the place of, is not said again.
+        var told by remember { mutableStateOf<EndedTimer?>(null) }
+        val telling = sleep.ended.takeIf { looking.onDock == null && !failed && !(playing && backToVoice != null) }
+        DisposableEffect(telling) { onDispose { told = telling ?: told } }
         val notice: Notice? = when {
-            card != null -> null
-            failed -> Notice(null, stringResource(R.string.cannot_play), null)
+            looking.onDock != null -> null
+            failed -> Notice(says = stringResource(R.string.cannot_play))
+            telling != null -> {
+                // No way back while the voice is still at that sentence.
+                val back = setAt?.takeUnless { spoken >= 0 && page.place(spoken) == SentencePlace(it.reading.id, it.sentence.at) }
+                Notice(
+                    says = stringResource(R.string.timer_ended),
+                    offers = back?.let { stringResource(R.string.back_to_set) },
+                    said = told === telling,
+                ) { back?.let { lead(it.reading, it.sentence) } }
+            }
             else -> offer?.let { way ->
                 val above = page.lines[way.to.coerceIn(0, page.lines.lastIndex)] <= list.firstVisibleItemIndex
-                Notice(if (above) Icon.UP else Icon.DOWN, stringResource(R.string.back_to_place)) {
+                Notice(icon = if (above) Icon.UP else Icon.DOWN, offers = stringResource(R.string.back_to_place)) {
                     reader.offer = null
                     lead(way.to)
                 }
-            } ?: if (!reader.follow && away != 0) {
-                Notice(if (away < 0) Icon.UP else Icon.DOWN, stringResource(R.string.back_to_voice)) {
-                    toVoice = true
-                    reader.follow = true
-                }
-            } else {
-                null
-            }
+            } ?: backToVoice
         }
 
-        val currentControls by rememberUpdatedState(controls)
         // With a card open, a margin whose icon is out of sight only closes it.
         fun outOfSight(index: Int) = looking.card != null && leading && index != spoken && index != opened
 
         // On its side the card is over the page, whose end has to come out from under it.
-        val underCard = if (sideways && card != null) with(density) { cardHeight.toDp() } else 0.dp
-        val hidden by rememberUpdatedState(if (sideways && card != null) cardHeight else 0)
+        val underCard = if (sideways && onDock != null) with(density) { cardHeight.toDp() } else 0.dp
+        val hidden by rememberUpdatedState(if (sideways && onDock != null) cardHeight else 0)
         // And what takes the focus has to be over it.
         val overCard = remember {
             object : BringIntoViewSpec {
@@ -782,8 +944,11 @@ private fun Following(
             }
         }
 
+        val currentClose by rememberUpdatedState(::closeSettings)
         val text: @Composable (Modifier) -> Unit = { modifier ->
-            Box(modifier.graphicsLayer { alpha = jumpFade.value }) {
+            // A touch on the page closes the settings and does nothing else. A scroll does not.
+            val touched = if (tuning) Modifier.pointerInput(Unit) { onTouchAnywhere { currentClose() } } else Modifier
+            Box(modifier.graphicsLayer { alpha = jumpFade.value }.then(touched)) {
                 LazyColumn(
                     // It ends where the dock starts, so that what has the focus is never behind it.
                     Modifier.fillMaxSize().padding(bottom = if (sideways) 0.dp else with(density) { dockHeight.toDp() })
@@ -791,7 +956,7 @@ private fun Following(
                         .pointerInput(Unit) { detectTapGestures { currentControls.closeCard() } },
                     state = list,
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(top = top, bottom = pageHeight * 0.38f + underCard),
+                    contentPadding = PaddingValues(top = top, bottom = if (tuning) pageHeight else pageHeight * 0.38f + underCard),
                 ) {
                     items(page.rows.size, key = { page.rows[it].key }, contentType = { page.rows[it]::class }) { position ->
                         when (val row = page.rows[position]) {
@@ -836,7 +1001,7 @@ private fun Following(
                                             controls.touch(index, word)
                                         },
                                         lookUp = { controls.lookUpFirst(index) },
-                                        gliding = { gliding > 0 && reader.follow },
+                                        gliding = { gliding > 0 && reader.follow && !looking.tuning },
                                     ),
                                     modifier = pageWidth.zIndex(if (index == turned) 2f else if (index == leaving) 1f else 0f),
                                 )
@@ -844,8 +1009,8 @@ private fun Following(
                         }
                     }
                 }
-                AnimatedVisibility(!leading, enter = fadeIn(tween(BAR_MS)), exit = fadeOut(tween(BAR_MS))) {
-                    TopBar(page, listening, sideways) { leave(onLibrary) }
+                AnimatedVisibility(barShown, enter = fadeIn(tween(BAR_MS)), exit = fadeOut(tween(BAR_MS))) {
+                    TopBar(page, listening, sideways, settingsFocus, onSettings = ::openSettings) { leave(onLibrary) }
                 }
             }
         }
@@ -860,7 +1025,7 @@ private fun Following(
                     hearing.sounding,
                     controls.cardFocus,
                     CardActions(
-                        hear = found.lookup.hear?.let { times -> { hearing.hear(reading.audio, times) } },
+                        hear = found.lookup.hear?.let { times -> { hearing.hear(reading.audio, times, listening().speed) } },
                         save = word?.takeIf { it.canBeSaved }?.let {
                             SaveAction(saving.isSaved(it.id), saving.failureOf(it.id)) { saving.toggle(it) }
                         },
@@ -872,53 +1037,125 @@ private fun Following(
                 )
             }
         }
+        val speed by remember { derivedStateOf { listening().speed } }
+        val sleepMinutes by remember(page) {
+            derivedStateOf {
+                sleep.timer?.let { timer ->
+                    val now = listening()
+                    val reading = page.chapters.find { it.id == now.id }
+                    wholeMinutes(timer.leftMs(reading?.leftMs(now) ?: 0)).coerceAtLeast(1)
+                }
+            }
+        }
+        // The timer itself changes each time it is counted.
+        val sleepUntil by remember { derivedStateOf { sleep.timer?.until } }
+        val choices: @Composable (Modifier, WindowInsets) -> Unit = { modifier, insets ->
+            when (val open = looking.choices) {
+                OnDock.Choices.SPEED -> DockChoices(
+                    stringResource(R.string.speed),
+                    about = null,
+                    Settings.SPEEDS.map { offered ->
+                        Option(stringResource(R.string.speed_value, speedName(offered)), offered == speed) {
+                            player.setPlaybackSpeed(offered)
+                            refresh()
+                            chosen(open)
+                        }
+                    },
+                    columns = 5,
+                    edges,
+                    insets,
+                    modifier,
+                )
+                OnDock.Choices.SLEEP -> {
+                    fun option(label: String, until: SleepUntil?, span: Int = 1) = Option(label, sleepUntil == until, span = span) {
+                        sleep.set(until, if (spoken < 0) null else currentPage.place(spoken))
+                        chosen(open)
+                    }
+                    DockChoices(
+                        stringResource(R.string.sleep),
+                        stringResource(R.string.sleep_about),
+                        SleepUntil.OFFERED.map { option(stringResource(R.string.minutes, it.minutes), it) } +
+                            option(stringResource(R.string.off), null) +
+                            option(stringResource(R.string.end_of_chapter), SleepUntil.EndOfChapter, span = 3),
+                        columns = 4,
+                        edges,
+                        insets,
+                        modifier,
+                    )
+                }
+                null -> {}
+            }
+        }
         val dock: @Composable (Modifier) -> Unit = { modifier ->
             Column(
                 modifier.background(palette.dock).onSizeChanged {
                     dockHeight = it.height
-                    cardInDock = !sideways && card != null
-                },
+                    cardInDock = !sideways && onDock != null
+                }.then(if (tuning) Modifier.clearAndSetSemantics {} else Modifier)
+                    .windowInsetsPadding(dockInsets.only(WindowInsetsSides.Top)),
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val width = if (sideways) Modifier.width(168.dp) else Modifier.widthIn(max = 480.dp).fillMaxWidth()
-                if (!sideways) wordCard(Modifier.fillMaxWidth(), dockInsets.only(WindowInsetsSides.Horizontal))
+                val width = if (sideways) Modifier.width(DOCK_WIDTH) else Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                if (!sideways) {
+                    wordCard(Modifier.fillMaxWidth(), dockInsets.only(WindowInsetsSides.Horizontal))
+                    choices(Modifier.fillMaxWidth(), dockInsets.only(WindowInsetsSides.Horizontal))
+                }
                 if (notice != null) {
                     // It fills the dock, and its words are centered on the controls.
                     val beside = with(density) { sides.getRight(this, LayoutDirection.Ltr).toDp() }
                     NoticeRow(
                         notice,
+                        sideways,
                         dockInsets.only(WindowInsetsSides.Horizontal),
-                        if (sideways) Modifier.width(168.dp + beside) else Modifier.fillMaxWidth(),
+                        if (sideways) Modifier.width(DOCK_WIDTH + beside) else Modifier.fillMaxWidth(),
                     )
                 }
                 Column(Modifier.windowInsetsPadding(dockInsets).then(width).padding(bottom = below)) {
-                    ChapterLine(page, listening, edges, sideways)
+                    // With large letters, a notice of two parts leaves little room on its side: play stays as tall as it was.
+                    val crowded = sideways && notice?.says != null && notice.offers != null
+                    if (!crowded || pageHeight >= 400.dp) ChapterLine(page, listening, edges, sideways)
                     Controls(
+                        ValueControl(
+                            stringResource(R.string.speed_value, speedName(speed)),
+                            active = speed != 1f,
+                            open = looking.choices == OnDock.Choices.SPEED,
+                            choiceFocus.getValue(OnDock.Choices.SPEED),
+                        ) { controls.toggle(OnDock.Choices.SPEED) },
+                        ValueControl(
+                            sleepMinutes?.let { stringResource(R.string.minutes, it) } ?: stringResource(R.string.off),
+                            active = sleepMinutes != null,
+                            open = looking.choices == OnDock.Choices.SLEEP,
+                            choiceFocus.getValue(OnDock.Choices.SLEEP),
+                        ) { controls.toggle(OnDock.Choices.SLEEP) },
                         playing,
                         previous = repeated != null,
                         sideways,
-                        onRepeat = onRepeat@{
-                            // The next chapter's text is still loading.
-                            if (spoken < 0) return@onRepeat
-                            val tap = Repeated.tap(repeated, spoken, SystemClock.uptimeMillis())
-                            repeated = tap
-                            lead(tap.to.coerceAtMost(page.lines.lastIndex))
-                        },
-                        onToggle = {
-                            when {
-                                playing -> player.pause()
-                                // On to the next chapter if it was imported since, and to the last sentence if it is missing.
-                                ended && spoken >= 0 -> lead(coming())
-                                else -> {
-                                    controls.closeAll()
-                                    reader.follow = true
-                                    player.prepare()
-                                    player.play()
+                        crowded,
+                        DockActions(
+                            repeat = onRepeat@{
+                                // The next chapter's text is still loading.
+                                if (spoken < 0) return@onRepeat
+                                val tap = Repeated.tap(repeated, spoken, SystemClock.uptimeMillis())
+                                repeated = tap
+                                lead(tap.to.coerceAtMost(page.lines.lastIndex))
+                            },
+                            toggle = {
+                                when {
+                                    playing -> player.pause()
+                                    // On to the next chapter if it was imported since, and to the last sentence if it is missing.
+                                    ended && spoken >= 0 -> lead(coming())
+                                    else -> {
+                                        controls.closeAll()
+                                        reader.follow = true
+                                        player.prepare()
+                                        player.play()
+                                    }
                                 }
-                            }
-                            refresh()
-                        },
+                                refresh()
+                            },
+                            toggleFocus,
+                        ),
                     )
                 }
             }
@@ -927,16 +1164,40 @@ private fun Following(
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     CompositionLocalProvider(LocalBringIntoViewSpec provides overCard) { text(Modifier.fillMaxSize()) }
-                    wordCard(
-                        Modifier.align(Alignment.BottomEnd).width(min(360.dp, pageWide - 168.dp)).onSizeChanged { cardHeight = it.height },
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
-                    )
+                    val beside = Modifier.align(Alignment.BottomEnd).width(min(360.dp, pageWide - DOCK_WIDTH)).onSizeChanged { cardHeight = it.height }
+                    wordCard(beside, WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    choices(beside, WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 }
+                // The settings are wider than the dock they cover, and the page takes the width that is left.
+                if (tuning) Spacer(Modifier.width(PANEL_WIDTH - DOCK_WIDTH))
                 dock(Modifier.fillMaxHeight())
             }
         } else {
             text(Modifier.fillMaxSize())
             dock(Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+        }
+        if (tuning) {
+            val reading = page.chapters.last()
+            val beside = with(density) { sides.getRight(this, LayoutDirection.Ltr).toDp() }
+            SettingsPanel(
+                settings.current,
+                DressedBook(reading.bookFingerprint, reading.bookTitle, reading.binding),
+                capped = with(density) { chosenSize.sp.toDp() } >= LARGEST,
+                edges,
+                sideways,
+                change = { how ->
+                    if (settings.current.how().textSize != chosenSize) holdPage()
+                    settings.change(how)
+                },
+                onDone = ::closeSettings,
+                if (sideways) {
+                    Modifier.align(Alignment.CenterEnd).width(PANEL_WIDTH + beside).fillMaxHeight()
+                } else {
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = pageHeight * 0.62f)
+                        .onSizeChanged { panelHeight = it.height }
+                },
+            )
+            DisposableEffect(Unit) { onDispose { panelHeight = 0 } }
         }
     }
 }
@@ -1063,15 +1324,21 @@ private fun End(reading: Reading, start: Dp, end: Dp, stopped: Boolean, modifier
 /** Only there while the voice is not leading. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TopBar(page: Page, listening: () -> Listening, sideways: Boolean, onLibrary: () -> Unit) {
+private fun TopBar(
+    page: Page,
+    listening: () -> Listening,
+    sideways: Boolean,
+    settingsFocus: FocusRequester,
+    onSettings: () -> Unit,
+    onLibrary: () -> Unit,
+) {
     val palette = LocalPalette.current
     val library = stringResource(R.string.library)
     val reading by remember(page) { derivedStateOf { page.chapters.find { it.id == listening().id } ?: page.chapters.last() } }
     val percent by remember(page) { derivedStateOf { (listening().positionMs * 100 / reading.durationMs).toInt().coerceIn(0, 100) } }
     val minutes by remember(page) {
         derivedStateOf {
-            val left = ((reading.durationMs - listening().positionMs) / listening().speed).toLong().coerceAtLeast(0)
-            ((left + 59_999) / 60_000).toInt()
+            wholeMinutes(reading.leftMs(listening()))
         }
     }
     val ended by remember(page) { derivedStateOf { listening().ended } }
@@ -1084,14 +1351,7 @@ private fun TopBar(page: Page, listening: () -> Listening, sideways: Boolean, on
                 .widthIn(max = if (sideways) Dp.Unspecified else 480.dp).fillMaxWidth().height(BAR_HEIGHT),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(48.dp, BAR_HEIGHT).press(palette.ink, onClick = onLibrary)
-                    .semantics { contentDescription = library }
-                    .drawBehind {
-                        val side = 24.dp.toPx()
-                        icon(Icon.BACK, palette.ink, Offset((size.width - side) / 2, (size.height - side) / 2), side)
-                    },
-            )
+            BarControl(Icon.BACK, library, Modifier, onLibrary)
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 val style = chrome(13f, 16f)
                 Text(reading.title, color = palette.ink, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1102,35 +1362,84 @@ private fun TopBar(page: Page, listening: () -> Listening, sideways: Boolean, on
                     textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.width(48.dp))
+            BarControl(Icon.SETTINGS, stringResource(R.string.settings), Modifier.takesFocus(settingsFocus), onSettings)
         }
         Spacer(Modifier.fillMaxWidth().height(BAR_LINE).background(palette.rule))
     }
 }
 
-/** What can be done, or with no [action] what happened. */
-private class Notice(val icon: Icon?, val text: String, val action: (() -> Unit)?)
-
-/** One at a time, on top of the dock. */
 @Composable
-private fun NoticeRow(notice: Notice, insets: WindowInsets, modifier: Modifier) {
+private fun BarControl(icon: Icon, name: String, modifier: Modifier, onClick: () -> Unit) {
+    val ink = LocalPalette.current.ink
+    Box(
+        modifier.size(48.dp, BAR_HEIGHT).press(ink, onClick = onClick)
+            .semantics { contentDescription = name }
+            .drawBehind {
+                val side = 24.dp.toPx()
+                icon(icon, ink, Offset((size.width - side) / 2, (size.height - side) / 2), side)
+            },
+    )
+}
+
+/** In real time, at the speed of the voice. */
+private fun Reading.leftMs(now: Listening): Long = realMs(durationMs - now.positionMs, now.speed).coerceAtLeast(0)
+
+/** What happened, which the notice [says], and what can be done, which it [offers]: one of them or both. */
+private class Notice(
+    val says: String? = null,
+    val icon: Icon? = null,
+    val offers: String? = null,
+    /** A screen reader said it before. */
+    val said: Boolean = false,
+    val action: () -> Unit = {},
+)
+
+/** One at a time, on top of the dock. On its side there is no room for its two parts beside each other. */
+@Composable
+private fun NoticeRow(notice: Notice, sideways: Boolean, insets: WindowInsets, modifier: Modifier) {
     val palette = LocalPalette.current
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(APPEAR_MS)) }
     Column(modifier.graphicsLayer { alpha = appear.value }.background(palette.voice)) {
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(palette.voiceQuiet))
-        Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(insets).heightIn(min = 48.dp)
-                .then(notice.action?.let { Modifier.press(palette.voiceInk, onClick = it) } ?: Modifier)
-                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, if (notice.action == null) Alignment.Start else Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            notice.icon?.let { icon ->
-                Box(Modifier.size(20.dp).drawBehind { icon(icon, palette.voiceInk, Offset.Zero, size.width) })
+        val both = notice.says != null && notice.offers != null
+        val says: @Composable (Modifier) -> Unit = { place ->
+            notice.says?.let {
+                Text(
+                    it,
+                    place.semantics { if (!notice.said) liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = palette.voiceInk,
+                    style = chrome(15f, 18f),
+                )
             }
-            Text(notice.text, color = palette.voiceInk, style = chrome(15f, 18f, if (notice.action == null) 400 else 600))
+        }
+        val offers: @Composable (Modifier) -> Unit = { place ->
+            notice.offers?.let {
+                Row(
+                    place.heightIn(min = 48.dp).press(palette.voiceInk, onClick = notice.action)
+                        .semantics(mergeDescendants = true) { if (!both) liveRegion = LiveRegionMode.Polite }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, if (both) Alignment.Start else Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    notice.icon?.let { icon ->
+                        Box(Modifier.size(20.dp).drawBehind { icon(icon, palette.voiceInk, Offset.Zero, size.width) })
+                    }
+                    Text(it, color = palette.voiceInk, style = chrome(15f, 18f, 600))
+                }
+            }
+        }
+        if (both && sideways) {
+            Column(Modifier.windowInsetsPadding(insets)) {
+                says(Modifier.padding(top = 4.dp))
+                offers(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().windowInsetsPadding(insets).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                // What can be done takes the room it needs, and what happened the rest.
+                says(Modifier.weight(1f))
+                offers(if (both) Modifier else Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1165,56 +1474,28 @@ private fun ChapterLine(page: Page, listening: () -> Listening, edges: Edges?, s
     )
 }
 
-/** Repeat, and play or pause under the thumb. The places on their left are those of Speed and Sleep. */
-@Composable
-private fun Controls(playing: Boolean, previous: Boolean, sideways: Boolean, onRepeat: () -> Unit, onToggle: () -> Unit) {
-    val palette = LocalPalette.current
-    val repeat: @Composable (Modifier) -> Unit = { modifier ->
-        Control(
-            Icon.REPEAT,
-            stringResource(if (previous) R.string.previous else R.string.repeat),
-            24.dp,
-            palette.dockInk,
-            modifier.press(palette.dockInk, onClick = onRepeat),
-        )
-    }
-    val says = stringResource(if (playing) R.string.pause else R.string.play)
-    val toggle: @Composable (Modifier) -> Unit = { modifier ->
-        Control(
-            if (playing) Icon.PAUSE else Icon.PLAY,
-            null,
-            28.dp,
-            palette.pressInk,
-            modifier.clip(RoundedCornerShape(4.dp)).background(palette.press).press(palette.pressInk, onClick = onToggle)
-                .semantics { contentDescription = says },
-        )
-    }
-    if (sideways) {
-        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(Modifier.fillMaxWidth().heightIn(min = 56.dp))
-            toggle(Modifier.fillMaxWidth().heightIn(min = 64.dp))
+/** Gives each touch on any part of this element, and nothing under it. What moves the page is still for the page. */
+private suspend fun PointerInputScope.onTouchAnywhere(onTouch: () -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.find { it.id == down.id } ?: return@awaitEachGesture
+        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+        if (!change.pressed) {
+            change.consume()
+            return@awaitEachGesture onTouch()
         }
-    } else {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-        ) {
-            repeat(Modifier.width(76.dp).heightIn(min = 64.dp))
-            toggle(Modifier.width(88.dp).heightIn(min = 64.dp))
-        }
-    }
-}
-
-@Composable
-private fun Control(icon: Icon, label: String?, side: Dp, color: Color, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(side).drawBehind { icon(icon, color, Offset.Zero, size.width) })
-        if (label != null) Text(label, Modifier.padding(top = 2.dp), color = color, style = chrome(13f, 16f), maxLines = 1)
     }
 }
 
 private val BAR_HEIGHT = 56.dp
 private val BAR_LINE = 1.dp
+
+/** The reading text grows up to here, with the size that was chosen and the font scale of the phone. */
+private val LARGEST = 48.dp
+
+/** How wide the dock is on its side, and the settings over it. */
+private val DOCK_WIDTH = 168.dp
+private val PANEL_WIDTH = 320.dp
 
 /** A touch this far from a word still counts for it. */
 private val NEAR = 20.dp

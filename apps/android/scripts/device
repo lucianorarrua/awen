@@ -467,7 +467,8 @@ def resume_card():
     """Open the panel and return the play button of Android's resume card, or None if not drawn.
 
     After a restart Android has the card but often draws it cut off or not at all, whatever the
-    app does. Turning the screen off and on sometimes helps.
+    app does, or its panel never stops moving and cannot be read. Turning the screen off and on
+    sometimes helps.
     """
     wait_for("Android remembering the audio", resume_card_known, timeout=60)
     for attempt in range(3):
@@ -476,7 +477,10 @@ def resume_card():
             sleep_screen()
             wake_screen()
         open_panel()
-        nodes = dump_screen()
+        try:
+            nodes = dump_screen()
+        except Failure:
+            continue
         if find(nodes, TONE) is not None and (button := find(nodes, "Play", "content-desc")) is not None:
             return button
     return None
@@ -505,6 +509,23 @@ def screenshot():
     return width // 3, len(rows), rows
 
 
+def expect_lock_screen_controls():
+    """Wait until the Pause button is drawn where it is touched, twice in a row, and the voice speaks.
+
+    On a slow machine the lock screen still moves, or has no card yet, for a while after it wakes. Something that
+    sounds then can also hold the voice for a moment.
+    """
+
+    def drawn():
+        rows = screenshot()[2]
+        x, y = LOCK_SCREEN["play"]
+        row = rows[y // 3]
+        beside, button = ([min(row[at // 3 * 3 : at // 3 * 3 + 3]) for at in ats] for ats in ((x - 110, x + 105), (x - 50, x + 50)))
+        return max(beside) < 100 and min(button) > 150 and (session() or ("NONE",))[0] == "PLAYING"
+
+    wait_for("the controls on the lock screen", lambda: drawn() and drawn(), timeout=40, seen=describe_state)
+
+
 def write_png(path, image):
     width, height, rows = image
 
@@ -520,12 +541,22 @@ def write_png(path, image):
     )
 
 
+def fitted(image, width, height):
+    """One taken with the phone on its side is wider than the others: smaller, at the top of its place."""
+    wide, high, rows = image
+    if wide > width:
+        columns = [x * wide // width for x in range(width)]
+        rows = [rows[y * wide // width] for y in range(high * width // wide)]
+        rows = [b"".join(row[3 * x : 3 * x + 3] for x in columns) for row in rows]
+    return (rows + [bytes(width * 3)] * height)[:height]
+
+
 def overview(images, columns=6):
     width, height, _ = images[0]
     blank = [bytes(width * 3)] * height
     rows = []
     for first in range(0, len(images), columns):
-        group = [image[2] for image in images[first : first + columns]]
+        group = [fitted(image, width, height) for image in images[first : first + columns]]
         group += [blank] * (columns - len(group))
         rows += [b"".join(line) for line in zip(*group)]
     return width * columns, len(rows), rows
@@ -683,8 +714,8 @@ def scroll_to_package():
     raise Failure(f"{PACKAGE!r} was not found in Downloads after scrolling {PICKER_SCROLLS} times. Delete old files there.")
 
 
-def shows(text):
-    return lambda: find(dump_screen(), text) is not None
+def shows(name):
+    return lambda: find_control(dump_screen(), name) is not None
 
 
 class Evidence:
@@ -852,6 +883,130 @@ def looking_up(evidence, place):
     return number
 
 
+def speed():
+    """How fast Android is told that the voice speaks."""
+    found = re.search(rf"package={re.escape(APP)}\b.*?state=PlaybackState {{.*?speed=([\d.]+)", device.shell("dumpsys media_session"), re.DOTALL)
+    return found and float(found[1])
+
+
+def choosing_speed(evidence):
+    """The speed from the dock, with the voice speaking. It goes back to 1x."""
+    tap("Play")
+    expect_progress()
+    tap("Speed: 1x")
+    wait_for("the speeds", shows("Speed, 0.5x"))
+    evidence.shot("speeds", "what Speed offers, and the voice goes on")
+    tap("Speed, 0.5x")
+    wait_for("half the speed", lambda: speed() == 0.5)
+    before, began = session()[1], time.monotonic()
+    time.sleep(6)
+    moved, passed = session()[1] - before, (time.monotonic() - began) * 1000
+    if not 0.35 < moved / passed < 0.65:
+        raise Failure(f"At 0.5x the voice moved {moved} ms in {passed:.0f} ms")
+    place = pause()
+    wait_for("the speed in the dock", lambda: find_control(dump_screen(), "Speed: 0.5x") is not None)
+    number = place // SENTENCE_MS + 1
+    if find(dump_screen(), sentence_text(number)) is None:
+        raise Failure(f"The voice is at sentence {number}, which is not on the page")
+    evidence.shot("slow", f"half the speed, at {place} ms")
+    tap("Speed: 0.5x")
+    tap("Speed, 1x")
+    wait_for("the speed back in the dock", lambda: find_control(dump_screen(), "Speed: 1x") is not None)
+
+
+def sleeping(evidence):
+    """To the end of a chapter with the phone locked, and the notice that is left for the morning."""
+    tap("Sleep: Off")
+    wait_for("the timers", shows("Sleep, End of chapter"))
+    evidence.shot("timers", "what Sleep offers")
+    tap("Sleep, End of chapter")
+    wait_for("the minutes left", lambda: find_control(dump_screen(), "Sleep: 1 min") is not None)
+    evidence.shot("timer-set", "the timer is set, and the dock has the minutes left")
+    tap("Play")
+    expect_progress()
+    lock()
+    sleep_screen()
+    wait_for("the next chapter", lambda: TONE in device.shell("dumpsys media_session"), timeout=40)
+    expect("PAUSED", 0, slack=0)
+    time.sleep(3)
+    expect("PAUSED", 0, slack=0)
+    evidence.log(f"the timer stopped the voice with the screen off, and the next chapter waits | {describe_state()}")
+    wake_screen()
+    unlock()
+    kill_app()
+    open_app()
+    wait_for("the Library", shows("Continue"))
+    tap("Continue")
+    expect_progress()
+    wait_for("the notice", shows("The timer ended"))
+    button = find_control(dump_screen(), "Pause")
+    evidence.shot("timer-ended", "the app was killed since, and after Continue the notice is still there")
+    tap("Back to where you set it")
+    wait_for("the chapter where it was set", playing_chapter(OPENING))
+    tap_node(button)
+    expect_paused()
+    evidence.shot("where-it-was-set", "back where the timer was set")
+    if find_control(dump_screen(), "Sleep: Off") is None:
+        raise Failure("The timer is still on")
+
+
+def choosing_settings(evidence):
+    """The settings with the page under them, at the largest size, on its side and with the phone's largest letters."""
+    shot = evidence.shot
+    tap("Settings")
+    wait_for("the settings", shows("Done"))
+    shot("settings", "the settings of a Book that suggests no look")
+    tap("Theme, Dark")
+    tap("Binding, Woven")
+    wait_for("the Book's own look on offer", shows("Book’s own look"))
+    shot("settings-woven", "woven, in the dark")
+    left, top, right, bottom = bounds(find_control(dump_screen(), "Text size"))
+    tap_at((right - 4, (top + bottom) // 2))
+
+    def nothing_larger():
+        # Android has the name in an element inside the one that is disabled.
+        return any(n.get("enabled") == "false" and find(n.iter("node"), "Larger text", "content-desc") is not None for n in dump_screen())
+
+    wait_for("the largest size", nothing_larger)
+    shot("settings-largest", "the largest text")
+    tap("Done")
+    wait_for("the dock", lambda: find_control(dump_screen(), "Play") is not None)
+    shot("largest", "the largest text, with the controls of each sentence under it")
+    turning = device.shell("settings get system accelerometer_rotation").strip()
+    try:
+        device.shell("settings put system font_scale 2.0")
+        time.sleep(3)
+        shot("largest-scaled", "and with the phone's font scale at 200%")
+        tap("Sleep: Off")
+        time.sleep(1)
+        shot("timers-scaled", "what Sleep offers at 200%")
+        device.shell("input keyevent BACK")
+        tap("Settings")
+        wait_for("the settings", shows("Done"))
+        shot("settings-scaled", "the settings at 200%")
+        device.shell("input keyevent BACK; settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+        time.sleep(3)
+        shot("side", "on its side")
+        tap("Settings")
+        wait_for("the settings", shows("Done"))
+        shot("settings-side", "the settings on its side")
+        device.shell("input keyevent BACK")
+    finally:
+        device.shell("settings put system font_scale 1.0; settings put system user_rotation 0")
+        device.shell(f"settings put system accelerometer_rotation {turning}")
+    time.sleep(3)
+    device.shell("input keyevent HOME")
+    kill_app()
+    open_app()
+    wait_for("the Library", shows("Continue"))
+    shot("library-dark", "the app was killed since: the Library in the chosen theme and Palette")
+    tap("Continue")
+    expect_progress()
+    time.sleep(1)
+    shot("remembered", "and the Book with its size and look")
+    pause()
+
+
 def saved_word():
     """Whether the card that is open says that its word is saved, or None without that control."""
     # Android has the name in an element inside the one that is checked.
@@ -905,6 +1060,11 @@ def walkthrough():
     push_package()
     device.shell("logcat -b all -c", check=False)
     device.shell(f"pm clear {APP}; am force-stop com.google.android.documentsui")
+    # A screen reader left on speaks when the screen wakes, and holds the voice meanwhile.
+    device.shell(
+        "settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0; "
+        "settings put secure touch_exploration_enabled 0"
+    )
     evidence = Evidence()
     try:
         steps(evidence)
@@ -950,6 +1110,7 @@ def steps(evidence):
     expect_progress()
     evidence.log(f"screen off, still playing | {describe_state()}")
     wake_screen()
+    expect_lock_screen_controls()
     shot("locked-playing", "locked with a PIN")
     tap_at(LOCK_SCREEN["play"])
     place = expect_paused()
@@ -1097,6 +1258,21 @@ def steps(evidence):
     wait_for("the voice stopped at the end", lambda: (s := session()) and s[0] != "PLAYING", timeout=60)
     wait_for("the missing chapter named", shows("The voice stops here"))
     shot("missing-chapter", "the voice stops before a chapter that is not on the phone")
+
+    device.shell("input keyevent BACK")
+    wait_for("the chapters again", shows(ENDING))
+    tap(OPENING)
+    wait_for("the reading screen", shows(sentence_text(1)))
+    sleeping(evidence)
+    # In the long chapter, which does not end meanwhile.
+    device.shell("input keyevent BACK")
+    wait_for("the Library", shows(BOOK))
+    tap(BOOK)
+    wait_for("the chapters again", shows(ENDING))
+    tap(TONE)
+    wait_for("the reading screen", shows("Repeat"))
+    choosing_speed(evidence)
+    choosing_settings(evidence)
     expect_no_crash(evidence)
 
 

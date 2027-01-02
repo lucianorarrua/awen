@@ -24,7 +24,8 @@ internal class Hearing(private val newPlayer: () -> Player) {
     var sounding by mutableStateOf(false)
         private set
 
-    fun hear(audio: File, times: Times) {
+    /** [speed] is that of the voice: who slows it down wants the word slow too. */
+    fun hear(audio: File, times: Times, speed: Float) {
         val player = player ?: newPlayer().also {
             it.addListener(Listener())
             player = it
@@ -34,6 +35,7 @@ internal class Hearing(private val newPlayer: () -> Player) {
             .setEndPositionMs(times.endMs)
             .build()
         player.setMediaItem(MediaItem.Builder().setUri(audio.toUri()).setClippingConfiguration(piece).build())
+        player.setPlaybackSpeed(speed)
         player.prepare()
         player.play()
     }

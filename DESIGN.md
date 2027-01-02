@@ -340,7 +340,7 @@ One column of text between two columns of controls: 48dp, the words, 48dp, with 
 - **Word card:** 12dp of padding, 18dp on the left. The words on the left; Hear and Save on the right, each 68 by 64dp with 6dp between them. From 26dp of reading text up they go under the words, on the right. The words take up to 34% of the screen and scroll inside beyond that.
 - **Top bar:** 56dp under the status bar.
 - **Settings:** a panel from the bottom, at most 62% of the screen, with 18dp at its sides. The page above it stays in sight. On its side it stands on the right, 320dp wide over the dock, and the page takes the width that is left.
-- **On its side** (landscape, up to 520dp tall): the dock stands on the right, 168dp wide, and the text takes the rest without a maximum width. The choices and the word card open to its left.
+- **On its side** (landscape, up to 520dp tall): the dock stands on the right, 168dp wide, and the text takes the rest without a maximum width. The choices and the word card open to its left. While a notice says what happened and offers something too, Repeat stands beside play, and on a phone less than 400dp wide the chapter line gives its room.
 
 The spoken sentence is comfortable between 12% of the screen from the top, or 24dp under the top bar if that is lower, and 10% above the dock. When it is not, the page brings its top to 24% of the screen, or to the upper limit if the sentence is long. While the settings are open the zone is what they leave, from 16dp under the status bar to 16dp above the panel, and the page brings the sentence to its upper limit.
 

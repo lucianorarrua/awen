@@ -1,0 +1,94 @@
+[
+  {
+    "name": "before anything is chosen",
+    "steps": [],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "what is chosen for all Books survives a restart",
+    "steps": [
+      { "do": "speed", "to": "0.75" },
+      { "do": "textSize", "to": "26" },
+      { "do": "theme", "to": "dark" },
+      { "do": "restart" }
+    ],
+    "expect": { "speed": 0.75, "textSize": 26, "theme": "dark", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "a speed out of the offered range is kept inside it",
+    "steps": [{ "do": "speed", "to": "3" }, { "do": "restart" }],
+    "expect": { "speed": 1.5, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "one that is too slow too",
+    "steps": [{ "do": "speed", "to": "0.1" }],
+    "expect": { "speed": 0.5, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "the text is never larger than 36",
+    "steps": [{ "do": "textSize", "to": "38" }],
+    "expect": { "speed": 1, "textSize": 36, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "nor smaller than 18",
+    "steps": [{ "do": "textSize", "to": "16" }],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "settings that cannot be read count as none",
+    "steps": [{ "do": "textSize", "to": "30" }, { "do": "damage" }, { "do": "restart" }],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "a Book wears the Binding it suggests, with the Palette of that Binding",
+    "suggests": "woven",
+    "steps": [],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "woven", "palette": "heather", "own": true }
+  },
+  {
+    "name": "a suggestion that is not known is ruled",
+    "suggests": "velvet",
+    "steps": [],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "what the reader chooses wins over the suggestion, and brings its own Palette",
+    "suggests": "woven",
+    "steps": [{ "do": "binding", "to": "ruled" }, { "do": "restart" }],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": false }
+  },
+  {
+    "name": "any Palette goes with any Binding",
+    "suggests": "woven",
+    "steps": [{ "do": "palette", "to": "oxblood" }, { "do": "restart" }],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "woven", "palette": "oxblood", "own": false }
+  },
+  {
+    "name": "a new Binding drops the Palette chosen before when it is the one it brings",
+    "steps": [{ "do": "palette", "to": "heather" }, { "do": "binding", "to": "woven" }, { "do": "binding", "to": "ruled" }],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "choosing what the Book would have anyway stores nothing, so a later suggestion arrives",
+    "suggests": "woven",
+    "steps": [
+      { "do": "binding", "to": "ruled" },
+      { "do": "binding", "to": "woven" },
+      { "do": "palette", "to": "oxblood" },
+      { "do": "palette", "to": "heather" },
+      { "do": "suggest", "to": "ruled" }
+    ],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  },
+  {
+    "name": "the Book's own look drops both choices",
+    "suggests": "woven",
+    "steps": [{ "do": "binding", "to": "ruled" }, { "do": "palette", "to": "heather" }, { "do": "own" }, { "do": "restart" }],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "woven", "palette": "heather", "own": true }
+  },
+  {
+    "name": "the look of one Book is not that of another",
+    "steps": [{ "do": "binding", "to": "woven", "book": "other" }, { "do": "restart" }],
+    "expect": { "speed": 1, "textSize": 18, "theme": "phone", "binding": "ruled", "palette": "oxblood", "own": true }
+  }
+]

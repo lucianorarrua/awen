@@ -5,7 +5,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /** Keeps one piece of text after the app closes or the phone restarts. */
-interface PlaybackStorage {
+interface TextStorage {
     fun read(): String?
 
     fun write(value: String)
@@ -16,7 +16,7 @@ interface PlaybackStorage {
 data class ResumePoint(val audio: String, val title: String, val positionMs: Long, val file: String? = null)
 
 /** Remembers what was playing and where, so that playback continues from there. */
-class PlaybackMemory(private val storage: PlaybackStorage) {
+class PlaybackMemory(private val storage: TextStorage) {
     var resumePoint: ResumePoint? = storage.read()?.let(::decode)
         private set
 

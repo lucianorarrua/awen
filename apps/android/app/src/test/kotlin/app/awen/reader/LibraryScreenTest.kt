@@ -31,6 +31,7 @@ import app.awen.core.Book
 import app.awen.core.Chapter
 import app.awen.core.ChapterState
 import app.awen.core.ImportResult
+import app.awen.core.Settings
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -70,13 +71,14 @@ class LibraryScreenTest {
 
     private var picks = 0
     private var cancels = 0
+    private var settings by mutableStateOf(Settings())
     private var importing by mutableStateOf<ImportState?>(null)
     private lateinit var input: InputModeManager
 
     private fun show(book: Book = this.book, onBook: Boolean = true) = compose.setContent {
         input = LocalInputModeManager.current
         val actions = LibraryActions({}, {}, { _, _ -> }, { _, _ -> }, { picks++ }, { cancels++ }, { importing = null }, {}, {})
-        LibraryScreen(listOf(book), book.takeIf { onBook }, importing, actions)
+        LibraryScreen(listOf(book), book.takeIf { onBook }, importing, settings, actions)
     }
 
     private fun chapter(start: Int, state: ChapterState) = Chapter(
@@ -96,6 +98,19 @@ class LibraryScreenTest {
         says("Next chapter not on this phone").assert(hasText("Chapter 2")).performSemanticsAction(SemanticsActions.OnClick)
 
         assertEquals(1, picks)
+    }
+
+    @Test
+    fun `the minutes left are those of the voice at its speed, and the length of a chapter is not`() {
+        val current = chapter(1, ChapterState.CURRENT).copy(durationMs = 600_000, positionMs = 120_000)
+        show(book.copy(chapters = listOf(current, chapter(2, ChapterState.UNHEARD).copy(durationMs = 600_000)), read = true))
+        says("You are here · 8 of 10 min left").assertExists()
+
+        settings = settings.withSpeed(0.5f)
+        compose.waitForIdle()
+
+        says("You are here · 16 min left").assertExists()
+        compose.onNode(hasText("Chapter 2") and hasText("10 min")).assertExists()
     }
 
     @Test

@@ -141,14 +141,14 @@ internal fun WordCard(
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(APPEAR_MS)) }
     val woven = look.edges != null
-    val ink = if (woven) palette.voiceInk else palette.dockInk
+    val ink = palette.bandInk(woven)
     val frame = modifier
         // Without a layer of its own, which would cut the edge that is over its top.
         .graphicsLayer {
             alpha = appear.value
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }
-        .drawBehind { cardGround(palette, look.edges) }
+        .drawBehind { bandGround(palette, look.edges) }
         // What falls beside its controls does not go through to the page.
         .pointerInput(Unit) {}
         .windowInsetsPadding(look.insets)
@@ -301,7 +301,8 @@ private fun CardWords(
             .drawWithContent {
                 if (look.edges == null) bar(palette)
                 drawContent()
-                scrollMark(scroll, if (look.edges == null) palette.dockInk else palette.voiceQuiet)
+                // Beside the words: past the double barline, or in the room before the controls.
+                scrollMark(scroll, if (look.edges == null) palette.dockInk else palette.voiceQuiet, this.size.width + 2.dp.toPx())
                 if (!isFocused) return@drawWithContent
                 // Woven words have no room around them, so there it goes outside them and the scroll mark.
                 val mark = if (look.edges == null) 0f else 4.dp.toPx()
@@ -372,8 +373,8 @@ private fun waves(sounding: Boolean): List<State<Float>> {
     }
 }
 
-/** One more band of the blanket, or in the ruled Binding the dock itself. */
-private fun DrawScope.cardGround(palette: Palette, woven: Edges?) {
+/** What opens over the dock: one more band of the blanket, or in the ruled Binding the dock itself. */
+internal fun DrawScope.bandGround(palette: Palette, woven: Edges?) {
     if (woven == null) {
         drawRect(palette.dock)
         drawRect(palette.unheard, size = Size(size.width, 1.dp.toPx()))
@@ -387,24 +388,23 @@ private fun DrawScope.cardGround(palette: Palette, woven: Edges?) {
     drawRect(palette.voiceQuiet, size = Size(size.width, 1.5.dp.toPx()))
 }
 
-/** The bar of music that holds the words. The dock shows between its closing lines, which may have its own color. */
-private fun DrawScope.bar(palette: Palette) {
+/** A bar of music on the dock, as the one that holds the words of a card. The dock shows between its closing lines, which may have its own color. */
+internal fun DrawScope.bar(palette: Palette) {
     drawRect(palette.voice, size = Size(size.width - 5.dp.toPx(), size.height))
     barlines(palette.lit, 0f, size.width, 0f, size.height)
 }
 
 /** There only when not all the words fit. */
-private fun DrawScope.scrollMark(scroll: ScrollState, color: Color) {
+internal fun DrawScope.scrollMark(scroll: ScrollState, color: Color, left: Float) {
     if (scroll.maxValue == 0 || scroll.maxValue == Int.MAX_VALUE) return
     val width = 3.dp.toPx()
     val share = scroll.viewportSize.toFloat() / (scroll.viewportSize + scroll.maxValue)
     val high = size.height * share
     val top = (size.height - high) * scroll.value / scroll.maxValue
-    // Beside the words: past the double barline, or in the room before the controls.
-    drawRect(color, Offset(size.width + 2.dp.toPx(), top), Size(width, high))
+    drawRect(color, Offset(left, top), Size(width, high))
 }
 
 /** More than the tenth of a second that Compose can take to tell Android what is new on the screen. */
-private const val TOLD_MS = 200L
+internal const val TOLD_MS = 200L
 private const val WAVE_MS = 450
 private const val WAVE_LATER_MS = 120

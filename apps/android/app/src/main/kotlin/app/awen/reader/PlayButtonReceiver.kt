@@ -16,5 +16,5 @@ import app.awen.core.PlaybackMemory
 @OptIn(UnstableApi::class)
 class PlayButtonReceiver : MediaButtonReceiver() {
     override fun shouldStartForegroundService(context: Context, intent: Intent): Boolean =
-        PlaybackMemory(PreferencesPlaybackStorage(context)).resumePoint != null
+        PlaybackMemory(playbackStorage(context)).resumePoint != null
 }

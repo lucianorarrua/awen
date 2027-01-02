@@ -47,6 +47,7 @@ import app.awen.core.Chapter
 import app.awen.core.ChapterState
 import app.awen.core.SavedWordId
 import app.awen.core.Sentence
+import app.awen.core.SleepUntil
 import app.awen.core.Span
 import app.awen.core.Toggled
 import app.awen.core.Word
@@ -54,6 +55,7 @@ import app.awen.core.WordTranslation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -142,6 +144,7 @@ class LookingUpTest {
     /** Chapters beside the one shown. */
     private var others = emptyList<Reading>()
     private val restoration = StateRestorationTester(compose)
+    private val sleep = Sleep(InMemory())
 
     private lateinit var input: InputModeManager
 
@@ -149,7 +152,17 @@ class LookingUpTest {
         shown = reading
         restoration.setContent {
             input = LocalInputModeManager.current
-            ReadingScreen(player, { id -> (others + shown).find { it.id == id } }, shown, { left = true }, { left = true }, saving, { wordPlayer })
+            ReadingScreen(
+                player,
+                { id -> (others + shown).find { it.id == id } },
+                shown,
+                { left = true },
+                { left = true },
+                saving,
+                SettingsStore(InMemory()),
+                sleep,
+                { wordPlayer },
+            )
         }
         settle()
     }
@@ -208,6 +221,22 @@ class LookingUpTest {
         settle()
         assertEquals(emptyList<String>(), cards())
         assertTrue(player.playing)
+    }
+
+    @Test
+    fun `closing a card keeps what is told of a timer that ended, although the voice goes on`() {
+        sleep.set(SleepUntil.Minutes(10), null)
+        sleep.end()
+        player.playing = true
+        show()
+        touch(1, he)
+
+        touch(1, he)
+        assertTrue(player.playing)
+        // As the service does when the voice starts.
+        sleep.started()
+
+        assertNotNull(sleep.ended)
     }
 
     @Test
@@ -304,10 +333,23 @@ class LookingUpTest {
         assertEquals(2_400L to 3_500L, piece.startPositionMs to piece.endPositionMs)
         assertEquals("/0.opus", wordPlayer.item!!.localConfiguration!!.uri.path)
         assertTrue(wordPlayer.playing)
+        assertEquals(1f, wordPlayer.speed)
         assertEquals(700L, player.position)
         assertFalse(player.playing)
         back()
         assertFalse(wordPlayer.playing)
+    }
+
+    @Test
+    fun `a word is heard at the speed of the voice`() {
+        player.speed = 0.5f
+        show()
+        touch(1, gave)
+
+        compose.onNode(hasContentDescription("Hear: gave … up")).performClick()
+        settle()
+
+        assertEquals(0.5f, wordPlayer.speed)
     }
 
     @Test
