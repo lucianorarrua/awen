@@ -714,8 +714,8 @@ def scroll_to_package():
     raise Failure(f"{PACKAGE!r} was not found in Downloads after scrolling {PICKER_SCROLLS} times. Delete old files there.")
 
 
-def shows(text):
-    return lambda: find(dump_screen(), text) is not None
+def shows(name):
+    return lambda: find_control(dump_screen(), name) is not None
 
 
 class Evidence:
