@@ -14,7 +14,7 @@ export type Section = {
   unread: Unread;
   /** The sentences of each paragraph, heading and so on. Those with nothing to read aloud are not here. */
   blocks: Sentence[][];
-  /** What is shown there and not read aloud. Apart, because nothing about it changes what is narrated. */
+  /** What is shown there besides the text. Apart, because nothing about it changes the text, nor where its sentences are. */
   illustrations: Illustrations;
 };
 export type Illustrations = {

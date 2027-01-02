@@ -17,7 +17,7 @@ data class Sentence(
     val translation: String? = null,
     /** Null when its words have not been translated. */
     val wordTranslations: List<WordTranslation>? = null,
-    /** What is shown inside it and not said, which [Shown] puts in its place. */
+    /** What is shown inside it besides its text, which [Shown] puts in its place. */
     val images: List<SentenceImage> = emptyList(),
     val formulas: List<SentenceFormula> = emptyList(),
     val scripts: List<Script> = emptyList(),

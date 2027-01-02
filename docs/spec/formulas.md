@@ -51,7 +51,7 @@ When the chapters have no formulas, it says so, and asks for nothing and writes 
 - One between two paragraphs is said at the end of the sentence before it, after a comma when that sentence does not end in a pause. When nothing comes before it in the chapter, it is said before the first sentence.
 - Several "see the formula on screen" in a row are said once.
 
-Each sentence is still one [passage](narration.md#passages), and its start and end include the formulas that are said with it. So the sentence before a formula stays as the one being read while the formula is said, and its audio includes it. In a sentence, the first [word](book-package.md#a-chapter) of a formula takes the time of the whole reading, and the others in it have none. A reading that takes the place of an image has no word.
+Each sentence is still one [passage](narration.md#passages), and its start and end include the formulas that are said with it. So the sentence before a formula stays as the one being read while the formula is said, and its audio includes it. [The page follows the formula](playback.md#images-tables-and-formulas) then. In a sentence, the first [word](book-package.md#a-chapter) of a formula takes the time of the whole reading, and the others in it have none. A reading that takes the place of an image has no word.
 
 ## Generating
 

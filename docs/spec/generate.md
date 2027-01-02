@@ -77,7 +77,7 @@ The authors are those that the EPUB names, without those it says only did someth
 
 ## Images, tables and formulas
 
-A package carries what its chapters [show and do not say](book-text.md#images-tables-and-formulas), and its [fields](book-package.md#what-is-shown-and-not-read) say how.
+A package carries what its chapters [show besides their text](book-text.md#images-tables-and-formulas), and its [fields](book-package.md#what-is-shown-besides-the-text) say how.
 
 It is added when the package is written, like the translations and the [readings that describe images](formulas.md#in-the-package), and is not part of a finished chapter. So to have it in a chapter that was generated before, it is enough to generate it again, which narrates and translates nothing.
 
