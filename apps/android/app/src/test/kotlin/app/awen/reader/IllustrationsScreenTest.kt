@@ -561,6 +561,79 @@ class IllustrationsScreenTest {
         compose.onNode(hasText("Sentence 10.")).assertIsDisplayed()
     }
 
+    private fun changeTheFirst() = compose.runOnIdle {
+        shown = shown!!.copy(blocks = listOf(text(sentence(0, "Another one.")), figure))
+        version++
+    }
+
+    @Test
+    fun `with a card open the page stays where the reader took it when a chapter before leaves`() {
+        goOnTo(text(*Array(60) { sentence(10 + it) }), first = listOf(text(sentence(0)), figure))
+        val its = bounds("Sentence 10.")
+        compose.onRoot().performTouchInput { click(Offset(70.dp.toPx(), (its.top + 26.dp).toPx())) }
+        settle()
+        compose.onNode(hasText("Sentence: algo")).assertExists()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Sentence 50."))
+        settle()
+        val before = bounds("Sentence 50.")
+
+        changeTheFirst()
+        settle()
+
+        assertEquals(before.top.value, bounds("Sentence 50.").top.value, 1f)
+        compose.onNode(hasText("Sentence: algo")).assertExists()
+    }
+
+    @Test
+    fun `a chapter can leave the page while a translation of another opens`() {
+        goOnTo(text(*long), first = listOf(text(*Array(60) { sentence(it) })))
+        val translate = compose.onNode(hasText("Sentence 12.")).fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Translate" }
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { translate.action() }
+        compose.mainClock.advanceTimeBy(64)
+
+        compose.runOnUiThread {
+            shown = shown!!.copy(blocks = listOf(figure))
+            version++
+        }
+        repeat(20) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeBy(32)
+        }
+        compose.mainClock.autoAdvance = true
+        settle()
+
+        compose.onNode(hasText("Oración 12.")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a second touch on Repeat does not count the sentences of a chapter that left the page`() {
+        goOnTo(text(*long), first = listOf(text(*Array(20) { sentence(it) })))
+        player.position = 2_000L * 15 + 100
+        settle()
+        /** Less than the two seconds that the second touch has. */
+        fun soon() = repeat(8) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeBy(32)
+        }
+        val repeat = compose.onNode(hasContentDescription("Repeat") or hasText("Repeat")).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { repeat() }
+        soon()
+        assertEquals(30_000L, player.position)
+        compose.runOnUiThread {
+            shown = shown!!.copy(blocks = listOf(figure))
+            version++
+        }
+        soon()
+        val again = compose.onNode(hasContentDescription("Repeat") or hasText("Repeat") or hasText("Previous")).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { again() }
+        soon()
+
+        assertEquals("the sentence being spoken", 30_000L, player.position)
+        compose.mainClock.autoAdvance = true
+    }
+
     @Test
     fun `an image closes when its chapter leaves the page`() {
         player.playing = true

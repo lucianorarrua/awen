@@ -302,6 +302,23 @@ class LibraryTest {
     }
 
     @Test
+    fun `an image of two chapters stays with either, and counts as freed only by the last one`() {
+        fun text(start: Int) = """{"blocks":[{"type":"image","image":"images/both.png"},{"type":"text","sentences":[
+            {"at":$start,"text":"One.","startMs":0,"endMs":1000,"words":[]}]}]}"""
+        val library = Library(temp)
+        library.import(packageOf(mapOf(10 to text(10), 20 to text(20)), listOf("images/both.png")).inputStream())
+        fun image() = folderContents().filter { it.endsWith(".png") }
+
+        for ((start, left) in listOf(10 to 1, 20 to 0)) {
+            val (book, before) = library.books().single() to space()
+            val told = book.chapters.single { it.start == start }.bytes
+            assertTrue(library.delete(book.fingerprint, start))
+            assertEquals(left, image().size)
+            assertEquals(told, before - space())
+        }
+    }
+
+    @Test
     fun `a cancelled import leaves nothing behind`() {
         val library = Library(temp)
         sample.inputStream().use { library.import(it) }

@@ -193,21 +193,24 @@ private fun color(image: Bitmap, coloring: Coloring): Bitmap? {
     return result
 }
 
-/** Whether its own ground is dark, as in the picture of a terminal. What can be seen through has that of the page. */
+/**
+ * Whether its own ground is dark, as in the picture of a terminal. What can be seen through has that of the page, and a
+ * strong color is not dark: it would end as light as the white that is written on it.
+ */
 private fun Bitmap.isDark(): Boolean {
     val row = IntArray(width)
     val pixels = width.toLong() * height
-    var light = 0.0
+    var light = 0L
     var clear = 0L
     for (y in 0 until height) {
         getPixels(row, 0, width, 0, y, width, 1)
         for (pixel in row) {
-            light += lightness(pixel)
+            light += maxOf(pixel shr 16 and 255, pixel shr 8 and 255, pixel and 255)
             clear += 255 - (pixel ushr 24)
         }
         if (clear > 255 * 0.02 * pixels) return false
     }
-    return light < pixels / 2
+    return light < 255 * 0.4 * pixels
 }
 
 /** Gives each pixel another color. */

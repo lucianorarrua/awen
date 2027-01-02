@@ -133,7 +133,9 @@ import app.awen.core.spokenAt
 import app.awen.core.wholeMinutes
 import java.util.IdentityHashMap
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -551,7 +553,8 @@ private fun Following(
     val ended by remember { derivedStateOf { listening().ended } }
     // One made on another page counts for nothing.
     val offer = reader.offer?.takeIf { it.from == page.chapters.first().id }?.back
-    var repeated by remember { mutableStateOf<Repeated?>(null) }
+    // It counts the sentences of the page, which are others once it starts with another chapter.
+    var repeated by remember(page.chapters.first().id) { mutableStateOf<Repeated?>(null) }
     offer?.let {
         LaunchedEffect(it) {
             if (it.coveredAt != null) return@LaunchedEffect
@@ -579,8 +582,10 @@ private fun Following(
                 refresh()
             },
         )
-        LookupControls(looking, { currentPage }, voice, hearing, reader.list, scope)
+        LookupControls(looking, { currentPage }, voice, hearing, reader.list, CoroutineScope(scope.coroutineContext + Job(scope.coroutineContext[Job])))
     }
+    val currentControls by rememberUpdatedState(controls)
+    DisposableEffect(controls) { onDispose(controls::end) }
     val card = remember(page, looking.card) { controls.found() }
     val word = remember(card) {
         card?.let { page.line(it.index).run { LookedUpWord(reading.bookFingerprint, reading.id, sentence, it.lookup) } }
@@ -858,18 +863,19 @@ private fun Following(
                 ?.takeIf { it.bottom - it.top <= cardTop() - upper }
                 ?: currentGeometry.lines(found.index, found.card.touched, found.card.touched)
         }
-        LaunchedEffect(card?.card, page.opening, sideways, height, size) {
-            val found = card ?: return@LaunchedEffect
-            val (open, index) = found
+        // Not when chapters before it leave the page, which stays where the reader took it.
+        LaunchedEffect(card?.card, sideways, height, size) {
+            if (card == null) return@LaunchedEffect
             // Once the card is laid out, and the page is in its place.
             withFrameNanos { }
             snapshotFlow { placed || !reader.follow }.first { it }
-            if (currentGeometry.lines(index, open.touched, open.touched) == null) {
-                forTheVoice { list.scrollToItem(currentPage.lines[index], -highest().roundToInt() + list.layoutInfo.beforeContentPadding) }
+            val its = currentControls.found() ?: return@LaunchedEffect
+            if (currentGeometry.lines(its.index, its.card.touched, its.card.touched) == null) {
+                forTheVoice { list.scrollToItem(currentPage.lines[its.index], -highest().roundToInt() + list.layoutInfo.beforeContentPadding) }
                 withFrameNanos { }
             }
             val room = cardTop() - upper
-            val spot = spotOf(found) ?: return@LaunchedEffect
+            val spot = currentControls.found()?.let(::spotOf) ?: return@LaunchedEffect
             val spare = ((room - (spot.bottom - spot.top)) / 2).coerceAtLeast(0f)
             val over = spot.bottom + minOf(underWord, spare) - cardTop()
             val under = spot.top - minOf(overWord, spare) - upper
@@ -904,7 +910,6 @@ private fun Following(
         val currentSpot by rememberUpdatedState(::spot)
         val currentComfortable by rememberUpdatedState(::comfortable)
         val currentInSight by rememberUpdatedState(::inSight)
-        val currentControls by rememberUpdatedState(controls)
         LaunchedEffect(list) {
             snapshotFlow { list.isScrollInProgress && gliding == 0 }.drop(1).collect { byHand ->
                 // What the reader asked for while the page was still moving wins over where it stops.
@@ -1421,7 +1426,7 @@ private class Geometry(
         return reach
     }
 
-    private fun of(index: Int, character: Int, room: Float): Spot? {
+    fun of(index: Int, character: Int, room: Float): Spot? {
         if (index !in page.lines.indices) return null
         val line = page.line(index)
         // A new chapter comes in with its title.

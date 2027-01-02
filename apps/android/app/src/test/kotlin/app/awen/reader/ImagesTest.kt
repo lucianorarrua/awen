@@ -104,6 +104,17 @@ class ImagesTest {
         }
     }
 
+    @Test
+    fun `white on the strong color of a sign can be read`() {
+        for (color in listOf(0x0000FF, 0xC80000, 0x007F00)) {
+            val sign = file(40, 20) { x, y -> if (y == 10 && x < 8) Color.WHITE else Color.BLACK or color }
+            for (palette in palettes) {
+                val its = openImage(sign, 40, 20, Coloring.Drawing(palette.ground.toArgb(), palette.ink.toArgb()))!!.bitmap.asAndroidBitmap()
+                assertTrue("${color.toString(16)} on $palette", contrast(its[3, 10], its[20, 2]) >= 4.5)
+            }
+        }
+    }
+
     private val photograph = SentenceImage(0, "x.jpg", 4, 4)
 
     @Test

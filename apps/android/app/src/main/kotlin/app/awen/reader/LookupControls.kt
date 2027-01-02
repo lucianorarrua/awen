@@ -9,6 +9,7 @@ import app.awen.core.Lookup
 import app.awen.core.Span
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -28,6 +29,7 @@ internal class LookupControls(
     private val voice: ChapterPlayback,
     private val hearing: Hearing,
     private val list: LazyListState,
+    /** Its own, which ends with it. */
     private val scope: CoroutineScope,
 ) {
     val folds = Folds(state.translation?.let(page()::indexOf))
@@ -211,6 +213,9 @@ internal class LookupControls(
         shut(still)
         state.forget()
     }
+
+    /** To call once others take its place. What was folding would count the sentences of a page that is gone. */
+    fun end() = scope.cancel()
 
     private fun hush() {
         givingBack?.cancel()
