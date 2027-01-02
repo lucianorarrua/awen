@@ -2,23 +2,24 @@ import { stat } from "node:fs/promises";
 import { basename, dirname, extname, resolve } from "node:path";
 import type { Writable } from "node:stream";
 import { checkDestination, writePackage } from "./book-package.ts";
-import { countWords, toBook, visibleCharacters, type Book, type Section } from "./book.ts";
-import { asRanges, numbersIn, type Chapters } from "./chapter-numbers.ts";
+import { countWords, toBook, visibleCharacters, type Section } from "./book.ts";
+import { asRanges, type Chapters } from "./chapter-numbers.ts";
+import { chaptersAsked, chosenBefore, commandToReview, languageOf, quoted } from "./chapters.ts";
 import { chapterMaker } from "./chapter-maker.ts";
-import { savedAnswer } from "./choice.ts";
-import { CANCELLED, choose, type Terminal } from "./choose.ts";
+import { CANCELLED, type Terminal } from "./choose.ts";
 import { cleaningUp } from "./cleanup.ts";
 import { ROOM, stopwatch, USUAL, type Work } from "./estimate.ts";
+import { formulaFinder, spokenForms, type FoundFormula } from "./formulas.ts";
 import { expectImages, illustrating, type Expected } from "./illustrations.ts";
 import { checkPreparer } from "./images.ts";
-import { languageTag } from "./language.ts";
-import { heading, printable, rowsOf } from "./listing.ts";
+import { printable } from "./listing.ts";
 import { checkEncoder } from "./opus.ts";
 import { duration } from "./progress-line.ts";
 import { clock, report, type Failure } from "./report.ts";
 import { namesIn } from "./spoken-words.ts";
 import { translating } from "./translation.ts";
-import { nowhereToSave, Refusal, type Aligner, type BookContent, type BookNarration, type BookReader, type Decoder, type Encode, type FinishedChapter, type Translator, type NarrationModel, type PrepareImage, type Progress, type Transcriber } from "./ports.ts";
+import type { Spoken } from "./spoken-form.ts";
+import { nowhereToSave, Refusal, UnpreparedImage, UnusableImage, type Aligner, type BookContent, type BookNarration, type BookReader, type ChapterRecord, type Decoder, type Encode, type FinishedChapter, type FlattenImage, type Translator, type NarrationModel, type PrepareImage, type Progress, type Transcriber } from "./ports.ts";
 
 export type GenerateOptions = {
   translationLanguage: string;
@@ -30,36 +31,26 @@ export type GenerateOptions = {
   decoder: Decoder | undefined;
 };
 
-type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode; prepare: PrepareImage };
+type Tools = { reader: BookReader; progress: Progress; model: NarrationModel; transcriber: Transcriber; aligner: Aligner; translator: Translator; encode: Encode; prepare: PrepareImage; flatten: FlattenImage };
 type Io = Terminal & { stderr: Writable };
 
 /**
  * Translates and narrates chapters of an inspected book into a Book Package, which has each one as soon as it is done. Without
  * a terminal or numbers, it only lists them. What belongs to one chapter fails only that one, since nobody may be watching.
  */
-export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode, prepare }: Tools, terminal: Io): Promise<number> {
-  const { stdin, stdout, stderr } = terminal;
+export async function generate(path: string, options: GenerateOptions, { reader, progress, model, transcriber, aligner, translator, encode, prepare, flatten }: Tools, terminal: Io): Promise<number> {
+  const { stdout, stderr } = terminal;
   const content = await reader.read(path);
   const book = toBook(content);
   const narrated = await chosenBefore(book, progress, path);
   const language = languageOf(content, options.language);
 
-  let numbers: number[];
-  if (options.chapters) numbers = numbersIn(options.chapters, narrated.length);
-  else {
-    const rows = rowsOf(narrated, (stdout.columns ?? 140) - 6).map((row, i) => `${`${i + 1}`.padStart(4)}  ${row}`);
-    stdout.write(`${heading(book)}\n\n`);
-    if (!stdin.isTTY || !stdout.isTTY) {
-      stdout.write(`${rows.join("\n")}\n\nSay which chapters to generate, such as --chapters 1 or --chapters 1,3-5, or --chapters all.\n`);
-      return 0;
-    }
-    const answer = await choose(rows.map((row) => ({ row, chosen: false, disabled: false })), { question: "Which chapters should be generated?", enter: "generate", one: "chapter" }, terminal);
-    if (!answer) {
-      stdout.write("Nothing was generated.\n");
-      return CANCELLED;
-    }
-    numbers = answer.flatMap((chosen, i) => (chosen ? [i + 1] : []));
+  const numbers = await chaptersAsked(book, narrated, options.chapters, { question: "Which chapters should be generated?", enter: "generate", command: "generate" }, terminal);
+  if (numbers === "cancelled") {
+    stdout.write("Nothing was generated.\n");
+    return CANCELLED;
   }
+  if (numbers === "listed") return 0;
 
   const chosen = await progress.loadNarration(book.fingerprint);
   if (!chosen) throw new Refusal(`Choose the Narrator first, with: awen narrator ${quoted(path)}`);
@@ -75,22 +66,37 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   // Before asking the language model, which uses up a limit, and the narration, which takes hours.
   await checkDestination(output);
   const cover = await content.cover();
-  const chapters = numbers.map((number) => narrated[number - 1]!);
+  const asked = numbers.map((number) => narrated[number - 1]!);
   const numbered = new Map(narrated.map((chapter, i) => [chapter, i + 1]));
   const numberOf = (chapter: Section) => numbered.get(chapter)!;
 
+  const { waiting, withFormulas, spoken, decisionOf } = await readingFormulas(asked, { fingerprint: book.fingerprint, image: content.image, flatten, progress });
   const watch = await stopwatch(progress);
   // From the whole Book, so that which chapters are generated changes nothing.
   const names = namesIn(book.sections.flatMap(({ blocks }) => blocks.flat().map(({ text }) => text)));
-  const maker = chapterMaker({ model, transcriber, aligner, encode, progress, watch }, { fingerprint: book.fingerprint, voice: narrator, decoder }, names, stdout);
-  /** Made by this run or by an earlier one. */
+  const maker = chapterMaker({ model, transcriber, aligner, encode, progress, watch }, { fingerprint: book.fingerprint, voice: narrator, decoder }, { names, spoken }, stdout);
+  /** Made by this run or by an earlier one, as it is made now. */
   const finished = new Map<Section, FinishedChapter>();
-  for (const chapter of chapters) {
-    const saved = await maker.saved(chapter);
+  /** Made before its formulas were read, or when they were read otherwise. It stays in the package until there is a new one, so that a run never takes away what could be heard. */
+  const older = new Map<Section, { made: FinishedChapter; record: ChapterRecord }>();
+  const records = new Map(chosen.chapters.map((record) => [record.start, record]));
+  for (const chapter of asked) {
+    const saved = waiting.has(chapter) ? undefined : await maker.saved(chapter);
     if (saved) finished.set(chapter, saved);
+    else if (withFormulas.has(chapter)) {
+      const before = await maker.savedBefore(chapter, records.get(chapter.start));
+      if (before) older.set(chapter, before);
+    }
   }
+  const madeOf = (chapter: Section) => finished.get(chapter) ?? older.get(chapter)?.made;
+  /** Those of them that this run makes again. */
+  const toReplace = () => [...older.keys()].filter((chapter) => !waiting.has(chapter));
+  /** What there is to hear of each chapter. */
+  const allMade = () => new Map(asked.flatMap((chapter): [Section, FinishedChapter][] => (madeOf(chapter) ? [[chapter, madeOf(chapter)!]] : [])));
+  const waitingOnes = { chapters: waiting, command: commandToReview(path, [...waiting].map(numberOf), narrated.length, options.language) };
+  const chapters = asked.filter((chapter) => !waiting.has(chapter) || older.has(chapter));
   // What the aligner could not work with is tried again in each run.
-  const toNarrate = new Set(chapters.filter((chapter) => !finished.has(chapter) || finished.get(chapter)!.findings.unaligned.length));
+  const toNarrate = new Set(chapters.filter((chapter) => !waiting.has(chapter)).filter((chapter) => !finished.has(chapter) || finished.get(chapter)!.findings.unaligned.length));
   const clearLine = () => {
     if (stdout.isTTY) stdout.write("\r\x1b[K");
   };
@@ -109,7 +115,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
 
   const { toSay, work } = await maker.expect([...toNarrate], finished);
   if (translation.left.length) await cleaningUp(() => translator.close(), () => translator.check());
-  const expected = await expectImages({ book, chapters, image: content.image, progress });
+  const expected = await expectImages({ book, chapters, image: content.image, progress, decisionOf });
   const words = chapters.reduce((sum, chapter) => sum + chapter.words, 0);
   // Before preparing any image, with what is known by then.
   const checkRoom = (images: Expected["room"]) => progress.checkSpace(toSay * ROOM.passages + images.toKeep, { folder: dirname(output), bytes: words * ROOM.packages + images.inPackage });
@@ -121,6 +127,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
     image: content.image,
     prepare,
     progress,
+    decisionOf,
     onProgress(done, of) {
       if (stdout.isTTY) stdout.write(`\r\x1b[K${done < of ? `  ${done} of ${of} images prepared` : ""}`);
     },
@@ -130,9 +137,16 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   await checkRoom({ toKeep: 0, inPackage: illustrated.bytes });
 
   if (!cover) stdout.write("The book has no cover that can be used, so the package has none.\n");
-  warnAboutOthers(chosen, narrated, chapters, stdout);
-  stdout.write(`Generating ${numbers.length} of ${narrated.length} chapters, read by ${narrator}${decoder === "full" ? " with the full decoder" : ""}.\n`);
-  if (finished.size) stdout.write(`${finished.size} of them ${finished.size === 1 ? "was" : "were"} already narrated.\n`);
+  warnAboutOthers(chosen, narrated, chapters.filter((chapter) => !waiting.has(chapter)), stdout);
+  if (waiting.size) {
+    const list = asRanges([...waiting].map(numberOf));
+    stdout.write(`Warning: ${waiting.size === 1 ? `chapter ${list} has formulas, and is` : `chapters ${list} have formulas, and are`} not narrated until you check how they are read, with:\n  ${printable(waitingOnes.command)}\n`);
+  }
+  stdout.write(`Generating ${chapters.length} of ${narrated.length} chapters, read by ${narrator}${decoder === "full" ? " with the full decoder" : ""}.\n`);
+  const replaced = toReplace();
+  const done = finished.size + older.size - replaced.length;
+  if (done) stdout.write(`${done} of them ${done === 1 ? "was" : "were"} already narrated.\n`);
+  if (replaced.length) stdout.write(`The formulas of ${replaced.length === 1 ? "chapter" : "chapters"} ${asRanges(replaced.map(numberOf))} are read otherwise now. ${replaced.length === 1 ? "It stays as it was until it is made again" : "They stay as they were until they are made again"}.\n`);
   const time = watch.estimate([...work, [asking, translation.left.reduce((sum, { text }) => sum + countWords(text), 0)]]);
   if (time) stdout.write(`This will take about ${duration(time)}.\n`);
   if (toNarrate.size || translation.left.length) stdout.write(`Each chapter can be read as soon as it is done, from ${printable(output)}\n`);
@@ -162,16 +176,18 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   let packaged: { chapters: ReadonlySet<Section>; size: number } | undefined;
   // All of it again each time, which takes seconds after a chapter that took an hour, and leaves a single file.
   const deliver = async () => {
-    await recordChapters([...finished.keys()], { narrator, decoder }, chosen, book.fingerprint, progress);
+    const all = allMade();
+    const made = [...finished.keys()].map((chapter) => ({ start: chapter.start, narrator, decoder, key: maker.savedAs(chapter) }));
+    await recordChapters(made, [...older.values()].map(({ record }) => record), chosen, book.fingerprint, progress);
     await writePackage(output, {
       book,
       allChapters: narrated,
-      chapters: finished,
+      chapters: all,
       details: { language, translationLanguage: options.translationLanguage, cover, binding: options.binding },
       translationOf: translation.translationOf,
       illustrationsOf: illustrated.of,
     });
-    packaged = { chapters: new Set(finished.keys()), size: (await stat(output)).size };
+    packaged = { chapters: new Set(all.keys()), size: (await stat(output)).size };
   };
 
   let ended: { error: unknown } | undefined;
@@ -184,7 +200,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
     },
     async () => {
       // An older package waits for the first chapter of this run. Without one, what there is can be read already.
-      if (finished.size && !(await stat(output).catch(() => undefined))) await deliver();
+      if (allMade().size && !(await stat(output).catch(() => undefined))) await deliver();
       for (const chapter of chapters) {
         let changed = false;
         let failed = false;
@@ -192,6 +208,7 @@ export async function generate(path: string, options: GenerateOptions, { reader,
           changed = await translate(chapter);
           if (toNarrate.has(chapter)) {
             finished.set(chapter, await maker.make(chapter));
+            older.delete(chapter);
             changed = true;
           }
         } catch (error) {
@@ -203,22 +220,24 @@ export async function generate(path: string, options: GenerateOptions, { reader,
           stderr.write(`Chapter ${numberOf(chapter)} failed: ${reason}\n`);
           failed = true;
         }
-        if (changed && finished.has(chapter)) await deliver();
+        if (changed && madeOf(chapter)) await deliver();
         clearLine();
-        if (!failed) stdout.write(`${`${numberOf(chapter)}`.padStart(4)}  ${printable(chapter.title)}, ${clock(finished.get(chapter)!.durationMs)}\n`);
+        if (!failed) stdout.write(`${`${numberOf(chapter)}`.padStart(4)}  ${printable(chapter.title)}, ${clock(madeOf(chapter)!.durationMs)}\n`);
       }
       // Everything may have been done by earlier runs.
-      if (finished.size && !packaged) await deliver();
+      if (allMade().size && !packaged) await deliver();
     },
   ).catch((error: unknown) => (ended = { error }));
 
   const left = report(
     {
       output: packaged && { path: output, ...packaged },
-      asked: chapters,
+      asked,
       numberOf,
-      made: finished,
+      made: allMade(),
+      replaced: new Set(toReplace()),
       failures,
+      waiting: waitingOnes,
       translation: translation.report(),
       untranslated,
       translationStopped,
@@ -232,6 +251,38 @@ export async function generate(path: string, options: GenerateOptions, { reader,
   return left ? 1 : 0;
 }
 
+/** What the person decided about the formulas of some chapters: how their sentences are said, and which chapters still wait for it. */
+async function readingFormulas(chapters: Section[], { fingerprint, image, flatten, progress }: { fingerprint: string; image: BookContent["image"]; flatten: FlattenImage; progress: Progress }) {
+  const decisions = await progress.loadFormulas(fingerprint);
+  const finder = formulaFinder(image);
+  const waiting = new Set<Section>();
+  const withFormulas = new Set<Section>();
+  const spoken = new Map<number, Spoken>();
+  /** Those that `awen formulas` would not ask about, since they are blank or damaged and nobody sees them. */
+  const unseen = new Map<string, boolean>();
+  const isSeen = async ({ key, image }: FoundFormula) => {
+    if (image && !unseen.has(key)) unseen.set(key, await flatten(image).then(() => false, unseenOrFailed));
+    return !unseen.get(key);
+  };
+  for (const chapter of chapters) {
+    const formulas = await finder.formulasIn(chapter);
+    if (formulas.length) withFormulas.add(chapter);
+    for (const formula of formulas) if (!waiting.has(chapter) && !decisions[formula.key] && (await isSeen(formula))) waiting.add(chapter);
+    if (!waiting.has(chapter)) for (const [at, said] of spokenForms(chapter, formulas, decisions)) spoken.set(at, said);
+  }
+  const decisionOf = async (source: string) => {
+    const key = await finder.keyOf(source);
+    return key === undefined ? undefined : decisions[key];
+  };
+  return { waiting, withFormulas, spoken, decisionOf };
+}
+
+/** An image that could not be looked at may still be seen. */
+function unseenOrFailed(error: unknown): boolean {
+  if (error instanceof UnusableImage || error instanceof UnpreparedImage) return error instanceof UnusableImage;
+  throw error;
+}
+
 /** What went wrong, as a person can read it. Something that nobody expected leaves its trace too. */
 function reasonOf(error: unknown, stderr: Writable): string {
   if (error instanceof Refusal) return printable(error.message);
@@ -241,11 +292,11 @@ function reasonOf(error: unknown, stderr: Writable): string {
   return `something unexpected happened: ${printable(message)}`;
 }
 
-/** Keeps who read each chapter. What was saved is read again: hours may have passed, and another Narrator may have been chosen meanwhile. */
-async function recordChapters(made: Section[], how: { narrator: string; decoder: Decoder }, before: BookNarration, fingerprint: string, progress: Progress): Promise<void> {
+/** Keeps who read each chapter, and what it was saved as. Those made before this run only when nothing is kept about them. What was saved is read again: hours may have passed, and another Narrator may have been chosen meanwhile. */
+async function recordChapters(made: ChapterRecord[], older: ChapterRecord[], before: BookNarration, fingerprint: string, progress: Progress): Promise<void> {
   const latest = (await progress.loadNarration(fingerprint)) ?? before;
-  const starts = new Set(made.map(({ start }) => start));
-  await progress.saveNarration(fingerprint, { ...latest, chapters: [...latest.chapters.filter(({ start }) => !starts.has(start)), ...[...starts].map((start) => ({ start, ...how }))] });
+  const chapters = new Map([...older, ...latest.chapters, ...made].map((record) => [record.start, record]));
+  await progress.saveNarration(fingerprint, { ...latest, chapters: [...chapters.values()] });
 }
 
 /** The same that was asked for, with the chapters that were chosen, so that it writes the same package. */
@@ -271,25 +322,6 @@ function warnAboutOthers({ narrator, chapters }: BookNarration, narrated: Sectio
     stdout.write(`Warning: ${list.length === 1 ? "chapter" : "chapters"} ${asRanges(list)} of this book ${list.length === 1 ? "was" : "were"} generated with ${other}, not with ${narrator}.\n`);
   }
 }
-
-export function languageOf(content: BookContent, asked: string | undefined): string {
-  const language = asked ?? languageTag(content.language);
-  if (!language) throw new Refusal("The book does not say what language it is in, or not in a way that awen understands. Say it with --language, such as --language en.");
-  return language;
-}
-
-/** The sections that the person chose to narrate, which are the chapters. */
-export async function chosenBefore({ fingerprint, sections }: Book, progress: Progress, path: string): Promise<Section[]> {
-  const choice = await progress.loadChoice(fingerprint);
-  const answers = sections.map((section) => (section.words ? choice && savedAnswer(section, choice) : false));
-  const chapters = sections.filter((_, i) => answers[i]);
-  if (choice && chapters.length && !answers.includes(undefined)) return chapters;
-  const reason = choice ? "This copy of the book is divided differently than when you chose what to narrate. Check it" : "Choose what to narrate";
-  throw new Refusal(`${reason} first, in a terminal, with: awen inspect ${quoted(path)}`);
-}
-
-/** A path as it can be pasted in a shell. */
-const quoted = (path: string): string => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
 
 /** Named after the EPUB and the chapters. Most systems take up to 255 bytes, and the draft needs some. */
 function defaultName(path: string, numbers: number[], count: number): string {

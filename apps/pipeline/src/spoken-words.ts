@@ -1,3 +1,5 @@
+import type { Range } from "./ports.ts";
+
 /** The words of an English text, with the ways in which each may be said and spelled. */
 
 /** A word, a number or a symbol. */
@@ -12,6 +14,14 @@ export type SpokenWord = {
   long: boolean;
   /** It may also be left unsaid. */
   optional: boolean;
+  /** It is part of the reading of a formula. */
+  reading?: true;
+  /** A hyphen joins it to the word before. */
+  joined?: true;
+  /** What it is instead when a transcriber wrote a formula with it, and that is what was read. A sign is then never silent. */
+  formula?: Pick<SpokenWord, "forms" | "sounds">;
+  /** A sign that touches only what follows it, such as the one of "-x". */
+  leads?: true;
   from: number;
   to: number;
 };
@@ -21,6 +31,12 @@ type Token = { text: string; lower: string; capital: boolean; /** First in the s
 
 const TOKEN =
   /(?<!\d)(?:\d[\d,]{0,11}[ -])?\d{1,6}\/\d{1,6}(?!\d)|\d{1,2}:\d\d|(?<![\p{L}\p{N}])-(?=[$£€]?\.?\d)|(?<=\d(?:%|'?s|st|nd|rd|th)?)[-‐‒–](?=[$£€]?\d)|°[CF]\b|[$£€]\s?\d+(?:,\d{3})*(?:\.\d+)?(?:\s(?:thousand|million|billion|trillion)\b)?|(?:\d+(?:,\d{3})*(?:\.\d+)?|(?<![\p{L}\p{N}.])\.\d+)(?:'?s\b|st\b|nd\b|rd\b|th\b)?%?|\p{L}+(?:'\p{L}+)*|&c\b|[=+×÷−%&°<>≤≥√#]/gu;
+
+/** The same, with the signs that a formula is written with. A small power is one word, and so is a minus between two terms, one of them a single letter or a number when nothing separates them. One before a number alone is a sign in any text. After another sign, a bracket or a comma, or at the start, it belongs to what follows. */
+const TERMS = String.raw`(?:(?<=[\p{N})\]]|(?<!\p{L})\p{L})[-‐‒–](?=\s?[\p{L}\p{N}(])|(?<=\p{L})[-‐‒–](?=[\p{N}(]|\p{L}(?!\p{L}))|(?<=[\p{L}\p{N})\]])\s[-‐‒–](?=\s[\p{L}\p{N}(]|[\p{L}(])|(?<=\^\(?)[-‐‒–](?=\p{L})|(?<=^\s*|[=+×÷−<>≤≥±≈≠/*·⋅∗(\[{,;:]\s?)[-‐‒–](?=\s?[\p{L}\p{N}(]))`;
+const FORMULA_TOKEN = new RegExp(String.raw`\^[23](?![\d\p{L}])|[/^∞±≈≠*·⋅∗]|${TERMS}|${TOKEN.source}`, "gu");
+/** Raised digits, letters and signs, which become a "^" and what they are. */
+const RAISED = /[²³¹⁰ⁱ⁴-⁹⁺⁻ⁿᵃ-ᵏᵐᵒᵖᵗᵘᵛʰʲʳˡˢʷˣʸᶻ]+/gu;
 
 /** Words that start with a capital for other reasons than being a name. */
 const COMMON = new Set("the a an and but or nor so yet if then than that this these those there here when where what which who whom whose why how he she it they we you i his her its their our your my him them us me is are was were be been am do does did have has had not no yes all some any each every one two for from with without into onto upon over under after before while since because though although of to in on at by as".split(" "));
@@ -42,9 +58,8 @@ const JOINED_LETTERS: Record<string, string> = { œ: "oe", æ: "ae", ß: "ss" };
  * The pieces of a text that are said. It is prose when a word that a title would write with a capital has none, and a
  * title when it is not and has more than two words, so that a name alone is not one.
  */
-function tokensOf(text: string): { plain: string; clean: string; tokens: Token[]; prose: boolean; title: boolean } {
-  // "1½" would become "11/2".
-  const plain = text.replace(/(?<=\d)(?=[¼-¾⅐-⅞])/gu, " ").normalize("NFKC");
+function tokensOf(text: string, formulas = false): { plain: string; clean: string; tokens: Token[]; prose: boolean; title: boolean } {
+  const plain = composed(formulas ? text.replace(RAISED, (raised) => `^${raised}`) : text);
   // Without accents and with one kind of apostrophe, fraction bar and minus sign, at the same positions.
   const clean = plain
     .replace(/[’‘ʼ]/g, "'")
@@ -52,13 +67,16 @@ function tokensOf(text: string): { plain: string; clean: string; tokens: Token[]
     .replace(/(?<![\p{L}\p{N}])−(?=[$£€]?\.?\d)/gu, "-")
     .replace(/\p{L}/gu, (letter) => LETTERS[letter] ?? (letter.length === 1 ? letter.normalize("NFD")[0]! : letter))
     .replace(/\b([ei])\.\s?([ge])\./gi, (all, first: string, second: string) => (first + second).padEnd(all.length, " "));
-  const tokens = Array.from(clean.matchAll(TOKEN), ({ 0: token, index }, i): Token => {
+  const tokens = Array.from(clean.matchAll(formulas ? FORMULA_TOKEN : TOKEN), ({ 0: token, index }, i): Token => {
     const lower = token.toLowerCase().replace(/[œæß]/g, (letter) => JOINED_LETTERS[letter]!);
     return { text: token, lower, capital: /^\p{Lu}/u.test(token), opens: i === 0 || opensQuotation(clean, index), from: index, to: index + token.length };
   });
   const prose = tokens.some(({ text, capital, lower }) => /^\p{L}/u.test(text) && !capital && !MINOR.has(lower));
   return { plain, clean, tokens, prose, title: !prose && tokens.filter(({ lower }) => !HONORIFICS.has(lower)).length > 2 };
 }
+
+/** One way of encoding every character. "1½" would become "11/2". */
+const composed = (text: string): string => text.replace(/(?<=\d)(?=[¼-¾⅐-⅞])/gu, " ").normalize("NFKC");
 
 /** Whether a word is written with a capital only when it is a name, or in a place that asks for one. */
 const isUncommon = ({ text, lower }: Token): boolean => /^\p{L}/u.test(text) && !COMMON.has(lower.split("'")[0]!);
@@ -97,9 +115,15 @@ const SCALE_NAMES = new Set<string>(SCALES.map(([, name]) => name));
 /**
  * @param names what `namesIn` found in the Book
  * @param transcribed a transcriber wrote it, which leaves out what it takes for granted
+ * @param readings where it has the reading of a formula, in characters (code points)
+ * @param formulas whether a transcriber may have written what it heard as a formula
  */
-export function wordsOf(text: string, { names, transcribed = false }: { names?: ReadonlySet<string> | undefined; transcribed?: boolean }): { words: SpokenWord[]; shown(from: number, to: number): string } {
-  const { plain, clean, tokens, title } = tokensOf(text);
+export function wordsOf(
+  text: string,
+  { names, transcribed = false, readings = [], formulas = false }: { names?: ReadonlySet<string> | undefined; transcribed?: boolean; readings?: Range[]; formulas?: boolean },
+): { words: SpokenWord[]; shown(from: number, to: number): string } {
+  const { plain, clean, tokens, title } = tokensOf(text, formulas);
+  const isRead = readings.length ? readingsIn(text, readings) : () => false;
   const found = tokens.map((token, i): SpokenWord => {
     const { text, lower, capital, opens, from, to } = token;
     /** The word before or after, when only a space or a hyphen is between. */
@@ -109,17 +133,25 @@ export function wordsOf(text: string, { names, transcribed = false }: { names?: 
     const isMonth = (other: Token | undefined, gap = "") => !!other?.capital && MONTH.test(other.lower) && /^\.? ?$/.test(gap);
     const range = /^[-‐‒–]$/.test(text) && /[\d%a-z]/i.test(clean[from - 1] ?? "");
     const number = /\d/.test(text);
+    const reading = isRead(from);
+    const sign = formulas ? formulaForms(lower, clean[from - 1] === "^") : undefined;
+    let formula: string[] | undefined;
 
     let forms: string[];
-    if (range) forms = ["to", ""];
+    // Outside a reading, a sign of a formula is like punctuation.
+    if (sign && !range && !number && !SYMBOLS.has(lower) && !/\p{L}/u.test(text)) forms = [];
+    else if (range) forms = ["to", ""];
     else if (SYMBOLS.has(lower)) forms = SYMBOLS.get(lower)!;
     else if (number) {
       const afterMonth = isMonth(tokens[i - 1], clean.slice(Math.max(tokens[i - 1]?.to ?? 0, from - 3), from));
-      forms = numberForms(lower, {
+      const around: Around = {
         day: afterMonth ? "after" : isMonth(next) ? "before" : undefined,
         describes: !!next && isUncommon(next) && (i === 0 || (!!previous && BEFORE_ONE.has(previous.lower))),
         transcribed,
-      });
+      };
+      forms = numberForms(lower.replace("^", ""), around);
+      // A fraction has a sign too.
+      if (formulas && lower.includes("/")) formula = numberForms(lower, { ...around, inFormula: true });
     } else {
       const beforeNumber = /^\.?\s?\d/.test(clean.slice(to, to + 3));
       forms = [...wordForms(lower), ...romanForms(text)];
@@ -133,13 +165,63 @@ export function wordsOf(text: string, { names, transcribed = false }: { names?: 
         const said = cardinal(ROMAN[text]!);
         forms.push(`the${ordinal(said)}`, ...(NUMBERED.has(previous.lower) ? [said] : []));
       }
+      if (reading) forms.push(...(LETTER_NAMES.get(lower) ?? []));
     }
+    if (sign) formula = [...forms, ...sign].filter(Boolean);
+    const leads = !!sign && !/\s/.test(clean[to] ?? " ") && (/^\s/.test(text) || /[\s([{]/.test(clean[from - 1] ?? " "));
     const isName = capital && isUncommon(token) && lower.length > 2 && ((!title && !opens) || !!names?.has(withoutPossessive(lower)));
-    return { forms, sounds: new Set(forms.map(soundsOf)), name: isName ? nameOf(lower) : [], long: number || SYMBOLS.has(lower), optional: range, from, to };
+    return { forms, sounds: new Set(forms.map(soundsOf)), name: isName ? nameOf(lower) : [], long: number || SYMBOLS.has(lower), optional: range || !forms.length, ...(reading && { reading }), ...(reading && /[-‐‒–]/.test(clean[from - 1] ?? "") && { joined: true }), ...(formula && { formula: { forms: formula, sounds: new Set(formula.map(soundsOf)) } }), ...(leads && { leads }), from: from + text.search(/\S/), to };
   });
   // "One hundred and five" and "one hundred five" are the same number.
   const words = found.filter((word, i) => !(word.forms[0] === "and" && SCALE_NAMES.has(found[i - 1]?.forms[0] ?? "") && isNumberWord(found[i + 1])));
   return { words, shown: (from, to) => (to > from ? plain.slice(words[from]!.from, words[to - 1]!.to) : "") };
+}
+
+/** Tells whether a place in the composed text is in one of some stretches of the text, asked in order. */
+function readingsIn(text: string, readings: Range[]): (place: number) => boolean {
+  const characters = [...text];
+  let [done, length, next] = [0, 0, 0];
+  // A reading has spaces or punctuation around it, so composing what is before it on its own changes nothing.
+  const placeOf = (end: number) => {
+    length += composed(characters.slice(done, end).join("")).length;
+    done = end;
+    return length;
+  };
+  const places = readings.map(({ from, to }) => ({ from: placeOf(from), to: placeOf(to) }));
+  return (place) => {
+    while (next < places.length && places[next]!.to <= place) next++;
+    return next < places.length && places[next]!.from <= place;
+  };
+}
+
+const GREEK = tableOf<string>(
+  Object.fromEntries("α alpha|β beta|γ gamma|δ delta|ε epsilon|ϵ epsilon|ζ zeta|η eta|θ theta|ι iota|κ kappa|λ lambda|μ mu|ν nu|ξ xi|ο omicron|π pi|ρ rho|σ sigma|ς sigma|τ tau|υ upsilon|φ phi|χ chi|ψ psi|ω omega".split("|").map((one) => one.split(" "))),
+);
+/** What the signs of a formula are read as. */
+const FORMULA_SIGNS = tableOf<string[]>({
+  "/": ["over", "dividedby"],
+  "^": ["tothe", "tothepowerof", "tothepower", "raisedto", "raisedtothe"],
+  "^2": ["squared", "tothesecond", "tothetwo", "tothepoweroftwo"],
+  "^3": ["cubed", "tothethird", "tothethree", "tothepowerofthree"],
+  ...Object.fromEntries(Array.from("*·⋅∗", (sign) => [sign, ["times", "multipliedby", "dot"]])),
+  "∞": ["infinity"],
+  "±": ["plusorminus", "plusminus"],
+  "≈": ["approximately", "isapproximately", "approximatelyequals", "isapproximatelyequalto"],
+  "≠": ["notequalto", "isnotequalto", "doesnotequal"],
+});
+/** Words that sound like the name of a letter. */
+const LETTER_NAMES = tableOf<string[]>(
+  Object.fromEntries("b be|c see|g gee|j jay|k kay|l el ell|m em|n en|o oh|p pea pee|q queue cue|r are|s ess|t tea tee|u you|x ex|y why".split("|").map((one) => [one.split(" ")[0]!, one.split(" ").slice(1)])),
+);
+
+/** How a piece of a formula that a transcriber wrote may have been read. Undefined when it is like any other word. */
+function formulaForms(token: string, isPower: boolean): string[] | undefined {
+  if (FORMULA_SIGNS.has(token)) return FORMULA_SIGNS.get(token);
+  if (/^\s?[-‐‒–]$/.test(token)) return ["minus"];
+  if (/\p{Script=Greek}/u.test(token)) return [Array.from(token, (letter) => GREEK.get(letter) ?? letter).join("")];
+  // "To the fifth".
+  if (isPower && /^\d{1,2}$/.test(token)) return [ordinal(cardinal(Number(token)))];
+  return undefined;
 }
 
 const SYMBOLS = tableOf<string[]>({
@@ -371,10 +453,10 @@ function inTwoParts(n: number): string[] {
   return forms;
 }
 
-function fractionForms(top: number, bottom: number): string[] {
+function fractionForms(top: number, bottom: number, inFormula: boolean): string[] {
   const names = bottom === 2 ? [top === 1 ? "half" : "halves"] : [ordinal(cardinal(bottom)), ...(bottom === 4 ? ["quarter"] : [])].map((name) => (top === 1 ? name : `${name}s`));
   const [over, under] = [cardinal(top), cardinal(bottom)];
-  const forms = [...names.map((name) => over + name), ...["", "over", "dividedby", "outof"].map((between) => over + between + under)];
+  const forms = [...names.map((name) => over + name), ...[...(inFormula ? [] : [""]), "over", "dividedby", "outof"].map((between) => over + between + under)];
   return top === 1 ? [...forms, ...names.map((name) => `a${name}`)] : forms;
 }
 
@@ -405,15 +487,17 @@ type Around = {
   /** It says what something is like, as in "a $20 bill". */
   describes: boolean;
   transcribed: boolean;
+  /** Its signs are those of a formula, so none is silent, and a hyphen is a minus. */
+  inFormula?: boolean;
 };
 
-function numberForms(token: string, { day, describes, transcribed }: Around): string[] {
+function numberForms(token: string, { day, describes, transcribed, inFormula = false }: Around): string[] {
   const [, hour, minute] = /^(\d+):(\d+)$/.exec(token) ?? [];
   if (hour) return timeForms(Number(hour), Number(minute));
-  const [, before, top, bottom] = /^(?:([\d,]+)[ -])?(\d+)\/(\d+)$/.exec(token) ?? [];
+  const [, before, gap, top, bottom] = /^(?:([\d,]+)([ -]))?(\d+)\/(\d+)$/.exec(token) ?? [];
   if (top) {
-    const part = fractionForms(Number(top), Number(bottom));
-    return before ? wholeForms(before).flatMap((whole) => ["and", ""].flatMap((between) => part.map((name) => whole + between + name))) : part;
+    const part = fractionForms(Number(top), Number(bottom), inFormula);
+    return before ? wholeForms(before).flatMap((whole) => (inFormula && gap === "-" ? ["minus"] : ["and", ""]).flatMap((between) => part.map((name) => whole + between + name))) : part;
   }
   const [amount, scale] = token.split(/\s(?=[a-z])/) as [string, string?];
   const [, currency, digits, decimals, suffix = "", percent] = /^([$£€])?\s?([\d,]*)(?:\.(\d+))?('?s|st|nd|rd|th)?(%)?$/.exec(amount)!;

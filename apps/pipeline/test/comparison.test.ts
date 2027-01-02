@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { differences } from "../src/comparison.ts";
+import type { Range } from "../src/ports.ts";
 import { namesIn } from "../src/spoken-words.ts";
 
-type Cases = { same: [string, string, string[]?][]; differ: { text: string; heard: string; book?: string[]; differs: [string, string][] }[] };
+type Cases = Judged & { readings: Judged };
+type Judged = { same: [string, string, string[]?][]; differ: { text: string; heard: string; book?: string[]; differs: [string, string][] }[] };
 const cases: Cases = JSON.parse(await readFile(new URL("../../../docs/spec/cases/heard.json", import.meta.url), "utf8"));
 
 test("forgives what is only spelling, numbers, contractions and names", () => {
@@ -15,6 +17,50 @@ test("says which words were added, left out or changed", () => {
   for (const { text, heard, book = [], differs } of cases.differ) {
     assert.deepEqual(differences(text, heard, namesIn(book)).map(({ written, heard }) => [written, heard]), differs, `${text} / ${heard}`);
   }
+});
+
+/** A text without the marks around its readings, and where they are. */
+function marked(text: string): { text: string; readings: Range[] } {
+  const readings: Range[] = [];
+  let plain = "";
+  for (const piece of text.split(/(⟦[^⟧]*⟧)/)) {
+    const reading = piece.startsWith("⟦") ? piece.slice(1, -1) : undefined;
+    if (reading) readings.push({ from: [...plain].length, to: [...plain].length + [...reading].length });
+    plain += reading ?? piece;
+  }
+  return { text: plain, readings };
+}
+
+test("forgives how a formula is written only inside its reading", () => {
+  for (const [written, heard, book = []] of cases.readings.same) {
+    const { text, readings } = marked(written);
+    assert.deepEqual(differences(text, heard, namesIn(book), readings), [], `${written} / ${heard}`);
+  }
+  for (const { text: written, heard, book = [], differs } of cases.readings.differ) {
+    const { text, readings } = marked(written);
+    assert.deepEqual(differences(text, heard, namesIn(book), readings).map(({ written, heard }) => [written, heard]), differs, `${written} / ${heard}`);
+  }
+});
+
+test("a reading changes nothing in how the rest of its sentence is compared", () => {
+  const end = " Then x squared.";
+  const all = [...cases.same, ...cases.differ.map(({ text, heard, book }) => [text, heard, book] as const)];
+  for (const [text, heard, book = []] of all) {
+    for (const [one, other] of [[text, heard], [heard, text]] as const) {
+      const from = [...one].length + " Then ".length;
+      const found = (readings?: Range[]) => differences(one + end, other + end, namesIn(book), readings).map(({ written, heard }) => `${written} ${heard}`).join(" ");
+      assert.equal(found([{ from, to: from + 9 }]), found(), `${one} / ${other}`);
+    }
+  }
+  const minus = (written: string) => differences(`It was ${written} when x squared.`, "It was -5 when x squared.", undefined, [{ from: `It was ${written} when `.length, to: `It was ${written} when x squared`.length }]);
+  assert.deepEqual(minus("minus five"), []);
+  assert.deepEqual(minus("five").map(({ heard }) => heard), ["-"]);
+});
+
+test("finds where a reading is after characters that are compared as several", () => {
+  const text = "😀 Take 1½ ﬁne cups of x squared.";
+  const from = [...text].length - "x squared.".length;
+  assert.deepEqual(differences(text, "Take one and a half fine cups of x².", undefined, [{ from, to: from + 9 }]), []);
 });
 
 test("takes words that every object of the language has for what they are", () => {

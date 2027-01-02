@@ -27,8 +27,10 @@ Then it prepares the [images](#images-tables-and-formulas) of the chapters. How 
 1. What is left of the chapter is [translated](#translating).
 2. The Narrator reads it, [sentence by sentence](narration.md#passages), and each passage is [checked against its text](narration.md#checking-what-was-said).
 3. When all its passages are said, [each word is placed](narration.md#placing-the-words) in its audio.
-4. The finished chapter is kept in the data folder, and in `narration.json` who read it.
+4. The finished chapter is kept in the data folder, and in `narration.json` who read it and what it was kept as.
 5. The package is written again with every chapter of this command that is finished, whichever run made it. So each one can be taken to the phone while the rest is being made: importing the package again adds the new ones.
+
+A chapter with formulas is only made once a person has [checked how they are read](formulas.md). Until then it [waits](formulas.md#generating), and the others go on.
 
 While it reads it shows how many passages are done and about how long the reading has left, going by how long those of this run took, except the first after the voice starts. That does not count translating or placing the words, whose progress is shown apart. Each chapter is listed when it is done, with its length.
 
@@ -50,21 +52,22 @@ Only what leaves nowhere to save ends the run halfway: no room left on the disk,
 
 ### Continuing
 
-Running the same command again continues, also after the computer was turned off in the middle. A finished chapter is not narrated again, and its audio is not encoded again when only translations were missing. In one that was halfway, what was already translated, said, heard and placed is kept. A chapter is made again when its text, the Narrator, the decoder, a model or the way of checking and putting it together changes, and even then the passages that did not change are not said again.
+Running the same command again continues, also after the computer was turned off in the middle. A finished chapter is not narrated again, and its audio is not encoded again when only translations were missing. In one that was halfway, what was already translated, said, heard and placed is kept. A chapter is made again when its text, how its formulas are read, the Narrator, the decoder, a model or the way of checking and putting it together changes, and even then the passages that did not change are not said again.
 
 ### The report
 
 At the end it says, about the chapters that were asked for and not only those of this run:
 
 - how many are made, and where the package is, with its size
-- which failed and why, and, when the run ended early, which were not reached and which are finished but not in a package that it wrote
+- which [wait](formulas.md#generating) for their formulas to be checked, and the command for it
+- which failed and why, which are in the package as they were made [before their formulas were read as now](formulas.md#generating), and, when the run ended early, which were not reached and which are finished but not in a package that it wrote
 - the chapters whose translating was cut short and why, why translating stopped for good, if it did, and which chapters were made without full translation, because of any of those or because their requests ran out before some sentences had their turn
 - when any of those left something to do, or an image that [another run could prepare](#images-tables-and-formulas), the command that does it
 - how many requests the translation took and how many tokens they read and wrote, and the sentences that are not fully translated
 - what the Book shows in these chapters and the package does not: for each, the chapter, the file in the EPUB, when it has one, and why. Of a long list it shows the start
 - whether every word has a place in the audio, or how many have none, and the sentences that the aligner could not work with
 - how many passages were said again, and their share
-- the passages a person should listen to, those that still differ: for each, the chapter, where it starts in the chapter's audio, rounded down to the second, its text, and which words were added, not heard or heard as others. Of a very long passage it shows the start, and the first of its differences
+- the passages a person should listen to, those that still differ: for each, the chapter, where it starts in the chapter's audio, rounded down to the second, its text, how it was to be read when it has formulas, and which words were added, not heard or heard as others. Of a very long passage it shows the start, and the first of its differences
 
 It also says how long placing the words, and transcribing and saying again, took in this run.
 
@@ -74,11 +77,11 @@ The authors are those that the EPUB names, without those it says only did someth
 
 ## Images, tables and formulas
 
-A package carries what its chapters [show and do not say](book-text.md#images-tables-and-formulas), and its [fields](book-package.md#what-is-shown-and-not-read) say how.
+A package carries what its chapters [show besides their text](book-text.md#images-tables-and-formulas), and its [fields](book-package.md#what-is-shown-besides-the-text) say how.
 
-It is added when the package is written, like the translations, and is not part of a finished chapter. So to have it in a chapter that was generated before, it is enough to generate it again, which narrates and translates nothing.
+It is added when the package is written, like the translations and the [readings that describe images](formulas.md#in-the-package), and is not part of a finished chapter. So to have it in a chapter that was generated before, it is enough to generate it again, which narrates and translates nothing.
 
-Each image is prepared once, by what is in its file and whether it is a formula, and kept in the data folder, in `books/<fingerprint>/images/`:
+Each image is prepared once, by what is in its file and whether it is a formula, unless the person said that [it is not one](formulas.md#checking-them), and kept in the data folder, in `books/<fingerprint>/images/`:
 
 - **Ink on a plain ground.** An image is a drawing (`drawing`) when it is a formula, when at least 20% of it is transparent, or when less than 12% of it has middle tones: a luminance between 0.2 and 0.85, seen over white. A shaded drawing has more, and counts as a photograph.
 - **Margins.** A drawing loses the margins where nothing can be seen over white. Without that, a formula that was drawn in the middle of an empty column would be as wide as the column.
@@ -172,4 +175,4 @@ It says the same as [inspecting](inspect.md#when-it-cannot-go-on) about a file t
 | A translation cannot be saved | that | goes on without translating |
 | The disk is full, or the package or `narration.json` cannot be written or read | that | reports, and ends |
 
-It exits with the same codes as inspecting. It is 1 when the run ended early, when any chapter failed, also one that stays as an earlier run made it, when translating stopped for good, when sentences did not have their turn to be translated, or when an image was left out that another run could prepare. It is 0 when all that is left are passages to listen to, sentences that the aligner could not work with, some sentences that the model did not translate when it was asked, and images that cannot be shown.
+It exits with the same codes as inspecting. It is 1 when the run ended early, when any chapter waits for its formulas to be checked, when any chapter failed, also one that stays as an earlier run made it, when translating stopped for good, when sentences did not have their turn to be translated, or when an image was left out that another run could prepare. It is 0 when all that is left are passages to listen to, sentences that the aligner could not work with, some sentences that the model did not translate when it was asked, and images that cannot be shown.

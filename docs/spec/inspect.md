@@ -6,7 +6,7 @@
 
 - The Book's title and language.
 - Every section in reading order: whether it is narrated, how many words would be read aloud, its title, and how many footnotes, images, tables and formulas it has.
-- Warnings, with totals for the whole Book: footnotes are skipped; images, their captions, tables and formulas are not read aloud, and formulas leave gaps in the sentences around them.
+- Warnings, with totals for the whole Book: footnotes are skipped; images, their captions and tables are not read aloud, and formulas are once the person [checks how](formulas.md).
 
 A footnote is what the file says is one, a block styled as one, or one of two blocks that link to each other through a number. If both links are numbers, the note is the block that starts with one, whichever comes first; when both start with one, or neither does, it is not clear which is the note, and both are read. If what links back is something else, such as "↩", the note is the block that the number links to, as long as it comes later or starts with the number. A block with a heading, or that the contents list, is never taken for a footnote because of its links.
 

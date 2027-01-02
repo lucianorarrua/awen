@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Book, Inside, Section } from "./book.ts";
 import { IMAGES_VERSION, sizeOf } from "./images.ts";
-import { UnpreparedImage, UnusableImage, type Image, type BookContent, type ChapterFile, type Formula, type Illustration, type Line, type Picture, type PrepareImage, type Progress, type SavedImage, type Script, type Table } from "./ports.ts";
+import { UnpreparedImage, UnusableImage, type Image, type BookContent, type ChapterFile, type Formula, type FormulaDecision, type Illustration, type Line, type Picture, type PrepareImage, type Progress, type SavedImage, type Script, type Table } from "./ports.ts";
 
 /** All the images of a package, in bytes. */
 const MOST_BYTES = 500_000_000;
@@ -41,6 +41,8 @@ type Job = {
   image: BookContent["image"];
   prepare: PrepareImage;
   progress: Progress;
+  /** What the person decided about the formula that is in a file, if anything. */
+  decisionOf?: (source: string) => Promise<FormulaDecision | undefined>;
   /** After each image, with how many there are. */
   onProgress?: (done: number, of: number) => void;
 };
@@ -53,7 +55,7 @@ export type Expected = {
   room: { toKeep: number; inPackage: number };
 };
 
-export async function expectImages({ book, chapters, image, progress }: Pick<Job, "book" | "chapters" | "image" | "progress">): Promise<Expected> {
+export async function expectImages({ book, chapters, image, progress, decisionOf }: Pick<Job, "book" | "chapters" | "image" | "progress" | "decisionOf">): Promise<Expected> {
   const types = new Set<Image["type"]>();
   const room = { toKeep: 0, inPackage: 0 };
   const sizes = new Map<string, number>();
@@ -61,9 +63,10 @@ export async function expectImages({ book, chapters, image, progress }: Pick<Job
     const here = new Set<string>();
     for (const shown of allShown(chapter)) {
       if (shown.type !== "image" || shown.source === undefined) continue;
-      const name = nameFor(shown.source, shown.formula);
+      const { formula } = await decidedFor(shown, decisionOf);
+      const name = nameFor(shown.source, formula);
       if (!sizes.has(name)) {
-        const found = await look(book.fingerprint, shown.source, shown.formula, { image, progress }).catch(unlessUnusable);
+        const found = await look(book.fingerprint, shown.source, formula, { image, progress }).catch(unlessUnusable);
         if (found && !found.saved) {
           types.add(found.original.type);
           room.toKeep += found.original.data.length;
@@ -77,11 +80,20 @@ export async function expectImages({ book, chapters, image, progress }: Pick<Job
   return { types, room: { ...room, inPackage: Math.min(room.inPackage, MOST_BYTES) } };
 }
 
+/** An image as the person left it: one that is not a formula is a picture like any other, and how one is read also describes it when the book does not. */
+async function decidedFor(picture: Picture, decisionOf: Job["decisionOf"]): Promise<Picture> {
+  const decision = picture.formula && picture.source !== undefined ? await decisionOf?.(picture.source) : undefined;
+  if (!decision) return picture;
+  const formula = decision.say !== "nothing";
+  const description = picture.description ?? (formula ? decision.reading : undefined);
+  return { ...picture, formula, ...(description && { description }) };
+}
+
 /** The same file can be a formula in one place and not in another, and is prepared for each. */
 const nameFor = (source: string, formula: boolean): string => JSON.stringify([source, formula]);
 
 /** Everything that some chapters show, with their images prepared. One that cannot be shown is left out, and never stops the rest. */
-export async function illustrating({ book, chapters, image, prepare, progress, onProgress }: Job): Promise<Illustrated> {
+export async function illustrating({ book, chapters, image, prepare, progress, decisionOf, onProgress }: Job): Promise<Illustrated> {
   const leftOut: LeftOut[] = [];
   const made = new Map<Section, ChapterIllustrations>();
   const pictures = chapters.flatMap((chapter) => allShown(chapter).filter((shown) => shown.type === "image"));
@@ -106,7 +118,8 @@ export async function illustrating({ book, chapters, image, prepare, progress, o
     const leave = (what: string, reason: string, again = false) => void leftOut.push({ chapter, what, reason, ...(again && { again }) });
 
     /** Undefined when it cannot be shown. */
-    const pack = async ({ source, formula, description }: Picture, inside: boolean): Promise<ImageInFile | undefined> => {
+    const pack = async (picture: Picture, inside: boolean): Promise<ImageInFile | undefined> => {
+      const { source, formula, description } = await decidedFor(picture, decisionOf);
       if (source === undefined) return leave("a drawing", "it is not an image in a file, or is an SVG drawing");
       const found = await prepared(source, formula);
       if (found instanceof Error) return leave(source, found.message, found instanceof UnpreparedImage);
@@ -235,7 +248,7 @@ async function textSize(sections: Section[], image: BookContent["image"]): Promi
   return disagree && formulas.length > inside.length ? byWidth : byHeight;
 }
 
-function unlessUnusable(error: unknown): undefined {
+export function unlessUnusable(error: unknown): undefined {
   if (error instanceof UnusableImage) return undefined;
   throw error;
 }

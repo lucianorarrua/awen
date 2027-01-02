@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import type { Environment } from "./opus.ts";
-import { Refusal, UnpreparedImage, UnusableImage, type Image, type PrepareImage, type PreparedImage } from "./ports.ts";
+import { Refusal, UnpreparedImage, UnusableImage, type FlattenImage, type Image, type PrepareImage, type PreparedImage } from "./ports.ts";
 
 /** Goes up when the same image would come out differently: how it is turned, trimmed, scaled, written or told from a photograph. */
 export const IMAGES_VERSION = 2;
@@ -10,6 +10,8 @@ const MOST_PIXELS = 50_000_000;
 const LONGEST_SIDE = 20_000;
 /** The longest side of an image in a package. */
 const PACKED_SIDE = 4_096;
+/** The longest side of one that a language model looks at, which makes larger ones smaller itself. Room is left around it, in pixels. */
+const [SEEN_SIDE, MARGIN] = [1_568, 16];
 /** Decoding one takes well under a second. */
 const TIME_LIMIT = 60_000;
 
@@ -120,7 +122,7 @@ export const imagePreparer = (env: Environment, timeLimit = TIME_LIMIT): Prepare
   const turn = image.type === "jpg" ? TURNS[orientationOf(image.data)]! : "";
   const original = sizeOf(image);
   const scale = Math.min(1, PACKED_SIDE / Math.max(original.width, original.height));
-  const pixels = await decode(ffmpeg, image, turn, scale < 1);
+  const pixels = await decode(ffmpeg, image, turn, scale < 1 ? PACKED_SIDE : undefined);
   if (scale === 1 && (pixels.width !== original.width || pixels.height !== original.height)) throw new UnusableImage("it is damaged");
 
   const look = lookAt(pixels);
@@ -139,6 +141,33 @@ export const imagePreparer = (env: Environment, timeLimit = TIME_LIMIT): Prepare
   const noisy = await write("drawing");
   return noisy.data.length < exact.data.length ? noisy : exact;
 };
+
+/** Puts images on white with the ffmpeg that the environment has. */
+export const imageFlattener = (env: Environment, timeLimit = TIME_LIMIT): FlattenImage => async (image) => {
+  const ffmpeg = runnerOf(env, timeLimit);
+  const size = sizeOf(image);
+  const most = SEEN_SIDE - 2 * MARGIN;
+  const pixels = await decode(ffmpeg, image, image.type === "jpg" ? TURNS[orientationOf(image.data)]! : "", Math.max(size.width, size.height) > most ? most : undefined);
+  const { ink } = lookAt(pixels);
+  if (!ink) throw new UnusableImage("it is blank");
+  const flat = onWhite(pixels, ink);
+  return { data: await encode(ffmpeg, flat, { ...flat, left: 0, top: 0 }, "opaque"), type: "png" };
+};
+
+/** A piece of an image over white, with room around it. */
+function onWhite({ width, data }: Pixels, box: Box): Pixels {
+  const size = { width: box.width + 2 * MARGIN, height: box.height + 2 * MARGIN };
+  const flat = Buffer.alloc(size.width * size.height * 4, 255);
+  for (let y = 0; y < box.height; y++) {
+    for (let x = 0; x < box.width; x++) {
+      const from = ((box.top + y) * width + box.left + x) * 4;
+      const to = ((MARGIN + y) * size.width + MARGIN + x) * 4;
+      const alpha = data[from + 3]!;
+      for (let i = 0; i < 3; i++) flat[to + i] = Math.round((data[from + i]! * alpha + 255 * (255 - alpha)) / 255);
+    }
+  }
+  return { ...size, data: flat };
+}
 
 /** Black ink at the lower right of a small white square, in each format. */
 const KNOWN = {
@@ -159,11 +188,11 @@ export async function checkPreparer(prepare: PrepareImage, types: Iterable<Image
   }
 }
 
-/** The first picture of an image, no larger than goes in a package. */
-async function decode(ffmpeg: Ffmpeg, { data, type }: Image, turn: string, shrink: boolean): Promise<Pixels> {
-  const fit = `scale=w=${PACKED_SIDE}:h=${PACKED_SIDE}:force_original_aspect_ratio=decrease`;
+/** The first picture of an image, made to fit in a square of `side` when there is one. */
+async function decode(ffmpeg: Ffmpeg, { data, type }: Image, turn: string, side: number | undefined): Promise<Pixels> {
+  const fit = `scale=w=${side}:h=${side}:force_original_aspect_ratio=decrease`;
   const input = ["-protocol_whitelist", "pipe", "-max_pixels", `${MOST_PIXELS}`, "-noautorotate", "-f", DEMUXERS[type], "-i", "pipe:0"];
-  const filters = [turn, shrink ? fit : ""].filter(Boolean).join(",");
+  const filters = [turn, side ? fit : ""].filter(Boolean).join(",");
   // PAM says the size before the pixels.
   const found = await ffmpeg([...input, "-frames:v", "1", ...(filters ? ["-vf", filters] : []), "-c:v", "pam", "-pix_fmt", "rgba", "-f", "image2pipe", "pipe:1"], data).catch((error: unknown) => {
     throw error instanceof Complaint ? new UnusableImage("it is damaged, or ffmpeg cannot read it", { cause: error.message }) : error;

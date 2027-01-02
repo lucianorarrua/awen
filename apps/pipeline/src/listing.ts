@@ -78,7 +78,7 @@ export function warnings(sections: Section[]): string {
     footnotes && `${count(footnotes, "footnote")} ${be(footnotes)} skipped.`,
     images && `${count(images, "image")} ${be(images)} not read aloud, and neither are captions.`,
     tables && `${count(tables, "table")} ${be(tables)} not read aloud.`,
-    formulas && `${count(formulas, "formula")} ${be(formulas)} not read aloud. Sentences around them will have gaps.`,
+    formulas && `${count(formulas, "formula")} ${be(formulas)} read aloud once you check how, with awen formulas. Any that cannot be shown leaves a gap.`,
   ].filter(Boolean);
   return lines.length ? `\nWarnings\n${lines.map((line) => `  ${line}\n`).join("")}` : "";
 }

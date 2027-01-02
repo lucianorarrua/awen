@@ -120,6 +120,7 @@ import app.awen.core.Look
 import app.awen.core.LookedUpWord
 import app.awen.core.Lookups
 import app.awen.core.Repeated
+import app.awen.core.Saying
 import app.awen.core.Sentence
 import app.awen.core.SentencePlace
 import app.awen.core.Settings
@@ -129,6 +130,7 @@ import app.awen.core.Span
 import app.awen.core.WayBack
 import app.awen.core.characterAt
 import app.awen.core.realMs
+import app.awen.core.sayingAt
 import app.awen.core.spokenAt
 import app.awen.core.wholeMinutes
 import java.util.IdentityHashMap
@@ -339,6 +341,21 @@ internal class Page(val chapters: List<Reading>) {
 
     fun place(index: Int): SentencePlace = line(index).let { SentencePlace(it.reading.id, it.sentence.at) }
 
+    /**
+     * The rows of the formulas that are read [saying] before or after the words of a sentence, figures and tables apart:
+     * those up to the next sentence, or up to the first one of the chapter.
+     */
+    fun formulas(index: Int, saying: Saying): List<Int> {
+        val line = lines[index]
+        val near = when (saying) {
+            Saying.WORDS -> return emptyList()
+            Saying.AFTER -> line + 1..rows.lastIndex
+            Saying.BEFORE -> if (line(index).first) titles.getValue(line(index).reading.id) + 1 until line else return emptyList()
+        }
+        return near.takeWhile { rows[it] is PageRow.Illustration }
+            .filter { at -> rows[at].let { it is PageRow.Formula || (it is PageRow.Picture && it.block.formula) } }
+    }
+
     /** The index of a sentence, when it is on the page. */
     fun indexOf(place: SentencePlace): Int? {
         val number = sentencesOf(place.chapter).binarySearchBy(place.at) { it.at }
@@ -535,16 +552,26 @@ private fun Following(
         return start + sentences.spokenAt(now.positionMs + ahead)
     }
 
+    /** What the voice says of a sentence, or will say first when it gets there. Only words when no formula is beside them. */
+    fun sayingOf(index: Int): Saying {
+        val now = listening()
+        if (index !in currentPage.lines.indices || (index == spokenIn() && now.ended)) return Saying.WORDS
+        val sentence = currentPage.line(index).sentence
+        val saying = sentence.sayingAt(if (index == spokenIn()) now.positionMs else sentence.startMs)
+        return if (currentPage.formulas(index, saying).isEmpty()) Saying.WORDS else saying
+    }
+
     /**
      * The sentence to have in view, or past the last one for the end of the voice. It comes a little before the voice
-     * gets there, even into the next chapter, unless the page is to jump instead of glide.
+     * gets there, even into the next chapter, unless the page is to jump instead of glide, or a formula is still being read.
      */
     fun coming(): Int {
         val now = listening()
         val chapter = currentPage.chapters.find { it.id == now.id } ?: return -1
         val next = currentPage.next(chapter.id)
         if (now.ended) return next ?: currentPage.lines.size
-        val ahead = if (now.playing && motion?.scaleFactor != 0f) (LEAD_MS * now.speed).toLong() else 0
+        val early = now.playing && motion?.scaleFactor != 0f && sayingOf(spokenIn()) != Saying.AFTER
+        val ahead = if (early) (LEAD_MS * now.speed).toLong() else 0
         if (ahead > 0 && next != null && now.positionMs + ahead >= chapter.durationMs) return next
         return spokenIn(ahead)
     }
@@ -718,13 +745,23 @@ private fun Following(
         val overBar = with(density) { 24.dp.toPx() }
         val besidePanel = with(density) { 16.dp.toPx() }
 
+        /**
+         * The part of the page the voice is at: a sentence, or in one that does not fit in the [room], its line. While it
+         * reads the formulas beside the words, those, as many as fit. [whole] counts what goes with it when all of it fits.
+         */
+        fun spotIn(room: Float, index: Int, whole: Boolean = false): Spot? {
+            val saying = sayingOf(index)
+            if (saying != Saying.WORDS) return currentGeometry.formulas(index, saying, room, whole)
+            val character = if (index == spoken && index >= 0) currentPage.line(index).sentence.characterAt(listening().positionMs) else 0
+            return currentGeometry.of(index, character, room, formulas = whole)
+        }
+
         /** On its side the choices lie over the page, and what is spoken goes over them when there is room for both. */
         fun overChoices(): Boolean {
             val index = coming()
             if (!sideways || looking.choices == null || index !in currentPage.lines.indices) return false
             val room = height - cardHeight - upper - 2 * besidePanel
-            val character = if (index == spoken) currentPage.line(index).sentence.characterAt(listening().positionMs) else 0
-            val spot = currentGeometry.of(index, character, room) ?: return false
+            val spot = spotIn(room, index) ?: return false
             return spot.bottom - spot.top <= room
         }
         fun floor() = when {
@@ -741,19 +778,10 @@ private fun Following(
         fun room() = lowest() - highest()
         val (overWord, underWord, underTranslation) = with(density) { Triple(16.dp.toPx(), 32.dp.toPx(), 24.dp.toPx()) }
 
-        /** The part of the page the voice is at: a sentence, or in one that does not fit, its line. */
-        fun spotAlone(index: Int, formulas: Boolean = false): Spot? {
-            val now = listening()
-            val character = if (index == spoken && index >= 0) {
-                currentPage.line(index).sentence.characterAt(now.positionMs)
-            } else {
-                0
-            }
-            return currentGeometry.of(index, character, room(), formulas)
-        }
+        fun spotAlone(index: Int) = spotIn(room(), index)
 
-        /** The same, with the formulas that the voice reads after that sentence. They have to be in sight with it. */
-        fun spot(index: Int) = spotAlone(index, formulas = true)
+        /** The same, with the formulas that come right after that sentence. They have to be in sight with it. */
+        fun spot(index: Int) = spotIn(room(), index, whole = true)
         fun comfortable(spot: Spot) = spot.top >= highest() - 1 && spot.bottom <= lowest() + 1
 
         /** Whether what is being said is whole on the page, or its line in a sentence that is too long. */
@@ -761,7 +789,10 @@ private fun Following(
             val spot = if (coming() == currentPage.lines.size) currentGeometry.end(currentPage.rows.lastIndex) else spotAlone(spoken)
             return spot != null && spot.top >= (if (looking.tuning) statusBar else barHeight) - 1 && spot.bottom <= floor() + 1
         }
-        fun rowOf(index: Int) = if (index < currentPage.lines.size) currentPage.lines[index] else currentPage.rows.lastIndex
+        fun rowOf(index: Int) = when {
+            index >= currentPage.lines.size -> currentPage.rows.lastIndex
+            else -> currentPage.formulas(index, sayingOf(index)).firstOrNull() ?: currentPage.lines[index]
+        }
 
         val jumpFade = remember { Animatable(1f) }
         val view = LocalView.current
@@ -769,13 +800,14 @@ private fun Following(
         // The reader asked for the voice, which the page goes to also with a translation open.
         var toVoice by remember { mutableStateOf(false) }
 
-        // What the page follows: the sentence to be in view, the end of the voice, and the word in a long one.
+        // What the page follows: the sentence to be in view, the end of the voice, the word in a long one, and whether the
+        // voice reads the formulas beside it.
         val target by remember {
             derivedStateOf {
                 val index = coming()
                 val now = listening()
                 val word = if (index == spoken && index >= 0 && !now.ended) currentPage.line(index).sentence.characterAt(now.positionMs) else 0
-                index to word
+                Triple(index, word, sayingOf(index))
             }
         }
         // How many of the scrolls in progress are for the voice. Any other is the reader's, by whatever means.
@@ -836,7 +868,12 @@ private fun Following(
                 val rest = maxOf(highest(), height * 0.24f)
                 if (spot == null) {
                     // Too far to glide: it comes in with a fade.
-                    forTheVoice { list.scrollToItem(rowOf(index), -rest.roundToInt() + list.layoutInfo.beforeContentPadding) }
+                    forTheVoice {
+                        list.scrollToItem(rowOf(index), -rest.roundToInt() + list.layoutInfo.beforeContentPadding)
+                        // The formulas after the first one may not fit under it there.
+                        val its = if (target.third == Saying.WORDS) null else spot(index)?.takeUnless(::comfortable)
+                        if (its != null) list.scrollBy(its.top - highest())
+                    }
                     if (placed) fade(jumpFade)
                     placed = true
                     return@collect
@@ -1021,7 +1058,7 @@ private fun Following(
                 if (spoken < 0) return@derivedStateOf 0
                 val spot = spotAlone(spoken)
                 when {
-                    spot == null -> if (page.lines[spoken] < list.firstVisibleItemIndex) -1 else 1
+                    spot == null -> if (rowOf(spoken) < list.firstVisibleItemIndex) -1 else 1
                     spot.top < barHeight -> -1
                     spot.bottom > floor() -> 1
                     else -> 0
@@ -1406,24 +1443,62 @@ private class Geometry(
         return illustrations.toFloat() + textTop + 2 * lineHeight
     }
 
-    /** How far down the formulas reach that come right after a sentence, captions aside, or anything over [most]. */
+    /** How tall a picture or a formula is with the room around it, its caption aside. Null for the rest. */
+    private fun tallness(position: Int): Float? = when (val row = page.rows[position]) {
+        is PageRow.Picture -> heightOf(row.block) + 2 * gap
+        // One of text is laid out as the words are, and most are one line.
+        is PageRow.Formula -> row(position)?.size?.toFloat() ?: (lineHeight + 2 * gap)
+        else -> null
+    }
+
+    /** How far down the formulas reach that come right after a sentence, or anything over [most]. */
     private fun after(index: Int, most: Float): Float {
         var reach = 0f
         var height = 0f
         for (position in page.lines[index] + 1..page.rows.lastIndex) {
             val row = page.rows[position]
-            val its = when {
-                row is PageRow.Picture && row.block.formula -> heightOf(row.block)
-                // One of text is laid out as the words are, and most are one line.
-                row is PageRow.Formula -> row(position)?.let { it.size - 2 * gap } ?: 0f
-                else -> break
-            }
-            val whole = row(position)?.size?.toFloat() ?: (its + 2 * gap)
-            reach = height + 2 * gap + its
+            if (row !is PageRow.Formula && (row as? PageRow.Picture)?.block?.formula != true) break
+            val its = tallness(position)!!
+            reach = height + its
             if (reach > most) break
-            height += whole
+            height += row(position)?.size?.toFloat() ?: its
         }
         return reach
+    }
+
+    /**
+     * The formulas that are read [saying] before or after the words: as many as fit in the [room] from the first on, with
+     * what is between them. When all of it fits with the sentence too, [whole] counts it. Null when they are not laid out.
+     */
+    fun formulas(index: Int, saying: Saying, room: Float, whole: Boolean): Spot? {
+        val rows = page.formulas(index, saying)
+        val words = if (whole) of(index, 0, room)?.takeUnless { it.tall } else null
+        val item = row(rows.first())
+        // The title that the chapter comes in with is over them.
+        val titled = if (item == null) row(page.lines[index]) == null else words != null && words.top <= item.offset - origin
+        if (saying == Saying.BEFORE && titled) return words
+        if (item == null) return null
+        val top = (item.offset - origin).toFloat()
+        var reach = 0f
+        var height = 0f
+        var all = true
+        for (position in rows.first()..rows.last()) {
+            val its = tallness(position)
+            if (position in rows) {
+                all = reach == 0f || height + its!! <= room
+                if (!all) break
+                reach = height + its!!
+            }
+            val size = row(position)?.size?.toFloat() ?: its
+            if (size == null) {
+                all = false
+                break
+            }
+            height += size
+        }
+        val its = Spot(top, top + minOf(reach, room))
+        if (words == null || !all) return its
+        return Spot(minOf(words.top, top), maxOf(words.bottom, its.bottom)).takeIf { it.bottom - it.top <= room } ?: its
     }
 
     fun of(index: Int, character: Int, room: Float): Spot? {

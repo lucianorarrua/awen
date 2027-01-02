@@ -118,12 +118,12 @@ A chapter is identified by its `start`. A section with nothing to read can start
 }
 ```
 
-`blocks` are the paragraphs, headings, list items and so on of the chapter, in order. Those with nothing to read aloud are left out, except for what is [shown and not read](#what-is-shown-and-not-read): images, tables and formulas. Where each one goes is in [book-text.md](book-text.md#images-tables-and-formulas).
+`blocks` are the paragraphs, headings, list items and so on of the chapter, in order. Those with nothing to read aloud are left out, except for what is [shown besides the text](#what-is-shown-besides-the-text): images, tables and formulas. Where each one goes is in [book-text.md](book-text.md#images-tables-and-formulas).
 
 A block of type `text` has one or more [sentences](book-text.md#sentences):
 
 - `at` is the [position](book-text.md#positions) where it starts, and identifies it. It grows from each sentence to the next, and is always inside the chapter.
-- `text` is what is read aloud and shown.
+- `text` is what is shown, and what is read aloud except for its [formulas](formulas.md). `startMs` and `endMs` include the formulas that are read with it, also one that comes after its paragraph, so playing the sentence plays them too. Nothing says which were read: [the time that its words leave over](playback.md#images-tables-and-formulas) tells.
 - `startMs` and `endMs` say when it is heard, in milliseconds from the start of the chapter's audio. Sentences do not overlap, but there can be silence between them. Every sentence has both.
 - `words` are its words in order, without overlapping. `from` and `to` are how many characters of `text` come before the word starts and before what follows it. They count Unicode code points, like positions, and not UTF-16 units or bytes. What is between two words, such as spaces and most punctuation, belongs to none.
 - A word has `startMs` and `endMs`, inside those of its sentence, or neither when it is not known where it was said.
@@ -134,15 +134,15 @@ The rest is optional. [Generating](generate.md#translating) writes `translation`
 - `wordTranslations` has what a word means in this sentence. `words` are its indexes in the sentence's `words`, counted from 0. An expression has several, not always together, and one translation for all. `pronunciation` is in the International Phonetic Alphabet, without slashes. When the list is there, a word that is in none has no meaning of its own, such as an article, or the model gave none for it: the file does not tell them apart. When it is absent, the words of the sentence have not been translated. A reader ignores an entry that names a word the sentence does not have, or one that an earlier entry already has, and keeps the rest.
 - `scripts`, `images` and `formulas` are what is shown in the sentence besides its `text`, as follows.
 
-### What is shown and not read
+### What is shown besides the text
 
-What a chapter shows and does not say is its Illustrations: images, tables and formulas. They come with the raised and lowered pieces of its text. None of this has a time, and none of it changes `at`, `text` or `words`.
+What a chapter shows apart from its text is its Illustrations: images, tables and formulas. Formulas are [read aloud](formulas.md), and nothing here says what was said. They come with the raised and lowered pieces of its text. None of this has a time, and none of it changes `at`, `text` or `words`.
 
 **Raised and lowered text.** `scripts` says which pieces of a text are superscripts (`sup`) or subscripts (`sub`). `from` and `to` count characters of that text, as in `words`. The text has those characters too, so without `scripts` a power looks like one more digit. A sentence, a cell of a table and a formula can have `scripts`, and a caption has `captionScripts`.
 
 **Images.** `image` is the path of the file. One between two paragraphs is a block of type `image`, and can have a `caption`. One inside a sentence, such as a formula, is in the sentence's `images`, in order, and `offset` is how many characters of `text` come before it. Everything else is optional:
 
-- `description` is for who cannot see it.
+- `description` is for who cannot see it. That of a formula can be [how it is read aloud](formulas.md#in-the-package).
 - `width` and `height` are those of the file, in pixels, and the file is upright as it is, so that a reader knows how much room an image takes before opening it.
 - `formula` is there, and `true`, when the image is a formula.
 - `drawing` is there, and `true`, when it is ink on a plain or transparent ground, and so can take the colors of the page. Without it, it is a photograph or something like one, and its colors are its own.

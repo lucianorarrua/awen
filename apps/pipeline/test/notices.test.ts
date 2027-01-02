@@ -57,7 +57,7 @@ test("warns about images, tables and formulas, and reads none of them", async ()
   assert.match(result.out, /2 images, 1 table, 3 formulas$/m);
   assert.match(result.out, /2 images are not read aloud/);
   assert.match(result.out, /1 table is not read aloud/);
-  assert.match(result.out, /3 formulas are not read aloud/);
+  assert.match(result.out, /3 formulas are read aloud once you check how, with awen formulas/);
 });
 
 test("a formula drawn as SVG is a formula, and a page that only has one still counts", async () => {

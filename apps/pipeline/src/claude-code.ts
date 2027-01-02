@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import type { Environment } from "./opus.ts";
-import { Refusal, Unavailable, UnusableAnswer, type LanguageModel, type Question, type Tokens } from "./ports.ts";
+import { Refusal, Unavailable, UnusableAnswer, type Image, type LanguageModel, type NamedImage, type Question, type Tokens } from "./ports.ts";
 
 /** The full name: an alias may stand for any version, so nothing could tell whether the right model answered. */
 const MODEL = "claude-sonnet-5-6";
@@ -11,7 +11,7 @@ const SIGN_IN = "Run `claude`, then /logout and /login with the account of your 
 
 type Run = { code: number | null; stdout: string; stderr: string };
 
-/** What `claude -p --output-format json` prints. */
+/** What `claude -p --output-format json` prints, and `stream-json` in a line of its own. */
 type Result = {
   subtype: string;
   is_error: boolean;
@@ -84,23 +84,50 @@ export function claudeCode(env: Environment): LanguageModel {
       const reason = offSubscription(answer);
       if (reason) throw new Refusal(`awen only asks Claude Code when it is on a subscription, and ${reason}. ${SIGN_IN}`);
     },
-    async ask({ instructions, input, schema }: Question) {
+    async ask({ instructions, input, images, schema }: Question) {
       const answer = await run(
         [
           ...["-p", "--model", MODEL, "--effort", "low"],
           ...["--tools", "", "--restricted", "--strict-mcp-config", "--no-session-persistence"],
           // Otherwise a text its safeguards flag would be answered by another model.
           ...["--settings", JSON.stringify({ switchModelsOnFlag: false })],
-          ...["--system-prompt", instructions, "--json-schema", JSON.stringify(schema), "--output-format", "json"],
+          ...["--system-prompt", instructions, "--json-schema", JSON.stringify(schema)],
+          ...["--output-format", ...(images ? ["stream-json", "--input-format", "stream-json", "--verbose"] : ["json"])],
         ],
-        input,
+        images ? messageWith(input, images) : input,
       );
-      return read(answer);
+      return read(images ? { ...answer, stdout: resultIn(answer.stdout) } : answer);
     },
     close() {
       for (const kill of running) kill();
     },
   };
+}
+
+const MEDIA = { jpg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp" } as const satisfies Record<Image["type"], string>;
+
+/** A message as `--input-format stream-json` takes it. The images go in it: with no tools, it could not open a file. */
+function messageWith(input: string, images: NamedImage[]): string {
+  const content = [
+    { type: "text", text: input },
+    ...images.flatMap(({ name, image }) => [
+      { type: "text", text: name },
+      { type: "image", source: { type: "base64", media_type: MEDIA[image.type], data: image.data.toString("base64") } },
+    ]),
+  ];
+  return `${JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null })}\n`;
+}
+
+/** The last line that is a result, among those of everything that happened. All of it when there is none, to say what it was. */
+function resultIn(stdout: string): string {
+  const isResult = (line: string) => {
+    try {
+      return (JSON.parse(line) as { type?: unknown } | null)?.type === "result";
+    } catch {
+      return false;
+    }
+  };
+  return stdout.split("\n").findLast(isResult) ?? stdout;
 }
 
 /** Why it would not use a subscription, from what `claude auth status` printed. Undefined when it would. */
@@ -136,7 +163,7 @@ function read({ code, stdout, stderr }: Run): { answer: unknown; tokens: Tokens 
     output: used.reduce((sum, u) => sum + u.outputTokens, 0),
   };
   if (is_error && (api_error_status === 429 || /hit your .*limit|usage limit reached/i.test(said))) {
-    throw new Unavailable(`Claude Code reached a limit of your plan: ${said}. Run the same command again once it renews: what is already translated is kept.`);
+    throw new Unavailable(`Claude Code reached a limit of your plan: ${said}. Run the same command again once it renews: what it already answered is kept.`);
   }
   if (subtype === "error_max_structured_output_retries" || stop_reason === "refusal" || (is_error && /safeguards flagged|Usage Policy|content filtering|output token maximum/.test(said))) {
     throw new UnusableAnswer(said || subtype, tokens);

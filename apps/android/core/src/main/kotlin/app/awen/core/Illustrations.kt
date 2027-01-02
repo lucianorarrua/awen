@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
-// What a chapter shows and does not say, as docs/spec/book-package.md describes it, and where it goes among the words.
+// What a chapter shows besides its text, as docs/spec/book-package.md describes it, and where it goes among the words.
 
 /** An image file of a chapter. Its path is that in the package. */
 interface Image {

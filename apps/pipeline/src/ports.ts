@@ -96,7 +96,14 @@ export interface Narration {
 }
 
 /** The words are pieces of the text, in characters (code points). */
-export type ToNarrate = { text: string; words: Range[]; /** The last one of its paragraph, heading and so on. */ endsBlock: boolean };
+export type ToNarrate = {
+  text: string;
+  words: Range[];
+  /** Which stretches of the text are readings of formulas. */
+  readings?: Range[];
+  /** The last one of its paragraph, heading and so on. */
+  endsBlock: boolean;
+};
 export type Range = { from: number; to: number };
 
 /** One sentence as it was said, with the silence around it. Everything is counted in samples from its start. */
@@ -171,8 +178,10 @@ export type BookNarration = {
   narrator: string;
   decoder: Decoder;
   /** Chapters are known by where they start in the Book. */
-  chapters: { start: number; narrator: string; decoder: Decoder }[];
+  chapters: ChapterRecord[];
 };
+/** Who read a chapter, and what it was last saved as, which older versions of awen did not keep. */
+export type ChapterRecord = { start: number; narrator: string; decoder: Decoder; key?: string };
 
 /** A chapter read aloud, as a Book Package carries it, except for its Contextual Translations. */
 export type NarratedChapter = {
@@ -194,7 +203,7 @@ export type Findings = {
   /** How many of them were said more than once. */
   redone: number;
   /** The passages that were still not heard as written, and where they start in the audio, in seconds. */
-  toListen: { at: number; text: string; differences: Difference[] }[];
+  toListen: { at: number; text: string; /** What was to be said, when a formula makes it differ from the text. */ spoken?: string; differences: Difference[] }[];
   words: number;
   /** How many of them have no place in the audio. */
   unplaced: number;
@@ -216,6 +225,9 @@ export type ImageDetails = {
 export type SavedImage = ImageDetails & { type: Image["type"]; bytes: number; /** Of what is in it, so that two that came out the same are known. */ hash: string; read(): Promise<Buffer> };
 /** Makes an image ready to be shown on the phone. Rejects with `UnusableImage` when it cannot be, and with `UnpreparedImage` when that is not its fault. */
 export type PrepareImage = (image: Image, formula: boolean) => Promise<PreparedImage>;
+
+/** Makes an image ready for a language model: what it shows on white, with a little room around it, and no larger than it can look at. Rejects as `PrepareImage` does. */
+export type FlattenImage = (image: Image) => Promise<Image>;
 
 /** How many bytes will be written in a folder. */
 export type Need = { folder: string; bytes: number };
@@ -280,9 +292,12 @@ export type Question = {
   instructions: string;
   /** What to do it with. */
   input: string;
+  /** What goes with it, each after its name. */
+  images?: NamedImage[];
   /** A JSON Schema of the answer. */
   schema: object;
 };
+export type NamedImage = { name: string; image: Image };
 export type Answer = { answer: unknown; tokens: Tokens };
 /** What a request used. `input` counts what was cached too. */
 export type Tokens = { input: number; output: number };
@@ -343,6 +358,34 @@ export type WordTranslation = { words: number[]; translation: string; pronunciat
  */
 export type SavedTranslation = (ContextualTranslation & { tries?: number }) | { translation?: undefined; refused: boolean };
 
+/** Writes how formulas are read aloud, in English. */
+export interface FormulaReader {
+  /** Changes whenever another one would answer. */
+  readonly id: string;
+  /** Where the formulas go and what that costs, to say before any is sent. */
+  readonly notice: string;
+  /** Rejects with `Refusal` when it cannot be asked. */
+  check(): Promise<void>;
+  /** Rejects as `LanguageModel.ask` does. What it answers still has to be checked. */
+  read(request: ToRead): Promise<{ formulas: (ReadFormula | undefined)[]; tokens: Tokens }>;
+  close(): void;
+}
+
+/** Formulas of one chapter, in order. Each is an image, as it can be sent, or a line of text, with what is written around it. */
+export type ToRead = { book: string; chapter: string; formulas: ({ before: string; after: string } & ({ image: Image; line?: undefined } | { line: Line; image?: undefined }))[] };
+/** What was answered for a formula. What `isFormula` denies has no reading. */
+export type ReadFormula = { isFormula: boolean; reading: string };
+/** What a language model proposed for a formula, so that it is only asked once. Without `isFormula`, it was asked and gave nothing that can be used. */
+export type ProposedReading = ReadFormula | { isFormula?: undefined };
+
+/**
+ * What a person decided about a formula. `reading` is how it is read in full, and is empty when nobody knows. What is said is
+ * that, the notice that it is on screen, or nothing because it is not a formula. The reading stays, in case they change it back.
+ */
+export type FormulaDecision = { reading: string; say: "reading" | "notice" | "nothing" };
+/** By what identifies each formula in its Book. */
+export type FormulaDecisions = Readonly<Record<string, FormulaDecision>>;
+
 /** Keeps what has been worked out and decided about each Book between runs, and how long work takes on this computer. */
 export interface Progress {
   saveBook(book: Book): Promise<void>;
@@ -366,6 +409,12 @@ export interface Progress {
   /** What a sentence means, so that it is only asked once. Undefined when it was not asked yet. */
   loadTranslation(fingerprint: string, key: string): Promise<SavedTranslation | undefined>;
   saveTranslation(fingerprint: string, key: string, translation: SavedTranslation): Promise<void>;
+  /** What was decided about the formulas of a Book. Empty when nothing was yet. Rejects with `UnreadableChoice` rather than losing a decision. */
+  loadFormulas(fingerprint: string): Promise<FormulaDecisions>;
+  saveFormulas(fingerprint: string, decisions: FormulaDecisions): Promise<void>;
+  /** What was proposed for a formula. Undefined when it was not asked yet. */
+  loadReading(fingerprint: string, key: string): Promise<ProposedReading | undefined>;
+  saveReading(fingerprint: string, key: string, reading: ProposedReading): Promise<void>;
   /** A chapter made by an earlier run, or by this one. Undefined when it was not finished, or not all of it is there. */
   loadChapter(fingerprint: string, key: string): Promise<FinishedChapter | undefined>;
   saveChapter(fingerprint: string, key: string, chapter: FinishedChapter): Promise<void>;

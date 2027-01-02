@@ -17,7 +17,7 @@ data class Sentence(
     val translation: String? = null,
     /** Null when its words have not been translated. */
     val wordTranslations: List<WordTranslation>? = null,
-    /** What is shown inside it and not said, which [Shown] puts in its place. */
+    /** What is shown inside it besides its text, which [Shown] puts in its place. */
     val images: List<SentenceImage> = emptyList(),
     val formulas: List<SentenceFormula> = emptyList(),
     val scripts: List<Script> = emptyList(),
@@ -45,6 +45,29 @@ fun Sentence.characterAt(ms: Long): Int {
     if (endMs <= startMs) return 0
     return ((ms - startMs).coerceIn(0, endMs - startMs) * length / (endMs - startMs)).toInt().coerceAtMost(length - 1)
 }
+
+/** What the voice says while a sentence is the one being spoken: its words, or the formulas between paragraphs beside them. */
+enum class Saying { BEFORE, WORDS, AFTER }
+
+/**
+ * What is said at [ms]. A package does not tell which formulas are read, only that the time of the sentence counts them.
+ * So they are in what its time has left over: no sentence has a second of silence of its own, and no formula takes less.
+ */
+fun Sentence.sayingAt(ms: Long): Saying {
+    val first = words.firstOrNull { it.startMs != null && it.endMs != null } ?: return Saying.WORDS
+    val last = words.last { it.startMs != null && it.endMs != null }
+
+    /** Whether [left] is more than what [characters] of words whose time is not known may take. */
+    fun formulasIn(left: Long, characters: Int) = left >= FORMULA_MS + characters.coerceAtLeast(0) * CHARACTER_MS
+    return when {
+        ms < first.startMs!! && formulasIn(first.startMs - startMs, first.from - words.first().from) -> Saying.BEFORE
+        ms >= last.endMs!! && formulasIn(endMs - last.endMs, words.last().to - last.to) -> Saying.AFTER
+        else -> Saying.WORDS
+    }
+}
+
+private const val FORMULA_MS = 1_000L
+private const val CHARACTER_MS = 100L
 
 /** Repeat: back to the start of the sentence, and a second tap soon after to the one before it. */
 data class Repeated(val to: Int, val until: Long) {

@@ -17,8 +17,12 @@ A **Section** that is narrated.
 _Avoid_: Track, episode
 
 **Illustration**:
-What a **Book** shows and does not say: a figure or another image, a table or a formula.
+What a **Book** shows apart from its text: a figure or another image, a table or a formula.
 _Avoid_: Media, asset, attachment
+
+**Reading**:
+The words that say a formula aloud, accepted by a person before they are heard. The formula stays on screen.
+_Avoid_: Transcription, verbalization, alt text
 
 **Voice**:
 A way of sounding that a **Book** can be read in, known by its sex, apparent age, accent and tone.

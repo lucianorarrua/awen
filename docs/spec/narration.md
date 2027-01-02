@@ -37,7 +37,7 @@ The Narrator is kept in `narration.json`, in the Book's folder, with who read ea
 
 ## Passages
 
-Each sentence is a passage: the model says it on its own. So where every sentence starts and ends is known exactly, and only its words have to be [looked for](#placing-the-words).
+Each sentence is a passage: the model says it on its own, [with its formulas in words](formulas.md#where-a-formula-is-said). So where every sentence starts and ends is known exactly, and only its words have to be [looked for](#placing-the-words).
 
 - The silence that the model leaves around a passage is cut, and a pause follows: 0.3 seconds, or 0.6 after the last sentence of a paragraph, heading and so on.
 - A sentence of more than 1,000 characters is said in pieces, because the model stops after a bit over two minutes. It is cut after punctuation, or else between words, and the pieces are joined without the silence around them. It is still one passage. A piece that reaches that limit anyway, such as a long list of numbers, is said again in halves. When one of 100 characters or fewer still reaches it, the voice could not say the sentence: nothing of it is kept, and it is said again with another seed, up to 3 tries in all. When none works, `narrator` stops, and `generate` [fails that chapter](generate.md#when-something-fails), saying how the sentence starts. Any other failure of the model does the same at once, without trying again.
@@ -80,9 +80,20 @@ These are the same and still count as a difference, so the sentence is said agai
 - Roman numerals from 90, or with C, D or M.
 - A date with its parts in another order, such as "the fourth of July" and "July 4".
 - "½ million" and "half a million", and "$1.50" and "a dollar fifty".
-- A small raised number and its name, such as "x²" and "x squared".
+- A small raised number and its name, such as "x²" and "x squared", outside the reading of a formula.
 
 Any other word that is added, left out or changed is a difference.
+
+### In the reading of a formula
+
+A transcriber may write a formula where the voice read it in words. So inside a [reading](formulas.md), and nowhere else, these are also the same. In the cases, `readings` has them, with each reading between ⟦ and ⟧:
+
+- Powers in any way of writing them, such as "x²", "x^2" and "x squared", or "x⁵" and "x to the fifth".
+- `/` and "over" or "divided by", `*` or `·` and "times", and a minus sign, such as the one of "n-1", "2^-k" or "x = -y", and "minus". When nothing separates the two terms around it, one of them is a single letter or a number.
+- Greek letters and their names, and the signs `∞ ± ≈ ≠` and the words that say them.
+- A letter and a word that sounds like its name, such as "C" and "see", or "r" and "are".
+
+A sign that was heard and is not in the reading is always a difference, since a wrong sign is the mistake that matters most in a formula: between two of its words, joined to them or apart, such as "x-y", "x - y" or "2/3" for "x y" or "two three", and just before the first one, such as "-x" for "x". So a reading that was said well and written with a hyphen is said again. Only a hyphen that the reading has too, as in "n-dimensional", is not a sign.
 
 ## Placing the words
 

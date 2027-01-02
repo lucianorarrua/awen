@@ -11,7 +11,7 @@ import { installVoice } from "./fake-voice.ts";
 import { epub, type EpubOptions, type Files } from "./make-epub.ts";
 import { BLACK, CLEAR, FORMATS, inked, photo, png } from "./make-image.ts";
 import { openPackage, type ImageInFile } from "./packages.ts";
-import { inspect, run, save, savedBook, tempFolder, withClaude, type Options } from "./run.ts";
+import { acceptFormulas, inspect, run, save, savedBook, tempFolder, withClaude, type Options } from "./run.ts";
 
 const INLINE = inked(78, 60, { left: 10, top: 12, width: 50, height: 30 }, BLACK, CLEAR);
 const WIDE = inked(600, 90, { left: 200, top: 20, width: 240, height: 48 }, BLACK, CLEAR);
@@ -44,6 +44,7 @@ async function packaged(book: EpubOptions, options: Options = {}) {
   if (!options.data) {
     await installVoice(data);
     await run(["narrator", file, "--choose", "savannah"], { data });
+    await acceptFormulas(file, data);
   }
   const path = join(await tempFolder(), "out.awen");
   const again = async (more: Options = {}) => ({ ...(await run(["generate", file, "--translate-to", "es", "--chapters", "all", "--output", path], { data, ...more })), ...(await openPackage(path)) });
@@ -226,7 +227,7 @@ test("what is shown changes nothing of what is read", async () => {
   // A page with nothing but an image is a section of its own, as before.
   assert.equal(shown.sections[0]!.title, "Cover");
   assert.deepEqual(shown.sections.slice(1).map(read), plain.sections.map(read));
-  assert.deepEqual(shown.sections.slice(1).map(keyOf), plain.sections.map(keyOf));
+  assert.deepEqual(shown.sections.slice(1).map((section) => keyOf(section)), plain.sections.map((section) => keyOf(section)));
   assert.deepEqual(shown.sections.slice(1).map(layoutOf), [
     ["[image a]", "One", "[image b]", "Alice [formula x]sat [formula y]down. / She slept.[formula z]", "[image c]", "[image d]"],
     ["[image e]", "Two", "She [formula undefined]woke.", "[image f]"],
@@ -251,10 +252,10 @@ test("a package has its images, each once in its chapter, with their size", asyn
   const sentences = chapters[0]!.blocks[1]!.sentences;
   assert.deepEqual(sentences.map(({ text, images, scripts }) => ({ text, images, scripts })), [
     { text: "Let be 23.", images: [{ offset: 4, ...inline, description: "x" }], scripts: [{ from: 8, to: 9, type: "sup" }] },
-    { text: "Then ends.", images: [{ offset: 5, ...inline }], scripts: undefined },
+    { text: "Then ends.", images: [{ offset: 5, ...inline, description: "formula one" }], scripts: undefined },
   ]);
   assert.deepEqual(chapters[0]!.blocks.slice(2), [
-    { type: "image", image: `images/${one}-2.png`, width: 240, height: 48, formula: true, drawing: true, ...em },
+    { type: "image", image: `images/${one}-2.png`, width: 240, height: 48, formula: true, drawing: true, ...em, description: "formula three" },
     { type: "image", image: `images/${one}-3.png`, width: 200, height: 100, drawing: true, caption: "A hat" },
   ]);
   assert.deepEqual(chapters[1]!.blocks.slice(2), [

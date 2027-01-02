@@ -9,7 +9,8 @@ Contextual translations, reading formulas aloud, working out who is speaking and
 
 ## Consequences
 
-- The text of the book is sent to Anthropic.
+- The text of the book is sent to Anthropic, and the images of its formulas.
 - A run can use up the plan's limit. There it stops asking the model, says so, and goes on with what does not need it, such as the narration. The next run asks only for what is missing. A failure that may pass, such as a cut in the network, is tried once more at the next chapter. If the account has usage credits enabled, going past the limit is charged.
+- Proposing how formulas are read is not left alone for hours. So there any failure stops the asking, also one that may pass, and a person runs it again.
 - The adapter never passes API keys to the process, so a run cannot be billed to an API account by accident.
 - Usage is measured on one chapter before running a whole book.

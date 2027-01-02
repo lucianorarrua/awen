@@ -231,7 +231,7 @@ test("explains how to use it when it is asked wrongly", async () => {
     [["generate", "a.epub", "--translate-to", "es", "--output", "a.epub"], /has to end in \.awen/],
     [["generate", "a.epub", "--translate-to", "es", "--binding", ""], /--binding needs a name/],
     ...["", "0", "3-1", "one", "1,,2", "-1"].map((chapters): [string[], RegExp] => [["generate", "a.epub", "--translate-to", "es", `--chapters=${chapters}`], /does not say which chapters/]),
-    [["inspect", "a.epub", "--chapters", "1"], /--chapters is only for generate/],
+    [["inspect", "a.epub", "--chapters", "1"], /--chapters is only for formulas and generate/],
   ];
   for (const [args, message] of wrong) {
     const result = await run(args);

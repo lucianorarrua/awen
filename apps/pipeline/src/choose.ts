@@ -39,15 +39,20 @@ export async function choose(options: Option[], { question, enter, one }: { ques
       return [question, `Up and down to move, space to change, a for all, Enter to ${enter}, Escape to cancel`, "", ...lines, ...(this.state === "error" ? ["", this.error] : [])].join("\n");
     },
   });
-  // Ctrl-D closes the input without telling the prompt, which would then wait forever.
+  const value = await untilClosed(stdin, cancel, () => withoutWrapping(stdout, () => prompt.prompt()));
+  if (isCancel(value) || !value) return undefined;
+  return options.map((_, i) => value.includes(i));
+}
+
+/** Ctrl-D closes the input without telling the prompt, which would then wait forever. */
+export async function untilClosed<Result>(stdin: Terminal["stdin"], cancel: AbortController, prompt: () => Promise<Result>): Promise<Result> {
   const onKey = (_: string, key?: { ctrl?: boolean; name?: string }) => {
     if (key?.ctrl && key.name === "d") cancel.abort();
   };
   stdin.on("keypress", onKey);
-  const value = await withoutWrapping(stdout, () => prompt.prompt());
+  const answer = await prompt();
   stdin.off("keypress", onKey);
-  if (isCancel(value) || !value) return undefined;
-  return options.map((_, i) => value.includes(i));
+  return answer;
 }
 
 const [WRAP_OFF, WRAP_ON, SHOW_CURSOR] = ["\x1b[?7l", "\x1b[?7h", "\x1b[?25h"];

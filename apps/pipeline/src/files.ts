@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { access, mkdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { DECODERS, Refusal, UnreadableChoice, type BookNarration, type Choice, type FinishedChapter, type Need, type Progress, type SavedImage, type SavedTranslation, type Speed, type WordTimes } from "./ports.ts";
+import { DECODERS, Refusal, UnreadableChoice, type BookNarration, type Choice, type FinishedChapter, type FormulaDecision, type FormulaDecisions, type Need, type Progress, type ProposedReading, type SavedImage, type SavedTranslation, type Speed, type WordTimes } from "./ports.ts";
 import { readWav, wav } from "./wav.ts";
 
 const CHOICE_VERSION = 1;
 const NARRATION_VERSION = 1;
+const FORMULAS_VERSION = 1;
 
 export function dataFolder(env: Record<string, string | undefined>): string {
   if (env.AWEN_DATA_DIR) return resolve(env.AWEN_DATA_DIR);
@@ -28,6 +29,7 @@ export function progressIn(folder: string): Progress {
   }
   const heardOf = (fingerprint: string, key: string, transcriber: string) => pathOf(fingerprint, join("passages", `${key}.${transcriber.replace(/\W+/g, "-")}.txt`));
   const translationOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("translations", `${key}.json`));
+  const readingOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("readings", `${key}.json`));
   const wordTimesOf = (fingerprint: string, key: string) => pathOf(fingerprint, join("words", `${key}.json`));
   const chapterOf = (fingerprint: string, key: string, file: string) => pathOf(fingerprint, join("chapters", key, file));
   const imageOf = (fingerprint: string, key: string, extension: string) => pathOf(fingerprint, join("images", `${key}.${extension}`));
@@ -38,6 +40,11 @@ export function progressIn(folder: string): Progress {
     loadChoice: (fingerprint) => loadDecision(pathOf(fingerprint, "choice.json"), parseChoice),
     saveNarration: (fingerprint, narration) => saveJson(pathOf(fingerprint, "narration.json"), { version: NARRATION_VERSION, ...narration }),
     loadNarration: (fingerprint) => loadDecision(pathOf(fingerprint, "narration.json"), parseNarration),
+    loadFormulas: async (fingerprint) => (await loadDecision(pathOf(fingerprint, "formulas.json"), parseFormulas)) ?? {},
+    saveFormulas: (fingerprint, formulas) => saveJson(pathOf(fingerprint, "formulas.json"), { version: FORMULAS_VERSION, formulas }),
+    // One that cannot be read is asked for again.
+    loadReading: async (fingerprint, key) => parsed<ProposedReading>(await readIfThere(readingOf(fingerprint, key))),
+    saveReading: (fingerprint, key, reading) => saveJson(readingOf(fingerprint, key), reading),
     async loadPassage(fingerprint, key) {
       const content = await readIfThere(passageOf(fingerprint, key));
       return content && readWav(content)?.samples;
@@ -131,9 +138,19 @@ async function readIfThere(path: string): Promise<Buffer | undefined> {
 function parseNarration(text: string): BookNarration | undefined {
   try {
     const { version, narrator, decoder, chapters } = JSON.parse(text);
-    const valid = (one: BookNarration["chapters"][number] | BookNarration) => typeof one.narrator === "string" && DECODERS.includes(one.decoder);
+    const valid = (one: BookNarration["chapters"][number] | BookNarration) => typeof one.narrator === "string" && DECODERS.includes(one.decoder) && (!("key" in one) || typeof one.key === "string");
     const all = version === NARRATION_VERSION && valid({ narrator, decoder, chapters }) && chapters.every(valid);
     return all ? { narrator, decoder, chapters } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseFormulas(text: string): FormulaDecisions | undefined {
+  try {
+    const { version, formulas } = JSON.parse(text);
+    const valid = ({ reading, say }: FormulaDecision) => typeof reading === "string" && (say === "notice" || say === "nothing" || (say === "reading" && reading !== ""));
+    return version === FORMULAS_VERSION && typeof formulas === "object" && Object.values<FormulaDecision>(formulas).every(valid) ? formulas : undefined;
   } catch {
     return undefined;
   }
