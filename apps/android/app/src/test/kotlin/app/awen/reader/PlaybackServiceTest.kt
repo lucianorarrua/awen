@@ -122,7 +122,7 @@ class PlaybackServiceTest {
 
     @Test
     fun `a new service continues from the saved position when play is pressed`() {
-        val audio = aacFile(seconds = 60)
+        val audio = aacFile(seconds = 45)
         startAndConnect().chooseAt(30_000, audio)
         stopService()
 
@@ -159,14 +159,14 @@ class PlaybackServiceTest {
 
     @Test
     fun `opening the app after an error does not start the audio by itself`() {
-        val audio = aacFile(seconds = 60)
+        val audio = aacFile(seconds = 45)
         startAndConnect().chooseAt(30_000, audio)
         stopService()
         assertTrue(audio.delete())
         val controller = startAndConnect()
         press(KeyEvent.KEYCODE_MEDIA_PLAY)
         waitUntil { controller.playerError != null }
-        aacFile(seconds = 60)
+        aacFile(seconds = 45)
         settle()
         val session = checkNotNull(service).get().sessions.single()
         val connected = session.connectedControllers.size
@@ -378,7 +378,7 @@ class PlaybackServiceTest {
     @Test
     fun `a speed is remembered, in the range that is offered and with the same pitch`() {
         val controller = startAndConnect()
-        controller.choose(aacFile(seconds = 60))
+        controller.choose(aacFile(seconds = 45))
 
         controller.playbackParameters = PlaybackParameters(3f, 2f)
         settle()
@@ -391,7 +391,7 @@ class PlaybackServiceTest {
     @Test
     fun `the timer fades the voice out and stops it, and the next play is whole`() {
         val controller = startAndConnect()
-        controller.choose(aacFile(seconds = 60))
+        controller.choose(aacFile(seconds = 45))
         controller.play()
         waitUntil { controller.isPlaying }
         sleep.set(SleepUntil.Minutes(10), place)
@@ -415,7 +415,7 @@ class PlaybackServiceTest {
     @Test
     fun `the timer does not count while the voice is paused`() {
         val controller = startAndConnect()
-        controller.choose(aacFile(seconds = 60))
+        controller.choose(aacFile(seconds = 45))
         sleep.set(SleepUntil.Minutes(10), place)
         pass(3_600_000)
         settle()
@@ -430,14 +430,14 @@ class PlaybackServiceTest {
 
     @Test
     fun `a timer set before playing outlives the service, which Android ends when the phone is turned`() {
-        startAndConnect().choose(aacFile(seconds = 60))
+        startAndConnect().choose(aacFile(seconds = 45))
         sleep.set(SleepUntil.Minutes(10), place)
         settle()
         stopService()
         pass(120_000)
 
         val controller = startAndConnect()
-        controller.choose(aacFile(seconds = 60))
+        controller.choose(aacFile(seconds = 45))
         controller.play()
         waitUntil { controller.isPlaying }
         settle()
@@ -515,7 +515,7 @@ class PlaybackServiceTest {
     @Test
     fun `that a timer ended is told after the app was closed, until something is played`() {
         val controller = startAndConnect()
-        controller.choose(aacFile(seconds = 60))
+        controller.choose(aacFile(seconds = 45))
         controller.play()
         sleep.set(SleepUntil.Minutes(10), place)
         settle()
@@ -662,7 +662,7 @@ class PlaybackServiceTest {
         return bytes.toByteArray()
     }
 
-    private fun MediaController.chooseAt(position: Long, audio: File = aacFile(seconds = 60)) {
+    private fun MediaController.chooseAt(position: Long, audio: File = aacFile(seconds = 45)) {
         choose(audio)
         seekTo(position)
         settle()
@@ -691,8 +691,14 @@ class PlaybackServiceTest {
         .setComponent(component)
         .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, key))
 
-    /** A plain AAC file: ADTS frames of 1024 samples at 44.1 kHz, with no index and no length. */
+    /**
+     * A plain AAC file: ADTS frames of 1024 samples at 44.1 kHz, with no index and no length.
+     *
+     * The fake decoder gives no sound, so the player is ready only once it has read the whole file.
+     * Media3 stops loading when 50 s are buffered: a longer file may then never be ready.
+     */
     private fun aacFile(seconds: Int): File {
+        require(seconds < 50) { "Media3 may stop loading a file of $seconds s before its end" }
         val payload = 100
         val length = 7 + payload
         val header = byteArrayOf(
