@@ -45,7 +45,7 @@ The rules that decide which sentence is spoken, where the voice is inside it, wh
 
 ## Images, tables and formulas
 
-None of them is said, and none is ever turned over: the voice goes from one sentence to the next, and they go by with the page.
+None of them is ever turned over, and images and tables are not said: the voice goes from one sentence to the next, and they go by with the page. A formula may be [said with its sentence or with the one beside it](formulas.md#where-a-formula-is-said), which stays as the one being spoken meanwhile.
 
 - **Between two paragraphs** an image is shown whole, at most as wide as the page and half as tall as the screen. A figure is not made larger than its pixels, and a formula follows the size of the text. Its room is known before it is opened, so nothing moves when it is. The caption goes under it. When the package does not say how large an image is, or what it says cannot be true, which is a side under 1 or over 20,000 pixels, it takes the room of one of 4 by 3.
 - **Inside a sentence** an image or a formula stands among the words, at the size of the text, and its line is no taller than the others. A touch counts for the nearer of a word and an image, and on an image in the middle of a word, for the image.

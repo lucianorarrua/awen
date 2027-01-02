@@ -25,7 +25,7 @@ Each is a copy. Importing the chapter again, or losing it, changes nothing in it
 - The text of its sentence, with which of its characters are raised or lowered, and its translation, if it has one. Images and formulas inside the sentence are not kept.
 - Where each of its words is in the sentence and, when it is known, when it is said in the audio kept.
 - The Book's fingerprint, title and authors, the chapter's title, both languages, and when it was saved.
-- The audio of the sentence, in a file of its own: Ogg Opus, like that of the chapters. It is cut without decoding it, and starts to be heard up to 100 ms before the sentence and ends up to 100 ms after it, but never inside the sentences beside it.
+- The audio of the sentence, in a file of its own: Ogg Opus, like that of the chapters. It is cut without decoding it, and starts to be heard up to 100 ms before the sentence and ends up to 100 ms after it, but never inside the sentences beside it. When [formulas](formulas.md) are read aloud with that sentence, they are part of it, also in the audio kept.
 
 If an import replaces the sentence while its card is open, that card saves nothing.
 
