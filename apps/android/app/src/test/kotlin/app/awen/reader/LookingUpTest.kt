@@ -149,6 +149,14 @@ class LookingUpTest {
 
     private lateinit var input: InputModeManager
 
+    private val settings = SettingsStore(InMemory())
+
+    /** With the size of the phone at its largest, and that of the app at [size]. Both make up to 48dp together. */
+    private fun largest(size: Int) {
+        RuntimeEnvironment.setFontScale(2f)
+        settings.change { withTextSize(size) }
+    }
+
     private fun show(reading: Reading = shown) {
         shown = reading
         restoration.setContent {
@@ -160,7 +168,7 @@ class LookingUpTest {
                 { left = true },
                 { left = true },
                 saving,
-                SettingsStore(InMemory()),
+                settings,
                 sleep,
                 { wordPlayer },
             )
@@ -563,9 +571,8 @@ class LookingUpTest {
         assertEquals(open, sentence(low).getUnclippedBoundsInRoot().top)
     }
 
-    @Test
-    fun `with the largest text and a long expression the word that was touched stays in sight`() {
-        RuntimeEnvironment.setFontScale(2f)
+    private fun touchesInLong(size: Int) {
+        largest(size)
         val text = "He " + "slowly and ".repeat(40) + "left it."
         val words = Regex("[a-z]+", RegexOption.IGNORE_CASE).findAll(text).map { Word(it.range.first, it.range.last + 1) }.toList()
         val all = WordTranslation(words.indices.toList(), "significado ".repeat(60))
@@ -581,6 +588,12 @@ class LookingUpTest {
         assertTrue("$now under ${cardTop()}", now + 20 < cardTop().value)
         assertTrue("$now", now > 0)
     }
+
+    @Test
+    fun `with the largest text and a long expression the word that was touched stays in sight`() = touchesInLong(18)
+
+    @Test
+    fun `with the largest text and a long expression the word that was touched stays in sight, with the largest size of the app too`() = touchesInLong(36)
 
     @Test
     fun `it is all still open after a rotation, and the voice goes on once it is closed`() {
@@ -768,10 +781,8 @@ class LookingUpTest {
         card("He: él").assertIsFocused()
     }
 
-    @Test
-    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
-    fun `on its side with the largest text the card does not cover the last words either`() {
-        RuntimeEnvironment.setFontScale(2f)
+    private fun touchesLast(size: Int) {
+        largest(size)
         val long = WordTranslation(listOf(0), "significado ".repeat(12))
         show(reading(sentences(3).map { it.copy(wordTranslations = listOf(long)) }))
         repeat(3) { compose.onRoot().performTouchInput { swipeUp() } }
@@ -780,10 +791,18 @@ class LookingUpTest {
         touch(2, 45, 30)
 
         assertEquals(1, cards().size)
-        // The word is in the first line, which ends 62dp under the top of its sentence.
-        val word = sentence(2).getUnclippedBoundsInRoot().top + 62.dp
+        // The sentence is a single line.
+        val word = sentence(2).getUnclippedBoundsInRoot().bottom
         assertTrue("$word under ${cardTop()}", word <= cardTop())
     }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side with the largest text the card does not cover the last words either`() = touchesLast(18)
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side with the largest text the card does not cover the last words either, with the largest size of the app too`() = touchesLast(36)
 
     @Test
     fun `with a keyboard a word is looked up from its sentence`() {
@@ -1277,10 +1296,8 @@ class LookingUpTest {
         compose.onNode(hasText("It could not be saved. Try again.")).assertIsDisplayed()
     }
 
-    @Test
-    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
-    fun `on its side with the largest text the card does not grow when it says that it could not be saved`() {
-        RuntimeEnvironment.setFontScale(2f)
+    private fun failsToSave(size: Int) {
+        largest(size)
         show(reading(sentences(3)))
         diskFull = true
         repeat(3) { compose.onRoot().performTouchInput { swipeUp() } }
@@ -1294,6 +1311,14 @@ class LookingUpTest {
         compose.onNode(hasText("It could not be saved. Try again.")).assertIsDisplayed()
         assertEquals(top, card("He: él").getUnclippedBoundsInRoot().top)
     }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side with the largest text the card does not grow when it says that it could not be saved`() = failsToSave(18)
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun `on its side with the largest text the card does not grow when it says that it could not be saved, with the largest size of the app too`() = failsToSave(36)
 
     @Test
     fun `the page moves up when the line of a failure would cover a tall expression`() {
