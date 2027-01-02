@@ -6,7 +6,7 @@ An audiobook reader for language learners: read and listen at the same time.
 
 ## The reader
 
-The Android app lives in [`apps/android/`](apps/android). For now it imports Book Packages into a Library and plays their chapters, also with the screen locked. [`docs/spec/`](docs/spec) describes what it does.
+The Android app lives in [`apps/android/`](apps/android). It imports Book Packages into a Library, where a chapter or a whole Book can be deleted, and plays their chapters, also with the screen locked. The page follows the voice sentence by sentence, with the images and tables of the Book. A touch translates a word or a sentence, and words can be saved. Speed, a sleep timer, the size of the text, the theme and the look of each Book can be chosen. [`docs/spec/`](docs/spec) describes what it does.
 
 ### Build it on Linux
 

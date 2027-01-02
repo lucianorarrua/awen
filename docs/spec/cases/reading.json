@@ -44,6 +44,21 @@
     { "name": "neither does one with a word that another already has", "text": "Alice gave it up.", "words": [{ "from": 0, "to": 5, "startMs": 0, "endMs": 410 }, { "from": 6, "to": 10, "startMs": 410, "endMs": 720 }, { "from": 11, "to": 13 }, { "from": 14, "to": 16, "startMs": 860, "endMs": 1240 }], "wordTranslations": [{ "words": [1, 3], "translation": "se dio por vencida", "pronunciation": "ɡeɪv ʌp" }, { "words": [3], "translation": "arriba" }], "translation": "Alicia se dio por vencida.", "word": 3, "expect": { "parts": [[6, 10], [14, 16]], "text": "gave … up", "says": "se dio por vencida", "pronunciation": "ɡeɪv ʌp", "hear": [410, 1240], "sentence": false } },
     { "name": "characters are code points", "text": "🐇 runs", "words": [{ "from": 2, "to": 6 }], "wordTranslations": [{ "words": [0], "translation": "corre" }], "word": 0, "expect": { "parts": [[2, 6]], "text": "runs", "says": "corre", "hear": null, "sentence": false } }
   ],
+  "inside": [
+    { "name": "an image goes where the text has it, with a thin gap before the letter that touches it", "text": "Let be positive.", "images": [4], "shown": "Let ◊·be positive.", "piece": [4, 6], "expect": [6, 8] },
+    { "name": "there is a thin gap beside a sign of mathematics, and none before a full stop", "text": "It is = 2, or .", "images": [6, 14], "shown": "It is ◊·= 2, or ◊.", "piece": [6, 7], "expect": [8, 9] },
+    { "name": "an image at the start", "text": "is even.", "images": [0], "shown": "◊·is even.", "piece": [0, 2], "expect": [2, 4] },
+    { "name": "an image at the end, after what is said", "text": "Take it from", "images": [12], "shown": "Take it from·◊", "piece": [8, 12], "expect": [8, 12] },
+    { "name": "no gap before a punctuation mark", "text": "It equals .", "images": [10], "shown": "It equals ◊.", "piece": [3, 9], "expect": [3, 9] },
+    { "name": "no gap inside brackets, where no letter touches it", "text": "Twice () more", "images": [7], "shown": "Twice (◊) more", "piece": [9, 13], "expect": [10, 14] },
+    { "name": "a gap on each side between two letters or digits", "text": "At 2x", "images": [4], "shown": "At 2·◊·x", "piece": [4, 5], "expect": [7, 8] },
+    { "name": "between two words of an expression, which has it inside", "text": "She gave up.", "images": [9], "shown": "She gave ◊·up.", "piece": [4, 11], "expect": [4, 13] },
+    { "name": "two images in the same place keep their order", "text": "Let be.", "images": [4, 4], "shown": "Let ◊◊·be.", "piece": [4, 6], "expect": [7, 9] },
+    { "name": "an image goes before a formula of text in the same place", "text": "Let be.", "images": [4], "formulas": [{ "offset": 4, "text": "x2" }], "shown": "Let ◊·x2·be.", "piece": [4, 6], "expect": [9, 11] },
+    { "name": "a formula of text takes as many characters as it has", "text": "Then holds.", "formulas": [{ "offset": 5, "text": "h = a/b2" }], "shown": "Then h = a/b2·holds.", "piece": [5, 10], "expect": [14, 19] },
+    { "name": "one past the end goes at the end", "text": "A b", "images": [99], "shown": "A b·◊", "piece": [2, 3], "expect": [2, 3] },
+    { "name": "characters are code points", "text": "🐇 ran.", "images": [2], "shown": "🐇 ◊·ran.", "piece": [2, 5], "expect": [4, 7] }
+  ],
   "after": [
     { "name": "the next chapter follows when it is on the phone", "contents": [10, 20, 30], "chapters": [10, 20], "start": 10, "expect": "here 20" },
     { "name": "a missing chapter is not skipped over", "contents": [10, 20, 30], "chapters": [10, 30], "start": 10, "expect": "missing 20" },

@@ -104,7 +104,7 @@ data class Chapter(
     val positionMs: Long,
     /** That of its Contextual Translations. Null when the chapter is not on the phone. */
     val translationLanguage: String? = null,
-    /** The space it takes on the phone. */
+    /** The space it takes on the phone, and that deleting it frees. */
     val bytes: Long = 0,
 ) {
     /** Whether it is on the phone. What was heard of it does not depend on that. */
@@ -213,12 +213,14 @@ class Library(
     /** Whether [id] is that of a chapter of a Book, and it is not on the phone. */
     fun lacks(id: String): Boolean = parse(id) != null && find(id) == null
 
-    /** The text of the chapter, paragraph by paragraph. Null when it is not on the phone or cannot be read. */
+    /** What the chapter has on the page. Null when it is not on the phone or cannot be read. */
     @Synchronized
-    fun paragraphs(id: String): List<List<Sentence>>? {
+    fun page(id: String): ChapterPage? {
         val (fingerprint, start) = parse(id) ?: return null
         val chapter = record(fingerprint)?.contents?.find { it.start == start }?.chapter ?: return null
-        return readStored<ChapterText>(File(File(folder, fingerprint), chapter.text))?.paragraphs
+        val book = File(folder, fingerprint)
+        // The first folder of a stored path is that of the import which brought it.
+        return readStored<ChapterText>(File(book, chapter.text))?.let { ChapterPage(it.shown, File(book, chapter.text.substringBefore('/'))) }
     }
 
     /**
@@ -670,14 +672,20 @@ class Library(
     private fun placeIn(record: Record): Place? =
         places.find { it.book == record.fingerprint }?.takeIf { place -> record.contents.any { it.narrated && it.start == place.chapter } }
 
-    /** The space that the files of [record] take: those of each chapter, by where it starts, and all of them. */
+    /**
+     * The space that the files of [record] take: those of each chapter, by where it starts, and all of them. One of two
+     * chapters counts for neither, since it stays when one is deleted.
+     */
     private class Sizes(val record: Record, val chapters: Map<Int, Long>, val whole: Long)
 
     private fun sizesOf(record: Record): Sizes {
         sizes[record.fingerprint]?.takeIf { it.record === record }?.let { return it }
         val book = File(folder, record.fingerprint)
         val lengths = record.files.associateWith { File(book, it).length() }
-        val chapters = record.contents.associate { section -> section.start to section.chapter?.files.orEmpty().sumOf(lengths::getValue) }
+        val uses = record.contents.flatMap { it.chapter?.files.orEmpty() }.groupingBy { it }.eachCount()
+        val chapters = record.contents.associate { section ->
+            section.start to section.chapter?.files.orEmpty().filter { uses[it] == 1 }.sumOf(lengths::getValue)
+        }
         return Sizes(record, chapters, lengths.values.sum()).also { sizes[record.fingerprint] = it }
     }
 

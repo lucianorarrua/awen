@@ -17,6 +17,7 @@ class ReadingTest {
         val repeat: List<Repeat>,
         val wayBack: List<Jumps>,
         val lookup: List<Tapped>,
+        val inside: List<Inside>,
         val after: List<Follows>,
     )
 
@@ -69,6 +70,18 @@ class ReadingTest {
         val pronunciation: String? = null,
         val hear: List<Long>?,
         val sentence: Boolean,
+    )
+
+    /** In [shown] an image is ◊ and a thin gap is ·. */
+    @Serializable
+    private data class Inside(
+        val name: String,
+        val text: String,
+        val images: List<Int> = emptyList(),
+        val formulas: List<SentenceFormula> = emptyList(),
+        val shown: String,
+        val piece: List<Int>,
+        val expect: List<Int>,
     )
 
     @Serializable
@@ -139,6 +152,22 @@ class ReadingTest {
         }
     }
 
+    @TestFactory
+    fun `what goes inside a sentence, and where its words are then`() = cases.inside.map { case ->
+        DynamicTest.dynamicTest(case.name) {
+            val images = case.images.map { SentenceImage(it, "images/0-1.png") }
+            val shown = Shown(Sentence(0, case.text, 0, images = images, formulas = case.formulas))
+            val marked = buildString {
+                shown.text.forEachIndexed { i, char ->
+                    append(if (shown.images.any { it.at == i }) '◊' else if (i in shown.gaps) '·' else char)
+                }
+            }
+            assertEquals(case.shown, marked)
+            fun points(offset: Int) = shown.text.codePointCount(0, offset)
+            assertEquals(case.expect, listOf(points(shown.start(case.piece[0])), points(shown.end(case.piece[1]))))
+        }
+    }
+
     @Test
     fun `the lookups of a sentence go in the order of their first words, and each knows its place`() {
         val words = listOf(Word(0, 4), Word(5, 7), Word(8, 10), Word(11, 15))
@@ -153,12 +182,10 @@ class ReadingTest {
 
     @Test
     fun `a word that a damaged package places outside the text is not there`() {
-        val words = listOf(Word(-5, 2), Word(900, 950, 0, 100))
+        val words = listOf(Word(-5, 2), Word(900, 950, 0, 100), Word(4, 950))
         val lookups = Lookups(Sentence(0, "A 🐇 ran", 0, 1_000, words, "Corrió."))
 
-        assertEquals(listOf("A "), lookups.all.map { it.text })
-        assertEquals(8, lookups.offset(900))
-        assertEquals(4, lookups.offset(3))
+        assertEquals(listOf("A ", "ran"), lookups.all.map { it.text })
     }
 
     @TestFactory

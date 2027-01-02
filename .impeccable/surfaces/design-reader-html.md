@@ -7,7 +7,7 @@ related_targets: ["design/index.html"]
 
 # Reading screen
 
-- **Scope:** one Book chapter being read and heard, on a phone. It includes the card of a word and the settings. The Library is in `design-library-html.md`.
+- **Scope:** one Book chapter being read and heard, on a phone. It includes the card of a word, the settings, and the images and tables of the chapter. The Library is in `design-library-html.md`.
 - **Mode:** Read. The text leads; the playback controls follow Operate rules.
 - **Audience and job:** someone in bed, in the dark, with the phone in the right hand, following the text with their eyes while it is spoken. They pause little, and looking something up is a short interruption.
 - **Success:** a whole chapter without losing the line, and pausing or repeating without looking for a control.
@@ -37,22 +37,27 @@ related_targets: ["design/index.html"]
   - A voice that was paused stays paused: if its sentence was in sight, turning the phone or a new size brings it back above the panel, whole when it fits and else from the line being spoken.
   - The panel covers pause, which is one touch on the page away.
 - **Closing the settings:** "Done", a touch on the page above (which does nothing else), or Back. If the page was following the voice it goes on, so the top bar does not come back. In a pause the top bar comes back, and a sentence that was in sight comes down clear of it.
+- **Images, tables and formulas** go between the sentences, or inside them, where the Book has them. The voice passes them by, and the page follows the sentences: only a formula right after the spoken one has to be in view with it. They have no controls and no frame.
+- **Enlarging.** A touch on an image opens it over the screen and pauses. Two fingers zoom it, one moves it, and a double tap goes from whole to three times and back, so that one hand is enough. "Close" is where play was, and Back closes it first. With a card or choices open, a touch on an image only closes those. Inside a sentence, a touch counts for the nearer of a word and an image.
+- **Wide tables** move sideways on their own, without stopping the following. A line under them shows which part is in sight.
 - **Keyboard.** While the panel is open, Tab goes round its controls and never to the page behind. Closing it leaves the focus on the settings control, or on pause when the top bar does not come back.
 - **Small and large.** The panel's type stops growing where the dock's does, and it never takes more than 62% of the height, so the page stays in sight at any font scale; what does not fit scrolls inside. On its side the panel stands on the right and the page reflows into the width left.
 - **Library and back.** The control on the left of the top bar and Back lead to the Library, which then offers to continue this Book. At a missing chapter, the link leads to the Book's chapters, where it can be imported.
 - **Top bar.** The way to the Library, the title, the share heard, the minutes left and the settings appear only while the voice is not leading: paused, or scrolled away. Looking something up while the voice leads does not bring it, because it could fall on what was touched.
 - **System bars.** The status bar hides while the voice leads and comes back with the top bar, so no clock sits over the moving text. On its side it stays hidden: it would lie over the page and the dock at once, and no color of its icons can be seen on both. The page, the top bar and the dock keep clear of the camera and the navigation bar. `?bars` draws them.
-- **Back** closes the settings, then the choices, then the card of a word, then an open translation, and only then leaves the Book.
+- **Back** closes an enlarged image, then the settings, then the choices, then the card of a word, then an open translation, and only then leaves the Book.
 - **Chapters** follow one another, and a new one comes in with its title. At a missing one the voice stops and the page says which it is.
 - One notice at a time, on top of the dock, never over the text's controls.
 
 ## States and ranges
 
-Playing, paused, scrolled away, after a jump, translation open, card of a word, of an expression and of a word with no meaning, word saved, no word times, speed and sleep choices open, settings open with the Book's look and with another, the text already as large as it gets, timer on and ended, another speed, next chapter, missing chapter. Sentences from one word to longer than the screen, chapters up to 500 sentences, text from 18sp to 36sp and the phone's font scale up to 200%, from 26dp of text up the controls go under their sentence, phones from 360dp wide and on their side, light and dark, both Bindings with either Palette.
+Playing, paused, scrolled away, after a jump, translation open, card of a word, of an expression and of a word with no meaning, word saved, no word times, speed and sleep choices open, settings open with the Book's look and with another, a figure, a formula between paragraphs and inside a sentence, a wide table, an image enlarged and zoomed, an image that cannot be opened, the text already as large as it gets, timer on and ended, another speed, next chapter, missing chapter. Sentences from one word to longer than the screen, chapters up to 500 sentences, text from 18sp to 36sp and the phone's font scale up to 200%, from 26dp of text up the controls go under their sentence, phones from 360dp wide and on their side, light and dark, both Bindings with either Palette.
 
 ## In the prototype
 
 `reader.html?state=settings` opens the settings, with `book`, `at`, `theme`, `read`, `binding`, `palette`, `scale` and `bars` as elsewhere. A choice is written into the address and nowhere else: a Binding or Palette is not kept per Book once the page is left.
+
+The science book (`book=candle`) has a figure, a table, a formula between paragraphs and one inside a sentence, all drawn for this prototype, and `state=image` opens the first one. An image that cannot be opened and photographs are not there.
 
 ## Direction contract
 

@@ -1,5 +1,6 @@
 // The Chemical History of a Candle (Michael Faraday, 1861), lecture I. Public domain, from Project Gutenberg #14474.
-// The Spanish lines, the meanings and the pronunciations are samples written for this prototype.
+// The Spanish lines, the meanings and the pronunciations are samples written for this prototype. So are the drawings, the
+// table and the last paragraph, which has an image (◊) inside a sentence.
 window.BOOK = {
   book: "The Chemical History of a Candle",
   binding: "ruled",
@@ -37,6 +38,24 @@ window.BOOK = {
       ["The tallow is then melted, and the moulds are filled.", "Entonces se derrite el sebo y se llenan los moldes."],
       ["After a certain time, when the moulds are cool, the excess of tallow is poured off at one corner, and then cleaned off altogether, and the ends of the wick cut away.", "Pasado un tiempo, cuando los moldes están fríos, se vierte el sebo sobrante por una esquina, luego se limpia del todo y se cortan los extremos de la mecha."],
     ],
+    {
+      picture: "frame",
+      caption: "The frame, cut open. The tallow stands a little over the moulds.",
+      description: "Three moulds in a frame, each with a wick held by a bar across the top",
+    },
+    {
+      table: [
+        ["Candle", "Made by", "Weight", "Length", "Burns for", "Light", "Price of six"],
+        ["Dip", "dipping the wick in tallow", "1.6 oz", "8 in", "5 hours", "0.8", "3 pence"],
+        ["Mould", "pouring tallow in a frame", "2 oz", "9 in", "7 hours", "1", "5 pence"],
+        ["Wax", "pouring wax over the wick", "2 oz", "10 in", "8 hours", "1.1", "2 shillings"],
+      ],
+      caption: "Six of each kind. These figures are made up.",
+    },
+    { picture: "volume", formula: true, description: "V equals one third of h times r squared" },
+    [
+      ["The flame is ◊ inches tall, and its tip is a cone.", "La llama mide ◊ pulgadas de alto, y su punta es un cono.", "the root of two"],
+    ],
   ],
   // The words of each sentence, in order: text = pronunciation = what it means there. Several words are an expression,
   // and "…" stands for others in between. The rest have no meaning of their own: articles, pronouns, prepositions.
@@ -62,5 +81,16 @@ window.BOOK = {
     "upper = ˈʌpə = de arriba; part = pɑːt = parte; little = ˈlɪtl = pequeña; bar = bɑː = barra; placed = pleɪst = colocada; across = əˈkrɒs = atravesada; stretches = ˈstretʃɪz = estira; cotton = ˈkɒtn = algodón; holds = həʊldz = sostiene; mould = məʊld = molde",
     "tallow = ˈtæləʊ = sebo; then = ðen = luego; melted = ˈmeltɪd = derretido; moulds = məʊldz = moldes; filled = fɪld = llenados",
     "certain = ˈsɜːtn = cierto; time = taɪm = tiempo; when = wen = cuando; moulds = məʊldz = moldes; cool = kuːl = fríos; excess = ɪkˈses = sobrante; tallow = ˈtæləʊ = sebo; poured off = pɔːd ɒf = vertido; corner = ˈkɔːnə = esquina; cleaned off = kliːnd ɒf = quitado, limpiado; altogether = ˌɔːltəˈɡeðə = del todo; ends = endz = extremos; wick = wɪk = mecha; cut away = kʌt əˈweɪ = cortados",
+    "flame = fleɪm = llama; inches = ˈɪntʃɪz = pulgadas; tall = tɔːl = de alto; tip = tɪp = punta; cone = kəʊn = cono",
   ],
+  // Ink on nothing, as the package has its drawings. What has data-drawn is in another color, which the page changes.
+  pictures: {
+    frame: `<svg viewBox="0 0 640 360" fill="none" stroke="currentColor" stroke-width="3">
+      <path d="M60 70V330M580 70V330M40 330H600M60 100H580"/><path d="M90 60H550" stroke-width="7"/>
+      ${[170, 320, 470].map((x) => `<path d="M${x - 34} 100V290Q${x - 34} 312 ${x} 318Q${x + 34} 312 ${x + 34} 290V100"/><path d="M${x} 60V318" stroke-dasharray="9 6"/>`).join("")}
+      <path d="M62 86H578" data-drawn="#1f77b4" stroke-width="6"/>
+      <g fill="currentColor" stroke="none" font-family="Besley" font-size="22"><text x="90" y="44">bar</text><text x="330" y="44">wick</text><text x="210" y="220">mould</text></g></svg>`,
+    volume: `<svg viewBox="0 0 166 76" fill="currentColor" font-family="Besley" font-size="32"><g font-style="italic"><text x="4" y="48">V</text><text x="112" y="48">hr</text></g><text x="44" y="48">=</text><text x="82" y="30" font-size="26">1</text><text x="82" y="68" font-size="26">3</text><path d="M78 37h26v3H78z"/><text x="148" y="34" font-size="20">2</text></svg>`,
+    root: `<svg viewBox="0 0 44 38" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M2 21l5-3 7 16L21 4h21"/><path d="M26 17q1-6 7-6 6 0 6 6 0 4-13 16h14" stroke-width="3.2"/></svg>`,
+  },
 };

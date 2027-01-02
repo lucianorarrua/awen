@@ -8,6 +8,9 @@ import androidx.compose.runtime.setValue
 import app.awen.core.Lookup
 import app.awen.core.Span
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The voice of the chapter, as far as looking something up goes. */
@@ -26,6 +29,7 @@ internal class LookupControls(
     private val voice: ChapterPlayback,
     private val hearing: Hearing,
     private val list: LazyListState,
+    /** Its own, which ends with it. */
     private val scope: CoroutineScope,
 ) {
     val folds = Folds(state.translation?.let(page()::indexOf))
@@ -37,6 +41,12 @@ internal class LookupControls(
 
     /** The sentence that the focus has to go back to. */
     var focusTo by mutableStateOf<Int?>(null)
+
+    /** The picture that the focus has to go back to. */
+    var focusToPicture by mutableStateOf<ImagePlace?>(null)
+
+    /** The wait before that, which ends if something else opens meanwhile. */
+    private var givingBack: Job? = null
 
     /** Goes up when the page has to go where the voice is, although the voice did not move. */
     var settles by mutableIntStateOf(0)
@@ -57,6 +67,7 @@ internal class LookupControls(
     /** To call when the page changed. What is not on it any more is not open either. */
     fun check() {
         if ((state.card != null && found() == null) || (state.translation != null && opened() == null)) state.forget()
+        if (state.enlarged?.let { page().image(it) == null } == true) state.forget()
         folds.keep(opened())
     }
 
@@ -97,6 +108,36 @@ internal class LookupControls(
     fun closeCard() {
         if (state.card == null) return
         drop(focusSentence = true)
+        goOn()
+    }
+
+    /**
+     * Shows an image whole. With something open on the dock a touch only closes that, unless who asked for the image
+     * [meant] it, as with a screen reader.
+     */
+    fun enlarge(place: ImagePlace, meant: Boolean) {
+        if (state.onDock != null && !meant) return if (state.card != null) closeCard() else closeChoices()
+        hush()
+        drop(focusSentence = false)
+        closeChoices()
+        state.enlarged = place
+        state.imageTakesFocus = meant
+    }
+
+    /**
+     * Takes it away, and gives the focus back to what it came from. Nothing else was there for a screen reader, and
+     * Compose tells Android of a focus only on something it told of before.
+     */
+    fun closeImage() {
+        val place = state.enlarged ?: return
+        state.enlarged = null
+        if (state.imageTakesFocus) {
+            givingBack = scope.launch {
+                delay(TOLD_MS)
+                val sentence = page().sentenceOf(place)
+                if (sentence != null) focusTo = sentence else focusToPicture = place
+            }
+        }
         goOn()
     }
 
@@ -144,8 +185,9 @@ internal class LookupControls(
         if (state.tuning) state.onDock = null
     }
 
-    /** Back closes the card, and then the translation. */
+    /** Back closes the image, then the card, and then the translation. */
     fun back() {
+        if (state.enlarged != null) return closeImage()
         if (state.card != null) return closeCard()
         shut()
         goOn()
@@ -160,6 +202,7 @@ internal class LookupControls(
     fun leave() {
         drop(focusSentence = false)
         state.onDock = null
+        state.enlarged = null
         shut()
         goOn()
     }
@@ -171,7 +214,11 @@ internal class LookupControls(
         state.forget()
     }
 
+    /** To call once others take its place. What was folding would count the sentences of a page that is gone. */
+    fun end() = scope.cancel()
+
     private fun hush() {
+        givingBack?.cancel()
         state.begin(voice.speaks(), voice.positionMs())
         if (voice.speaks()) voice.pause()
     }

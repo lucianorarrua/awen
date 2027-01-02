@@ -15,6 +15,9 @@ import kotlin.math.abs
 /** A word or an expression that was looked up, by where each of its words is in the text of its sentence. */
 internal data class LookedUp(val place: SentencePlace, val words: List<Span>)
 
+/** An image of a chapter: its [block], and the [number] among those of that block. */
+internal data class ImagePlace(val chapter: String, val block: Int, val number: Int = 0)
+
 /** What is open on top of the dock: one thing at a time, and one closes another. */
 internal sealed interface OnDock {
     /** The card of a word. [touched] is the word of the expression that was asked for. */
@@ -28,7 +31,7 @@ internal sealed interface OnDock {
 }
 
 /**
- * What the reader is looking up: a word, a sentence or both. The voice stops for the first that opens,
+ * What the reader is looking up: a word, a sentence or both, or an image. The voice stops for the first that opens,
  * and goes on when the last one closes, if it was speaking.
  */
 internal class LookingUp(
@@ -37,6 +40,8 @@ internal class LookingUp(
     resume: MutableState<Boolean>,
     heldAt: MutableState<Long>,
     cardTakesFocus: MutableState<Boolean>,
+    enlarged: MutableState<ImagePlace?>,
+    imageTakesFocus: MutableState<Boolean>,
 ) {
     var onDock by onDock
 
@@ -45,6 +50,12 @@ internal class LookingUp(
 
     /** The sentence whose translation is open. */
     var translation by translation
+
+    /** The image that is shown whole, over all the rest. */
+    var enlarged by enlarged
+
+    /** Whether the image was opened without a touch. Then the focus goes back to what it came from. */
+    var imageTakesFocus by imageTakesFocus
 
     private var resume by resume
 
@@ -56,7 +67,7 @@ internal class LookingUp(
     val tuning get() = onDock == OnDock.Settings
 
     /** Whether the voice stops for what is open. */
-    val open get() = card != null || translation != null
+    val open get() = card != null || translation != null || enlarged != null
 
     /** Whether the voice only waits for this to be closed. */
     val interrupts get() = open && resume
@@ -78,6 +89,7 @@ internal class LookingUp(
     fun forget() {
         if (card != null) onDock = null
         translation = null
+        enlarged = null
         resume = false
         cardTakesFocus = false
     }
@@ -91,6 +103,8 @@ internal fun rememberLookingUp() = LookingUp(
     rememberSaveable { mutableStateOf(false) },
     rememberSaveable { mutableLongStateOf(0) },
     rememberSaveable { mutableStateOf(false) },
+    rememberSaveable(stateSaver = ImageSaver) { mutableStateOf(null) },
+    rememberSaveable { mutableStateOf(false) },
 )
 
 /** A voice that is paused can still move a little. */
@@ -99,6 +113,11 @@ private const val SETTLE_MS = 1_000
 private val PlaceSaver = listSaver<SentencePlace?, Any>(
     save = { place -> place?.let { listOf(it.chapter, it.at) }.orEmpty() },
     restore = { SentencePlace(it[0] as String, it[1] as Int) },
+)
+
+private val ImageSaver = listSaver<ImagePlace?, Any>(
+    save = { place -> place?.let { listOf(it.chapter, it.block, it.number) }.orEmpty() },
+    restore = { ImagePlace(it[0] as String, it[1] as Int, it[2] as Int) },
 )
 
 // What is open, before what else has to be saved of it. A card has the chapter of its word there.

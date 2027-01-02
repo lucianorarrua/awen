@@ -17,15 +17,15 @@ data class Sentence(
     val translation: String? = null,
     /** Null when its words have not been translated. */
     val wordTranslations: List<WordTranslation>? = null,
+    /** What is shown inside it and not said, which [Shown] puts in its place. */
     val images: List<SentenceImage> = emptyList(),
+    val formulas: List<SentenceFormula> = emptyList(),
+    val scripts: List<Script> = emptyList(),
 )
 
 /** [from] and [to] count the code points of the sentence. The times are absent when not known. */
 @Serializable
 data class Word(val from: Int, val to: Int, val startMs: Long? = null, val endMs: Long? = null)
-
-@Serializable
-data class SentenceImage(val image: String)
 
 /** The sentence being spoken at [ms], which in the silence between two is still the first of them. */
 fun List<Sentence>.spokenAt(ms: Long): Int = binarySearch { if (it.startMs <= ms) -1 else 1 }

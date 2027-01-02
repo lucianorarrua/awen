@@ -344,6 +344,9 @@ private val SPLITS = Regex("(?<=^/)|(?=[ˈˌ])")
 
 internal fun inLanguage(language: String?) = SpanStyle(localeList = language?.let { LocaleList(it) })
 
+/** A text of the Book for a screen reader, which says it with the voice of its [language]. */
+internal fun said(text: String, language: String?) = buildAnnotatedString { withStyle(inLanguage(language)) { append(text) } }
+
 @Composable
 private fun CardKey(
     label: String,

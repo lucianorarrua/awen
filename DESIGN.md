@@ -320,6 +320,8 @@ In Compose, a Palette is an immutable class with these sixteen colors, provided 
 - **Choice** (500, 15sp; the chosen one in 700).
 - **Word card:** the word (600) at 1.1765 of the card's text, its pronunciation (phonetic, 400) at 0.8824, and its meaning (italic 400, the slant of every translation). The card's text is 0.7 of the reading text, from 17sp to 26dp, with a line height of 1.4.
 - **Control value** (500, 18/28sp, tabular lining figures) and **control label** (400, 13sp).
+- **Caption** and **table** (400, 0.7778 of the reading text, line height 1.43): the type of the chapter's note, growing with the text. Upright, because the slant means a translation. Headings of a table in 600.
+- **Raised and lowered characters:** 0.7 of the text around them, raised by 0.3 of their ascent or lowered by 0.09, which is as far as the first and the last line of a sentence let them go without growing.
 - **Top bar** (400, 13/18sp).
 - **Library:** the title of a Book in the list and of a chapter (600, 17/22sp), its title on its own page (600, 22/28sp), and authors, notes and progress (400, 14/20sp). These are content and follow the phone's font scale up to 200%. The empty Library's heading is that of a Book's page, and its text 16/24sp. The screen's name (600, 20sp, up to 24dp), the rest of the top bar, the dock and the import panel stop where those of the reading screen stop.
 
@@ -335,6 +337,7 @@ One column of text between two columns of controls: 48dp, the words, 48dp, with 
 - **Sentence:** 12dp above and below. Sentences of a paragraph touch; paragraphs are 24dp apart, and there the rules break.
 - **Chapter:** 72dp above the title, 14dp to its note, 36dp to the text. A chapter that follows another starts 48dp below it.
 - **Translation:** 14dp of padding below.
+- **Images, tables and text formulas:** the width of the page without 16dp at each side, since no controls stand beside them, and 24dp from what is above and below. A caption goes 8dp under its image.
 - **Dock:** the chapter line, 10dp, and four controls 64dp tall in columns of 1, 1, 76dp and 88dp with 6dp between them and 12dp at the sides: Speed, Sleep, Repeat, and play or pause under the thumb. 12dp below, or the navigation bar if it is taller.
 - **On top of the dock:** one thing at a time: a notice of at least 48dp, the choices of Speed or Sleep, or the word card.
 - **Word card:** 12dp of padding, 18dp on the left. The words on the left; Hear and Save on the right, each 68 by 64dp with 6dp between them. From 26dp of reading text up they go under the words, on the right. The words take up to 34% of the screen and scroll inside beyond that.
@@ -356,7 +359,7 @@ The Library belongs to no Book, so its form is that of a Book that suggests noth
 
 ## Elevation & Depth
 
-Flat. There are no shadows, no blur and no transparency. Depth is color: the dock is darker than the page, and the spoken block is opaque and painted over the text. From back to front: page, spoken block, translation, top bar, dock, settings panel.
+Flat. There are no shadows, no blur and no transparency. Depth is color: the dock is darker than the page, and the spoken block is opaque and painted over the text. From back to front: page, spoken block, translation, top bar, dock, settings panel, enlarged image.
 
 In Compose, set tonal and shadow elevation to 0 and do not use the ripple in the text; a plain change of color is enough.
 
@@ -404,6 +407,32 @@ While the voice leads, only the spoken sentence shows its icons. The others fade
 
 For TalkBack each sentence is one element that reads its text, with "Play from here" and "Translate" as custom actions, so that a long chapter does not have a thousand stops.
 
+### Images
+No frame, no panel and no icon: an image is ink on the page. None is taller than half of the screen.
+
+- **Figure:** as wide as the page lets it, but never larger than one of its pixels for each dp.
+- **Formula between paragraphs:** centered, at the size its em says, so that it grows with the text. It shrinks only to fit.
+- **Inside a sentence:** at the size its em says, and at most 1.5em tall; 1.2em when nothing says it. Its middle is at the middle of the small letters, 0.26em over the baseline. A drawing is painted in `ink`, in `voice-ink` on the spoken block, and with the word patch it turns over as the letters do. Any other image keeps the colors of a photograph, on the spoken block too. In Compose the text only leaves it room, and it is drawn after the words.
+
+A size that is missing, or with a side under 1 or over 20,000 pixels, counts as 4 by 3. Until an image is open its room is empty. One that cannot be opened says "This image cannot be shown" in its room, in the type of a caption; inside a sentence it is a box of 1dp.
+
+**The Ink Of The Page Rule.** A drawing takes the colors of the page in both themes: as the Book has it, black ink cannot be read in the dark, and a light blue line is lost on a colored page in the light. For each pixel, in sRGB from 0 to 1:
+
+1. **light** = 0.2126 R + 0.7152 G + 0.0722 B, and **place** = (light + 3 × the smallest of R, G and B) / 4.
+2. Each channel = ink + (ground − ink) × place + 0.4 × (channel − light), kept between 0 and 1. The transparency stays as it is.
+
+Black ends as `ink`, white as `ground`, and a strong color keeps a hint of itself at 3:1 or more, which `contrast.mjs` checks. A pale color stays pale. Inside a sentence a drawing has no room for colors: only how dark each pixel is counts.
+
+One exception, for a drawing that brings its own dark ground, such as the picture of a terminal: it stays dark in both themes, or at night the page would shine where the Book does not. It is one that is opaque (98% of its alpha or more) with its largest channel under 0.4 on average, so that the blue or the red of a sign is not one: it follows the rule. Black ends as the darker of `ink` and `ground`, and white as the lighter. In step 1 the largest channel counts instead of the smallest, so that its colors stand out at 3:1 from that dark.
+
+An image that is not a drawing is as it is in the light: a photograph, but also a chart with filled areas or a shaded diagram. In the dark it is dimmed by the factor of the [covers](#cover), over all of it and counting each pixel by how opaque it is, but never under 0.46 on the page, and by 0.65 when it is enlarged. A cover is recognized and a chart is read: with 0.46, black on its white is still 4.56:1, and with 0.65 it is 8.6:1. A white figure ends as light as `#757575`, the only area of the page that is lighter than a cover at night.
+
+### Tables
+Rows with a 1dp `rule` between them and no other line, 8dp above and below each cell and 12dp between columns. A column is as wide as its longest cell up to 60% of the page, and wraps beyond that; the widest columns get narrower when that alone makes the table fit, but not under a third of the page. A table wider than the page moves sideways as one, and 4dp under it a line 4dp tall shows the part in sight, `quiet` over `rule`. No edge fades.
+
+### Enlarged image
+The whole screen in `ground`, over everything, with the image in the colors of the page. It starts whole, 16dp from the edges and at most 2dp for each of its pixels, and zooms up to 8 times. "Close" is in `voice` and `voice-ink`, as "Back to the voice" is, since `press` is for the dock and in Heather's light is the color of the page. It is 88 by 64dp, where play was under the thumb; on its side, in a column as wide as the dock. The caption is at its left, or over it on its side, and goes out of sight while the image is zoomed.
+
 ### Dock controls
 A value over its label for Speed and Sleep, an icon over its label for Repeat. Off is `dock-ink`; anything other than 1x or a running timer turns to `lit`. Play and pause is the only filled button, in `press`; in the Library a word can take the place of its icon. For 2 seconds after a tap, Repeat says "Previous".
 
@@ -418,7 +447,7 @@ It shows the word or the whole expression, its pronunciation between slashes and
 Saved words are not marked in the text. For TalkBack each sentence has a "Look up a word" action, and the card has actions for the next and the previous word.
 
 ### Notice
-One at a time, in `voice` and `voice-ink`, across the top of the dock. What happened goes on the left and what can be done on the right; if there is only an action, it is centered. The end of the timer comes before the way back to a place, and that before the way back to the voice.
+One at a time, in `voice` and `voice-ink`, across the top of the dock. What happened goes on the left and what can be done on the right; if there is only an action, it is centered. The end of the timer comes before the way back to a place, and that before the way back to the voice. While the voice plays, the way back to it comes before the end of the timer, which is told again once the page is back.
 
 ### Top bar
 Library on the left; the chapter, the share heard and the minutes left in the center; settings on the right. On `ground`, with a line of `rule` below. It is there only while the voice is not leading.
@@ -474,7 +503,8 @@ A 2dp outline in the color of the content, 4dp inside the edge.
 - **Fold:** 250ms with the curve of the turn. A translation opens and closes by its height and opacity, and the sentence that was touched stays where it is.
 - **Hear:** the waves of the icon go from 20% to full, 450ms twice, the second one 120ms later. In the app they last as long as the word.
 - **Settings:** 250ms with the curve of the turn. The panel comes in whole from the bottom, or from the right on its side, and leaves at once.
-- **Appear:** 150ms for choices, the word card, notices and the import panel, 200ms for the top bar.
+- **Zoom:** 250ms with the curve of the turn, for a double tap and for the steps of who cannot pinch.
+- **Appear:** 150ms for an enlarged image, choices, the word card, notices and the import panel, 200ms for the top bar.
 - **With animations removed on the phone:** no turn, fold, fades or entrance of the settings, and the page jumps with a 200ms fade, when the next sentence starts and not before.
 
 **The Still Page Rule.** Text moves only when the spoken words would leave the comfortable zone, or because the reader asked for something. Never two movements of the page at once.

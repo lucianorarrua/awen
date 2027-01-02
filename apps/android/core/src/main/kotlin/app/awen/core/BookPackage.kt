@@ -43,17 +43,19 @@ internal data class PackageChapter(val text: String, val audio: String, val dura
 
 @Serializable
 internal data class ChapterText(val blocks: List<Block>) {
-    @Serializable
-    data class Block(val type: String, val sentences: List<Sentence> = emptyList(), val image: String? = null)
+    /** Without those that have nothing to show. */
+    val shown: List<Block> get() = blocks.filterNot { it is Block.Unknown || (it is Block.Text && it.sentences.isEmpty()) }
 
-    /** The sentences of each block of text. */
-    val paragraphs: List<List<Sentence>> get() = blocks.filter { it.type == "text" }.map { it.sentences }.filter { it.isNotEmpty() }
-
-    val sentences: List<Sentence> get() = paragraphs.flatten()
+    val sentences: List<Sentence> get() = blocks.paragraphs().flatten()
 
     val images: List<String>
-        get() = blocks.filter { it.type == "image" }.mapNotNull { it.image } +
-            sentences.flatMap { sentence -> sentence.images.map { it.image } }
+        get() = blocks.flatMap { block ->
+            when (block) {
+                is Block.Picture -> listOf(block.image)
+                is Block.Text -> block.sentences.flatMap { sentence -> sentence.images.map { it.image } }
+                else -> emptyList()
+            }
+        }
 
     /**
      * Whether each sentence starts after the one before and inside the chapter, from [start] to [end],

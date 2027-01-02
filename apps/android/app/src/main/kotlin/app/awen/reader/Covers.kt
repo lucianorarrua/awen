@@ -26,10 +26,24 @@ internal fun dimOf(cover: Bitmap): Float {
     // The part that is drawn: 2:3, around the center.
     val width = minOf(cover.width, (cover.height * 2 / 3).coerceAtLeast(1))
     val height = minOf(cover.height, (cover.width * 3 / 2).coerceAtLeast(1))
-    val pixels = IntArray(width * height)
-    cover.getPixels(pixels, 0, width, (cover.width - width) / 2, (cover.height - height) / 2, width, height)
-    val mean = pixels.sumOf { 0.2126 * LINEAR[Color.red(it)] + 0.7152 * LINEAR[Color.green(it)] + 0.0722 * LINEAR[Color.blue(it)] } /
-        pixels.size
+    return dimOf(cover, (cover.width - width) / 2, (cover.height - height) / 2, width, height)
+}
+
+/** The same for a part of any image, where what is transparent counts for nothing. */
+internal fun dimOf(image: Bitmap, left: Int, top: Int, width: Int, height: Int): Float {
+    var light = 0.0
+    var seen = 0L
+    val row = IntArray(width)
+    for (y in top until top + height) {
+        image.getPixels(row, 0, width, left, y, width, 1)
+        for (pixel in row) {
+            val alpha = Color.alpha(pixel)
+            light += alpha * (0.2126 * LINEAR[Color.red(pixel)] + 0.7152 * LINEAR[Color.green(pixel)] + 0.0722 * LINEAR[Color.blue(pixel)])
+            seen += alpha
+        }
+    }
+    if (seen == 0L) return MAX_DIM
+    val mean = light / seen
     val grey = if (mean <= 0.0031308) mean * 12.92 else 1.055 * mean.pow(1 / 2.4) - 0.055
     return minOf(MAX_DIM.toDouble(), 0.25 / grey).toFloat()
 }

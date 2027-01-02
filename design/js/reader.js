@@ -44,12 +44,13 @@
     sleep: null, // what stops the voice: null, a number of minutes or CHAPTER
     timer: null, set: null, // seconds left, and the sentence where it was set
     choosing: null, // the control whose choices are open: "speed" or "sleep"
+    image: null, // the image that is shown whole
     tuning: false, // the settings are open
     stopped: false, // the timer ended and nothing was played since
     offer: null, // the place before a jump, for ten seconds: { at, until }
     tapped: null, // the last Repeat: { at, until }
   };
-  const page = $(".page"), dock = $(".dock"), line = $(".line"), bar = $(".bar"), notice = $(".notice"), choices = $(".choices"), card = $(".card"), status = $(".announce"), panel = $(".settings-panel");
+  const page = $(".page"), dock = $(".dock"), line = $(".line"), bar = $(".bar"), notice = $(".notice"), choices = $(".choices"), card = $(".card"), status = $(".announce"), panel = $(".settings-panel"), enlarged = $(".enlarged");
   let turned = null, folding = 0, gliding = 0, landing = 0, byHand = false, ahead = false, marked = null, noticed = "";
 
   const plain = (text) => text.replace(/_/g, "");
@@ -104,9 +105,13 @@
             text.insertAdjacentHTML("beforeend", '<p class="cut">The middle of the chapter is left out of this prototype.</p>');
             continue;
           }
+          if (!Array.isArray(paragraph)) {
+            text.insertAdjacentHTML("beforeend", illustration(paragraph));
+            continue;
+          }
           const block = document.createElement("div");
           block.className = "paragraph";
-          for (const [original, translation] of paragraph) block.append(sentence(original, translation, chapter, book.words[number++]));
+          for (const [original, translation, image] of paragraph) block.append(sentence(original, translation, chapter, book.words[number++], image));
           text.append(block);
         }
       } while (sentences.length < wanted);
@@ -117,15 +122,41 @@
     page.insertAdjacentHTML("beforeend", `<div class="missing"><strong>The voice stops here</strong>${part} ${missing.number}, ${missing.title}, is not on this phone yet. Import it to go on. Play repeats the last sentence.<br><a href="${library({ book: id })}">Go to the Library</a></div>`);
   }
 
-  function sentence(original, translation, chapter, list) {
+  // What is shown between two paragraphs. None of it is said, and the voice goes past it.
+  function illustration({ picture, formula, table, caption = "", description }) {
+    const under = caption && `<figcaption>${caption}</figcaption>`;
+    if (picture) return `<figure><button class="picture${formula ? " formula" : ""}" aria-label="${description}">${book.pictures[picture]}</button>${under}</figure>`;
+    const row = (cells, tag) => `<tr>${cells.map((cell) => `<${tag}>${cell}</${tag}>`).join("")}</tr>`;
+    return `<figure class="table"><div class="across" tabindex="0"><table>${row(table[0], "th")}${table.slice(1).map((cells) => row(cells, "td")).join("")}</table></div><div class="seen"><i></i></div>${under}</figure>`;
+  }
+  // The line under a table that is wider than the page shows which part of it is in sight.
+  function across(table) {
+    const seen = $(".seen", table.parentNode);
+    seen.hidden = table.scrollWidth <= table.clientWidth;
+    $("i", seen).style.cssText = `width: ${(table.clientWidth / table.scrollWidth) * 100}%; left: ${(table.scrollLeft / table.scrollWidth) * 100}%`;
+  }
+  // The other colors of a drawing, by the formula of DESIGN.md.
+  function recolor() {
+    const { color, backgroundColor } = getComputedStyle(document.body);
+    const [ink, ground] = [color, backgroundColor].map((value) => value.match(/[\d.]+/g).slice(0, 3).map((c) => c / 255));
+    for (const part of document.querySelectorAll("[data-drawn]")) {
+      const own = [1, 3, 5].map((i) => parseInt(part.dataset.drawn.slice(i, i + 2), 16) / 255);
+      const light = 0.2126 * own[0] + 0.7152 * own[1] + 0.0722 * own[2];
+      const place = (light + 3 * Math.min(...own)) / 4;
+      part.style.stroke = `rgb(${ink.map((from, i) => 255 * Math.min(1, Math.max(0, from + (ground[i] - from) * place + 0.4 * (own[i] - light)))).join(" ")})`;
+    }
+  }
+
+  function sentence(original, translation, chapter, list, image) {
     const index = sentences.length;
-    const name = plain(original).replace(/[“”"]/g, "").split(" ").slice(0, 5).join(" ");
+    const inside = (text) => text.replace("◊", image ? `<span class="inside" role="img" aria-label="${image}">${book.pictures.root}</span>` : "◊");
+    const name = plain(original).replace("◊", image).replace(/[“”"]/g, "").split(" ").slice(0, 5).join(" ");
     const { entries, marked } = words(original, list ?? "");
     const el = document.createElement("div");
     el.className = "sentence";
-    el.innerHTML = `<button class="play"></button><p class="original" lang="en">${html(marked)}</p>` + (translation === null ? "" :
+    el.innerHTML = `<button class="play"></button><p class="original" lang="en">${inside(html(marked))}</p>` + (translation === null ? "" :
       `<button class="translate" aria-expanded="false">${icon("translate", 18)}<span class="name">Translate: ${name}</span></button>
-      <p class="translation" lang="es" hidden>${html(translation)}</p>`);
+      <p class="translation" lang="es" hidden>${inside(html(translation))}</p>`);
     $(".play", el).onclick = () => (unseen(index) ? close() : jump(index));
     if (translation !== null) $(".translate", el).onclick = () => (unseen(index) ? close() : state.open === index ? shut(true) : open(index));
     sentences.push({ el, name, chapter, entries, translated: translation !== null, words: plain(original).split(/\s+/).length });
@@ -294,11 +325,11 @@
   function hush() {
     // What was touched has to stay where it is.
     stopGlide();
-    if (state.open === null && !state.card) state.resume = state.playing;
+    if (state.open === null && !state.card && !state.image) state.resume = state.playing;
     state.playing = false;
   }
   function goOn() {
-    if (!state.resume || state.open !== null || state.card) return;
+    if (!state.resume || state.open !== null || state.card || state.image) return;
     state.playing = true;
     state.stopped = false;
     settle();
@@ -360,20 +391,83 @@
   }
   // A tap that falls beside a word counts for the nearest one, unless there is a card to close.
   function touch(event) {
+    const picture = event.target.closest(".picture");
+    // With something open on the dock a touch on an image only closes it.
+    if (picture) return state.card ? close() : state.choosing ? choose(null) : enlarge(picture, $("figcaption", picture.parentNode)?.textContent);
     if (event.target.closest("button, a") || !getSelection().isCollapsed) return;
     const text = event.target.closest(".original");
-    let word = event.target.closest(".w");
+    let word = event.target.closest(".w, .inside");
     if (text && !word && !state.card) {
       let best = NEAR;
-      for (const candidate of text.querySelectorAll(".w")) for (const box of candidate.getClientRects()) {
+      for (const candidate of text.querySelectorAll(".w, .inside")) for (const box of candidate.getClientRects()) {
         const far = Math.hypot(Math.max(box.left - event.clientX, 0, event.clientX - box.right), Math.max(box.top - event.clientY, 0, event.clientY - box.bottom));
         if (far < best) [best, word] = [far, candidate];
       }
     }
     if (!word) return close();
+    if (word.matches(".inside")) return state.card ? close() : enlarge(word);
     const index = sentences.findIndex(({ el }) => el.contains(word));
     const { k: key } = word.dataset;
     if (state.card?.index === index && state.card.key === key) close(); else look(index, key);
+  }
+
+  // An image over the whole screen. Two fingers zoom it, one moves it, and a double tap goes in and out.
+  const zoom = { scale: 1, x: 0, y: 0, fingers: new Map(), from: null };
+  function enlarge(image, caption = "") {
+    hush();
+    state.choosing = null;
+    state.image = image;
+    $(".whole-image", enlarged).innerHTML = $("svg", image).outerHTML;
+    $("p", enlarged).textContent = caption;
+    enlarged.hidden = false;
+    dock.inert = bar.inert = page.inert = true;
+    show(1, 0, 0);
+    paint();
+    $(".whole-image", enlarged).focus({ preventScroll: true });
+  }
+  function reduce() {
+    const { image } = state;
+    state.image = null;
+    enlarged.hidden = true;
+    dock.inert = bar.inert = page.inert = false;
+    goOn();
+    paint();
+    image.focus({ preventScroll: true });
+  }
+  // It never leaves an empty edge that it could fill.
+  function show(scale, x, y) {
+    const box = $(".whole-image", enlarged), svg = $("svg", box);
+    zoom.scale = Math.min(8, Math.max(1, scale));
+    const within = (to, size, room) => { const most = Math.max(0, (size * zoom.scale - room) / 2); return Math.min(most, Math.max(-most, to)); };
+    zoom.x = within(x, svg.clientWidth, box.clientWidth);
+    zoom.y = within(y, svg.clientHeight, box.clientHeight);
+    svg.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
+    enlarged.classList.toggle("zoomed", zoom.scale > 1);
+  }
+  function zoomAt(scale, point) {
+    const box = $(".whole-image", enlarged).getBoundingClientRect();
+    const [x, y] = [point.x - box.left - box.width / 2, point.y - box.top - box.height / 2];
+    const times = Math.min(8, Math.max(1, scale)) / zoom.scale;
+    show(scale, x + (zoom.x - x) * times, y + (zoom.y - y) * times);
+  }
+  function buildEnlarged() {
+    const box = $(".whole-image", enlarged);
+    $("button", enlarged).onclick = reduce;
+    box.ondblclick = (event) => zoomAt(zoom.scale > 1 ? 1 : 3, event);
+    const { fingers } = zoom;
+    const middle = () => { const all = [...fingers.values()]; return { x: all.reduce((sum, { x }) => sum + x, 0) / all.length, y: all.reduce((sum, { y }) => sum + y, 0) / all.length }; };
+    const apart = () => { const [a, b] = fingers.values(); return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
+    box.onpointerdown = (event) => { box.setPointerCapture(event.pointerId); fingers.set(event.pointerId, { x: event.clientX, y: event.clientY }); };
+    box.onpointermove = (event) => {
+      if (!fingers.has(event.pointerId)) return;
+      const [from, wide] = [middle(), apart()];
+      fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const to = middle();
+      if (wide) zoomAt(zoom.scale * (apart() / wide), to);
+      show(zoom.scale, zoom.x + to.x - from.x, zoom.y + to.y - from.y);
+    };
+    box.onpointerup = box.onpointercancel = (event) => fingers.delete(event.pointerId);
+    addEventListener("resize", () => { if (state.image) show(zoom.scale, zoom.x, zoom.y); });
   }
 
   function open(index) {
@@ -551,7 +645,7 @@
   function scrolled() {
     if (byHand) state.follow = state.tuning ? inSight() : comfortable(place());
     // Looking something up brings neither the bar, which could fall on what was touched, nor the controls of the sentences.
-    const looking = state.resume && (state.card !== null || state.open !== null);
+    const looking = state.resume && (state.card !== null || state.open !== null || state.image !== null);
     const leading = state.follow && (state.playing || looking);
     // The settings take the bar away, to leave more of the page in sight.
     bar.classList.toggle("shown", !leading && !state.tuning);
@@ -586,7 +680,7 @@
 
   function expire(now, passed) {
     // The choices, the card and the settings cover the way back, so its time does not run meanwhile.
-    if (state.offer && (state.choosing || state.card || state.tuning)) state.offer.until += passed;
+    if (state.offer && (state.choosing || state.card || state.tuning || state.image)) state.offer.until += passed;
     const over = (thing) => thing && now > thing.until;
     if (!over(state.offer) && !over(state.tapped)) return;
     if (over(state.offer)) state.offer = null;
@@ -624,6 +718,8 @@
     byHand = false;
     change();
     markLargeText();
+    recolor();
+    for (const table of document.querySelectorAll(".across")) across(table);
     scrollBy(0, el.getBoundingClientRect().top - top);
     progress();
     return interrupted;
@@ -767,7 +863,14 @@
     if (query.has("bars")) drawSystemBars();
     build();
     markLargeText();
+    recolor();
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", recolor);
+    for (const table of document.querySelectorAll(".across")) {
+      table.onscroll = () => across(table);
+      new ResizeObserver(() => across(table)).observe(table);
+    }
     buildSettings();
+    buildEnlarged();
     $(".bar .library").innerHTML = icon("back", 24) + '<span class="name">Library</span>';
     $(".bar .library").href = library({});
     $(".bar .settings").innerHTML = icon("settings", 24) + '<span class="name">Settings</span>';
@@ -784,6 +887,8 @@
       // then leaves the Book.
       // One press closes one thing, however long the key is held.
       if (key === "Escape" && event.repeat) return;
+      if (key === "Escape" && state.image) return reduce();
+      if (state.image) return;
       if (key === "Escape" && state.tuning) return closeSettings();
       if (key === "Tab" && state.tuning) return turnTab(event);
       if (panel.contains(document.activeElement)) return;
@@ -813,6 +918,7 @@
       state.playing = true;
       look(state.at, [...current().el.querySelectorAll(".w")].find((part) => part.textContent.toLowerCase() === wanted).dataset.k);
     }
+    else if (show === "image") { state.playing = true; enlarge($(".picture"), $(".picture + figcaption").textContent); }
     else if (show === "settings") openSettings();
     else if (show === "away") { state.follow = false; state.playing = true; scrollTo(0, 0); }
     else state.playing = show !== "paused";
