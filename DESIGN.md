@@ -447,7 +447,7 @@ It shows the word or the whole expression, its pronunciation between slashes and
 Saved words are not marked in the text. For TalkBack each sentence has a "Look up a word" action, and the card has actions for the next and the previous word.
 
 ### Notice
-One at a time, in `voice` and `voice-ink`, across the top of the dock. What happened goes on the left and what can be done on the right; if there is only an action, it is centered. The end of the timer comes before the way back to a place, and that before the way back to the voice.
+One at a time, in `voice` and `voice-ink`, across the top of the dock. What happened goes on the left and what can be done on the right; if there is only an action, it is centered. The end of the timer comes before the way back to a place, and that before the way back to the voice. While the voice plays, the way back to it comes before the end of the timer, which is told again once the page is back.
 
 ### Top bar
 Library on the left; the chapter, the share heard and the minutes left in the center; settings on the right. On `ground`, with a line of `rule` below. It is there only while the voice is not leading.
