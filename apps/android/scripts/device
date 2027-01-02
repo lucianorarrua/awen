@@ -467,7 +467,8 @@ def resume_card():
     """Open the panel and return the play button of Android's resume card, or None if not drawn.
 
     After a restart Android has the card but often draws it cut off or not at all, whatever the
-    app does. Turning the screen off and on sometimes helps.
+    app does, or its panel never stops moving and cannot be read. Turning the screen off and on
+    sometimes helps.
     """
     wait_for("Android remembering the audio", resume_card_known, timeout=60)
     for attempt in range(3):
@@ -476,7 +477,10 @@ def resume_card():
             sleep_screen()
             wake_screen()
         open_panel()
-        nodes = dump_screen()
+        try:
+            nodes = dump_screen()
+        except Failure:
+            continue
         if find(nodes, TONE) is not None and (button := find(nodes, "Play", "content-desc")) is not None:
             return button
     return None
