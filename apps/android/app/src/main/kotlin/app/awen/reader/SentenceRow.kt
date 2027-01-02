@@ -330,7 +330,7 @@ private fun Original(
     val unnamed = unnamed()
     val spokenText = remember(sentence, row.reading.language, unnamed) {
         val read = sentence.read { it.description?.ifBlank { null } ?: unnamed(it) }
-        buildAnnotatedString { withStyle(inLanguage(row.reading.language)) { append(read) } }
+        said(read, row.reading.language)
     }
     val images = row.shown.images.size
     // Enter looks a word up, or without any shows the first image.
@@ -397,7 +397,7 @@ private fun Translation(
         lineHeight = with(LocalDensity.current) { size.toSp() } * 1.5294f,
     )
     BasicText(
-        remember(translation, language) { buildAnnotatedString { withStyle(inLanguage(language)) { append(translation) } } },
+        remember(translation, language) { said(translation, language) },
         Modifier
             .graphicsLayer {
                 alpha = share.floatValue

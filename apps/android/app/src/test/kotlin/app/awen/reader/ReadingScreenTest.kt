@@ -91,6 +91,7 @@ class ReadingScreenTest {
         After.Missing(missing),
         File("0.opus"),
         "es",
+        File(""),
     )
     private val beingSpoken = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Being spoken")
     private var library by mutableStateOf(emptyList<Reading>())

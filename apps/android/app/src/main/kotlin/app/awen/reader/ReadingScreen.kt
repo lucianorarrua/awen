@@ -183,8 +183,8 @@ internal sealed interface PageRow {
         val closesParagraph: Boolean,
         val first: Boolean,
         /** The one it is in, among those of its chapter, and how many images that has before it. */
-        val block: Int = 0,
-        val imagesBefore: Int = 0,
+        val block: Int,
+        val imagesBefore: Int,
     ) : PageRow {
         override val key get() = "${reading.id}/$number"
 
@@ -301,8 +301,8 @@ internal class Page(val chapters: List<Reading>) {
                 opensParagraph = i == 0 && opens,
                 closesParagraph = i == block.sentences.lastIndex && closes,
                 first = its == 0,
-                number,
-                images,
+                block = number,
+                imagesBefore = images,
             )
             images += sentence.images.size
         }
@@ -412,6 +412,7 @@ fun ReadingScreen(
     val currentLoad by rememberUpdatedState(load)
     // The version of the Library that the files of every chapter on the page are of.
     var filesOf by remember { mutableStateOf(version) }
+    val list = rememberLazyListState()
     LaunchedEffect(id, version) {
         val reading = id?.let { currentLoad(it) }
         if (reading == null) {
@@ -436,12 +437,15 @@ fun ReadingScreen(
         // The next one is there ahead of the voice, so that the page glides into it in time.
         val next = (reading.after as? After.Here)?.let { currentLoad(it.chapter.id) }
         show(now.followedBy(next, reading.id))
-        // An import moves the files of the chapters that were read before these too.
-        for (known in if (version == filesOf) emptyList() else chapters) {
-            if (known.id == reading.id || known.id == next?.id) continue
-            val its = currentLoad(known.id) ?: continue
-            val at = chapters.indexOfFirst { it.id == its.id }
-            if (at >= 0 && its.folder != chapters[at].folder && its.blocks == chapters[at].blocks) chapters = chapters.updating(at, its)
+        // An import moves the files of the chapters that were read before these too. The page cannot show one that it
+        // changed, whose files are gone, and starts after it.
+        if (version != filesOf) {
+            val before = chapters.takeWhile { it.id != reading.id }
+            val theirs = before.map { currentLoad(it.id) }
+            val gone = before.indices.lastOrNull { theirs[it]?.blocks != before[it].blocks }?.plus(1) ?: 0
+            val kept = (gone until before.size).fold(chapters.drop(gone)) { now, at -> now.updating(at - gone, theirs[at]!!) }
+            if (gone > 0) list.hold(Page(kept))
+            show(kept)
         }
         filesOf = version
     }
@@ -449,7 +453,7 @@ fun ReadingScreen(
     val reader = Reader(
         rememberSaveable { mutableStateOf(true) },
         rememberSaveable(stateSaver = OfferSaver) { mutableStateOf(null) },
-        rememberLazyListState(),
+        list,
         looking,
     )
     val context = LocalContext.current.applicationContext
@@ -468,6 +472,16 @@ fun ReadingScreen(
             }
         }
     }
+}
+
+/**
+ * To call before the page becomes [next], with other rows before those in sight, which stay where they are. By the last
+ * of them, since the title of a chapter has more room over it once it is the first.
+ */
+private fun LazyListState.hold(next: Page) {
+    val rows = next.rows.withIndex().associate { (at, row) -> row.key to at }
+    val row = layoutInfo.visibleItemsInfo.lastOrNull { it.key in rows }
+    requestScrollToItem(row?.let { rows[it.key] } ?: 0, row?.let { -it.offset } ?: 0)
 }
 
 /** What the reader did, which stays while the screen is off. */
@@ -686,7 +700,8 @@ private fun Following(
             IllustrationLook(start, end, (page - start - end).coerceAtLeast(1.dp), pageHeight / 2, size, large)
         }
         val tables = remember(page.opening) { IdentityHashMap<Block.Table, ShownTable>() }
-        val geometry = Geometry(list, page, layouts, { with(density) { pictures.sizeOf(it).height.toPx() } }, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, height)
+        fun tableOf(block: Block.Table) = tables.getOrPut(block) { ShownTable(block) }
+        val geometry = Geometry(list, page, layouts, { with(density) { pictures.sizeOf(it).height.toPx() } }, textTop, with(density) { 12.dp.toPx() }, with(density) { titleTop(follows = true).toPx() }, with(density) { size.toPx() * 1.5556f }, height)
         val currentGeometry by rememberUpdatedState(geometry)
 
         // What has to stay in sight is comfortable between highest() and lowest(). The settings leave little of the page and
@@ -1093,8 +1108,8 @@ private fun Following(
                                 pageWidth,
                             )
                             is PageRow.Formula -> FormulaRow(row, pictures, pageWidth)
-                            is PageRow.TableRows -> TableRow(row, tables.getOrPut(row.block) { ShownTable(row.block) }, pictures, pageWidth)
-                            is PageRow.TableEnd -> TableEnd(row, tables.getOrPut(row.block) { ShownTable(row.block) }, pictures, pageWidth)
+                            is PageRow.TableRows -> TableRow(row, tableOf(row.block), pictures, pageWidth)
+                            is PageRow.TableEnd -> TableEnd(row, tableOf(row.block), pictures, pageWidth)
                             is PageRow.Line -> {
                                 val index = row.index
                                 val now by remember(index) { derivedStateOf { spoken == index } }
@@ -1130,8 +1145,8 @@ private fun Following(
                                             val image = layouts[index]?.imageAt(at, near, row.shown)
                                             // The touch that stopped the page is not one to scroll it away.
                                             if (glided) reader.follow = true
-                                            // The nearest of both.
-                                            if (image != null && (word == null || image.second < word.second)) {
+                                            // The nearest of both. An image can be in the middle of a word.
+                                            if (image != null && (word == null || image.second <= word.second)) {
                                                 controls.enlarge(row.imagePlace(image.first), meant = false)
                                             } else {
                                                 controls.touch(index, word?.first)
@@ -1357,6 +1372,8 @@ private class Geometry(
     private val textTop: Int,
     private val gap: Float,
     private val roomAboveTitle: Float,
+    /** How tall a line of the words is. */
+    private val lineHeight: Float,
     private val screenHeight: Float,
 ) {
     private fun row(position: Int) = list.layoutInfo.visibleItemsInfo.find { it.index == position }
@@ -1370,6 +1387,18 @@ private class Geometry(
         val left = room - (spot.bottom - spot.top)
         val under = after(index, left)
         return if (under > 0 && under <= left) spot.copy(bottom = spot.bottom + under) else spot
+    }
+
+    /** What is between the title of a chapter and the second line of its first sentence. Without end when that is not known. */
+    private fun opening(first: PageRow.Line): Float {
+        val between = page.titles.getValue(first.reading.id) + 1 until page.lines[first.index]
+        val illustrations = between.sumOf { position ->
+            val row = page.rows[position]
+            val its = row(position)?.size?.toFloat()
+                ?: (row as? PageRow.Picture)?.block?.takeIf { it.caption == null }?.let { heightOf(it) + 2 * gap }
+            (its ?: Float.POSITIVE_INFINITY).toDouble()
+        }
+        return illustrations.toFloat() + textTop + 2 * lineHeight
     }
 
     /** How far down the formulas reach that come right after a sentence, captions aside, or anything over [most]. */
@@ -1399,8 +1428,9 @@ private class Geometry(
         val title = if (line.first && index > 0) row(page.titles.getValue(line.reading.id)) else null
         val from = title?.let { it.offset - origin + roomAboveTitle }
         val item = row(page.lines[index])
-            // Its title is in sight and it is not, so it ends at the end of the screen or further.
-            ?: return from?.let { Spot(it, maxOf(it, screenHeight)) }
+            // Its title is in sight and it is not, so it ends at the end of the screen or further. With so much between
+            // them that it would stay there when the title is where it goes, only its own row brings it in.
+            ?: return title?.takeIf { it.size - roomAboveTitle + opening(line) <= room }?.let { Spot(from!!, maxOf(from, screenHeight)) }
         val above = if (line.opensParagraph) gap else 0f
         val top = item.offset - origin + above
         val bottom = item.offset - origin + item.size - if (line.closesParagraph) gap else 0f

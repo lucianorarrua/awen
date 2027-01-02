@@ -103,7 +103,7 @@ class AdjustingTest {
         Sentence(at = it, text = "Sentence $it.", startMs = it * 2_000L, endMs = it * 2_000L + 2_000, translation = "Oración $it.")
     }
     private var reading =
-        Reading("awen:a/0", "One", "1-a", "A Book", "en", "woven", 80_000, listOf(Block.Text(sentences)), After.End, File("0.opus"), "es")
+        Reading("awen:a/0", "One", "1-a", "A Book", "en", "woven", 80_000, listOf(Block.Text(sentences)), After.End, File("0.opus"), "es", File(""))
 
     private fun show() {
         restoration.setContent {

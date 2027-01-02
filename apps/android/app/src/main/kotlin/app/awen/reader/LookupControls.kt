@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import app.awen.core.Lookup
 import app.awen.core.Span
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The voice of the chapter, as far as looking something up goes. */
@@ -40,6 +42,9 @@ internal class LookupControls(
 
     /** The picture that the focus has to go back to. */
     var focusToPicture by mutableStateOf<ImagePlace?>(null)
+
+    /** The wait before that, which ends if something else opens meanwhile. */
+    private var givingBack: Job? = null
 
     /** Goes up when the page has to go where the voice is, although the voice did not move. */
     var settles by mutableIntStateOf(0)
@@ -117,13 +122,19 @@ internal class LookupControls(
         state.imageTakesFocus = meant
     }
 
-    /** Takes it away, and gives the focus back to what it came from. */
+    /**
+     * Takes it away, and gives the focus back to what it came from. Nothing else was there for a screen reader, and
+     * Compose tells Android of a focus only on something it told of before.
+     */
     fun closeImage() {
         val place = state.enlarged ?: return
         state.enlarged = null
         if (state.imageTakesFocus) {
-            val sentence = page().sentenceOf(place)
-            if (sentence != null) focusTo = sentence else focusToPicture = place
+            givingBack = scope.launch {
+                delay(TOLD_MS)
+                val sentence = page().sentenceOf(place)
+                if (sentence != null) focusTo = sentence else focusToPicture = place
+            }
         }
         goOn()
     }
@@ -202,6 +213,7 @@ internal class LookupControls(
     }
 
     private fun hush() {
+        givingBack?.cancel()
         state.begin(voice.speaks(), voice.positionMs())
         if (voice.speaks()) voice.pause()
     }

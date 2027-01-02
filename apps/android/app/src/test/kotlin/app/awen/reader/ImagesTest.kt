@@ -89,12 +89,55 @@ class ImagesTest {
     }
 
     @Test
-    fun `a photograph keeps its colors in the light and is dimmed in the dark`() {
-        val white = file(4, 4) { _, _ -> Color.WHITE }
+    fun `a drawing on a dark ground keeps it in the dark, and its colors can be seen there`() {
+        val colors = listOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFF8000, 0xFFFFFF)
+        val screen = file(40, 20) { x, y -> if (y == 10 && x < colors.size) Color.BLACK or colors[x] else Color.BLACK }
+        val woodcut = file(40, 20) { x, _ -> if (x < 4) Color.TRANSPARENT else Color.BLACK }
+        for (palette in palettes) {
+            val drawing = Coloring.Drawing(palette.ground.toArgb(), palette.ink.toArgb())
+            fun opened(file: File) = openImage(file, 40, 20, drawing)!!.bitmap.asAndroidBitmap()
+            assertEquals(if (palette.isDark) drawing.ground else drawing.ink, opened(screen)[20, 2])
+            assertEquals("the page is its ground", drawing.ink, opened(woodcut)[20, 2])
+            if (!palette.isDark) continue
+            assertEquals(drawing.ink, opened(screen)[7, 10])
+            for (x in colors.indices) assertTrue("${colors[x].toString(16)} on $palette", contrast(opened(screen)[x, 10], drawing.ground) >= 3)
+        }
+    }
 
-        assertEquals(Color.WHITE, openImage(white, 4, 4, Coloring.Plain)!!.bitmap.asAndroidBitmap()[1, 1])
-        // A quarter of the light there is, which is 64 of 255.
-        assertTrue(abs(Color.red(openImage(white, 4, 4, Coloring.Dimmed)!!.bitmap.asAndroidBitmap()[1, 1]) - 64) <= 1)
+    private val photograph = SentenceImage(0, "x.jpg", 4, 4)
+
+    @Test
+    fun `a photograph keeps its colors in the light and is dimmed in the dark`() {
+        val light = file(4, 4) { _, _ -> Color.WHITE }
+        val dark = file(4, 4) { _, _ -> Color.rgb(40, 40, 40) }
+        fun red(file: File, coloring: Coloring) = Color.red(openImage(file, 4, 4, coloring)!!.bitmap.asAndroidBitmap()[1, 1])
+
+        for (palette in palettes) {
+            val onPage = photograph.coloring(palette)
+            val whole = photograph.coloring(palette, enlarged = true)
+            assertEquals(if (palette.isDark) 117 else 255, red(light, onPage))
+            assertEquals(if (palette.isDark) 166 else 255, red(light, whole))
+            assertEquals(if (palette.isDark) 26 else 40, red(dark, onPage))
+        }
+    }
+
+    @Test
+    fun `what is written on a light figure can be read in the dark`() {
+        val chart = file(20, 20) { x, _ -> if (x == 3) Color.BLACK else Color.WHITE }
+        for (palette in palettes) {
+            val its = openImage(chart, 20, 20, photograph.coloring(palette))!!.bitmap.asAndroidBitmap()
+            assertTrue("on $palette", contrast(its[3, 3], its[10, 10]) >= 4.5)
+        }
+    }
+
+    @Test
+    fun `an image larger than any that can be right is not decoded whole`() {
+        assertEquals(1, sampleOf(4096, 4096, 4096, 4096))
+        assertEquals(2, sampleOf(8000, 8000, 4096, 4096))
+        assertEquals(4, sampleOf(8000, 8000, 2000, 2000))
+        // Of another shape than it said.
+        assertEquals(2, sampleOf(20_000, 1_000, 700, 700))
+        assertEquals(16, sampleOf(60_000, 60_000, 60_000, 60_000))
     }
 
     @Test

@@ -38,14 +38,17 @@ data class Lookup(
     val sentence: Boolean,
 )
 
+/** Where each code point starts, which is what the package counts in, and the length at the end. */
+internal fun String.codePointOffsets() = IntArray(codePointCount(0, length) + 1).also { offsets ->
+    for (i in 1..offsets.lastIndex) offsets[i] = offsetByCodePoints(offsets[i - 1], 1)
+}
+
 /** What can be looked up in a sentence, worked out once for all its words. */
 class Lookups(sentence: Sentence) {
     private val text = sentence.text
 
     /** The offset in [text] of each code point, and its length at the end. */
-    private val offsets: IntArray = IntArray(text.codePointCount(0, text.length) + 1).also { offsets ->
-        for (i in 1..offsets.lastIndex) offsets[i] = text.offsetByCodePoints(offsets[i - 1], 1)
-    }
+    private val offsets = text.codePointOffsets()
 
     /** In the order of their first words. Words with nothing to offer are in none. */
     val all: List<Lookup>
@@ -78,9 +81,6 @@ class Lookups(sentence: Sentence) {
 
     fun find(words: List<Span>): Lookup? = all.find { it.words == words }
 
-    /** From code points, which the package counts in, to an offset in the text. */
-    fun offset(codePoint: Int): Int = offsets[codePoint.coerceIn(offsets.indices)]
-
     private fun lookup(sentence: Sentence, indexes: List<Int>, entry: WordTranslation?): Lookup? {
         val spans = indexes.map { index ->
             // A damaged package can place a word outside the text.
@@ -103,7 +103,7 @@ class Lookups(sentence: Sentence) {
         val hear = times(indexes.map { sentence.words[it] })
         val offersSentence = entry == null && sentence.translation != null
         if (entry == null && hear == null && !offersSentence) return null
-        val written = parts.joinToString(" … ") { text.substring(offset(it.from), offset(it.to)) }
+        val written = parts.joinToString(" … ") { text.substring(offsets[it.from], offsets[it.to]) }
         return Lookup(spans, parts, written, meaning, hear, offersSentence)
     }
 

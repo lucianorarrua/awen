@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -494,18 +495,30 @@ class IllustrationsScreenTest {
         assertTrue(near(ink, pixels().at(x, y)))
     }
 
-    @Test
-    fun `an import moves the files of a chapter that was read before, too`() {
-        val two = Chapter("awen:a/10", 10, "Two", 200_000, File("/10.opus"), ChapterState.UNHEARD, 0)
-        show(text(sentence(0)), figure)
+    private val two = Chapter("awen:a/10", 10, "Two", 200_000, File("/10.opus"), ChapterState.UNHEARD, 0)
+
+    /** Shows [first], and then has the voice go on to [second]. */
+    private fun goOnTo(vararg second: Block, first: List<Block>, last: Int = 0) {
+        player.position = 2_000L * last + 100
+        show(*first.toTypedArray())
         compose.runOnIdle {
             shown = shown!!.copy(after = After.Here(two))
-            other = reading(text(sentence(10, "The second chapter."))).copy(id = two.id, title = "Two")
+            other = reading(*second).copy(id = two.id, title = "Two")
             version++
         }
         settle()
-        compose.runOnIdle { player.change { id = two.id } }
+        compose.runOnIdle {
+            player.change {
+                id = two.id
+                position = 0
+            }
+        }
         settle()
+    }
+
+    @Test
+    fun `an import moves the files of a chapter that was read before, too`() {
+        goOnTo(text(sentence(10, "The second chapter.")), first = listOf(text(sentence(0)), figure))
         val moved = folder.newFolder("moved")
         draw("figure.png", 600, 300, moved)
         folder.root.listFiles()!!.filter { it.isFile }.forEach { it.delete() }
@@ -521,6 +534,135 @@ class IllustrationsScreenTest {
 
         val (x, y) = bounds("A wide pool. The pool").middle()
         assertTrue(near(ink, pixels().at(x, y)))
+    }
+
+    private val long = Array(30) { sentence(10 + it) }
+
+    @Test
+    fun `a chapter read before that an import changed leaves the page, which stays where it is`() {
+        goOnTo(text(*long), first = listOf(text(sentence(0)), figure))
+        player.position = 2_000L * 30 + 100
+        settle()
+        val before = bounds("Sentence 30.")
+
+        compose.runOnIdle {
+            shown = shown!!.copy(blocks = listOf(text(sentence(0, "Another one.")), figure))
+            version++
+        }
+        settle()
+
+        assertEquals(before.top.value, bounds("Sentence 30.").top.value, 1f)
+        compose.onRoot().performTouchInput { click(Offset(70.dp.toPx(), (before.top + 26.dp).toPx())) }
+        settle()
+        compose.onNode(hasText("Sentence: algo")).assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        settle()
+        compose.onNode(hasText("Two") and isHeading()).assertIsDisplayed()
+        compose.onNode(hasText("Sentence 10.")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an image closes when its chapter leaves the page`() {
+        player.playing = true
+        goOnTo(text(*long), first = listOf(text(sentence(0)), figure))
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("A wide pool. The pool"))
+        settle()
+        enlarge()
+        assertTrue(isEnlarged())
+
+        compose.runOnIdle {
+            shown = null
+            version++
+        }
+        settle()
+
+        assertFalse(isEnlarged())
+        compose.onNode(hasText("Two") and isHeading()).assertIsDisplayed()
+    }
+
+    /** The voice goes from the last sentence of a chapter into one that starts with these, and then its text. */
+    private fun goInto(vararg opening: Block): DpRect {
+        player.playing = true
+        goOnTo(*opening, text(*long), first = listOf(text(*Array(20) { sentence(it) })), last = 19)
+        return bounds("Sentence 10.")
+    }
+
+    private fun assertInSight(its: DpRect) = assertTrue("$its", its.top > 60.dp && its.bottom < 640.dp)
+
+    @Test
+    fun `the first sentence of a chapter comes into view from behind a tall picture`() =
+        assertInSight(goInto(figure.copy(width = 600, height = 900)))
+
+    @Test
+    fun `the first sentence of a chapter comes into view from behind a table`() =
+        assertInSight(goInto(Block.Table(List(30) { cells("Depth", "$it inches") })))
+
+    @Test
+    fun `the first sentence of a chapter comes into view from behind several pictures`() =
+        assertInSight(goInto(figure, figure, formula))
+
+    @Test
+    fun `a small picture that opens a chapter comes in with its title`() {
+        assertInSight(goInto(figure.copy(width = 300, height = 60)))
+        compose.onNode(hasText("Two") and isHeading()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an image inside a word can be touched`() {
+        show(text(sentence(0, "kilogram", root.copy(offset = 4))), text(sentence(1)))
+        val its = bounds("kilo the root of two gram")
+        val y = ((its.top + 12.dp + 15.dp).value * 2).toInt()
+        val screen = pixels()
+        val solid = (0 until 720).filter { x -> (y - 12..y + 4).all { near(ink, screen[x, it]) } }
+
+        compose.onRoot().performTouchInput { click(Offset(solid.average().toFloat(), y.toFloat())) }
+        settle()
+
+        assertTrue(isEnlarged())
+    }
+
+    @Test
+    fun `a screen reader says a caption and a formula in the language of the Book`() {
+        val note = Block.Formula("x2 = 9", caption = "Squared")
+        show(text(sentence(0)), note, Block.Table(listOf(cells("Mouse", "4 inches")), caption = "Depths"), text(sentence(1)))
+
+        for (says in listOf("x2 = 9. Squared", "Depths")) {
+            val its = compose.onNode(hasText(says)).fetchSemanticsNode().config[SemanticsProperties.Text].single()
+            assertEquals(says, "en", its.spanStyles.single { it.start == 0 && it.end == says.length }.item.localeList!!.single().language)
+        }
+    }
+
+    @Test
+    fun `a screen reader hears that an image cannot be shown, and is not offered to zoom it`() {
+        exploreByTouch()
+        show(text(sentence(0)), figure.copy(image = "gone.png"), text(sentence(1)))
+        val cannot = hasText("A wide pool. The pool") and hasStateDescription("This image cannot be shown")
+
+        compose.onNode(cannot).performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+
+        assertTrue(isEnlarged())
+        assertFalse(SemanticsActions.CustomActions in compose.onNode(cannot).fetchSemanticsNode().config)
+    }
+
+    @Test
+    fun `the focus goes back once Android knows again of what was under the image`() {
+        exploreByTouch()
+        show(text(sentence(0)), figure, text(sentence(1, "This is , so.", root)))
+        val picture = compose.onNode(hasText("A wide pool. The pool"))
+        fun focused() = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().size
+        picture.performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(100)
+        assertFalse(isEnlarged())
+        assertEquals(0, focused())
+        compose.mainClock.autoAdvance = true
+        settle()
+
+        picture.assertIsFocused()
     }
 
     @Test

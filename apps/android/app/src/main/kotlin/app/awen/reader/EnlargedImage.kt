@@ -63,6 +63,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -247,8 +248,9 @@ internal fun EnlargedImage(
 private fun Whole(image: Image, reading: Reading, zoom: Zoom, modifier: Modifier) {
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
-    val says = nameOf(image, reading.language, (image as? Block.Picture)?.let { its -> its.caption?.let { readOf(it, its.captionScripts) } })
-    val times = stringResource(R.string.zoom_value, BigDecimal(zoom.scale.toDouble()).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString())
+    val caption = remember(image) { (image as? Block.Picture)?.let { its -> its.caption?.let { readOf(it, its.captionScripts) } } }
+    val says = nameOf(image, reading.language, caption)
+    val resources = LocalResources.current
     val zoomIn = stringResource(R.string.zoom_in)
     val zoomOut = stringResource(R.string.zoom_out)
     val source = remember { MutableInteractionSource() }
@@ -260,7 +262,7 @@ private fun Whole(image: Image, reading: Reading, zoom: Zoom, modifier: Modifier
         focus.requestFocus()
     }
     val images = LocalImages.current
-    val coloring = image.coloring(palette)
+    val coloring = image.coloring(palette, enlarged = true)
     val file = File(reading.folder, image.image)
     val pixels by produceState<Pixels>(Pixels.Waiting, file, coloring) {
         // Only one is open like this, and it can be as large as all the others together.
@@ -273,9 +275,15 @@ private fun Whole(image: Image, reading: Reading, zoom: Zoom, modifier: Modifier
             .clearAndSetSemantics {
                 text = says
                 role = Role.Image
-                stateDescription = times
                 focused = isFocused
                 requestFocus { focus.requestFocus() }
+                if (pixels is Pixels.Unreadable) {
+                    stateDescription = resources.getString(R.string.image_unreadable)
+                    return@clearAndSetSemantics
+                }
+                // Read here, so that a zoom only draws again and lays nothing out.
+                val times = BigDecimal(zoom.scale.toDouble()).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+                stateDescription = resources.getString(R.string.zoom_value, times)
                 customActions = listOfNotNull(
                     CustomAccessibilityAction(zoomIn) { scope.launch { zoom.step(STEP) }; true }.takeIf { zoom.scale < Zoom.MOST },
                     CustomAccessibilityAction(zoomOut) { scope.launch { zoom.step(1 / STEP) }; true }.takeIf { !zoom.fitted },

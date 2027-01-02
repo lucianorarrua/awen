@@ -35,16 +35,17 @@ internal sealed interface Coloring {
     /** A drawing among the words, of which only its darkness is left, to be painted as the letters are. */
     data object Mask : Coloring
 
-    /** A photograph in the dark, which cannot be a bright area. */
-    data object Dimmed : Coloring
+    /** A photograph or a chart in the dark, which cannot be a bright area. It keeps at [least] this part of its light. */
+    data class Dimmed(val least: Float) : Coloring
 
     /** A photograph as it is. */
     data object Plain : Coloring
 }
 
-internal fun Image.coloring(palette: Palette): Coloring = when {
+/** What it says can be read on the page too, and better once it is [enlarged]. */
+internal fun Image.coloring(palette: Palette, enlarged: Boolean = false): Coloring = when {
     drawing -> Coloring.Drawing(palette.ground.toArgb(), palette.ink.toArgb())
-    palette.isDark -> Coloring.Dimmed
+    palette.isDark -> Coloring.Dimmed(if (enlarged) MAX_DIM else LEAST_DIM)
     else -> Coloring.Plain
 }
 
@@ -137,6 +138,16 @@ internal fun pixelsOf(file: File, size: Size, coloring: Coloring): State<Pixels>
     return produceState(first, images, file, size, coloring) { value = images.open(file, size, coloring) }
 }
 
+/**
+ * How many times smaller to read an image of [wide] by [high] that is drawn as [width] by [height]. The sides can be in
+ * another proportion than what the package says, and it is drawn in that one. More times when it could not be held.
+ */
+internal fun sampleOf(wide: Int, high: Int, width: Int, height: Int): Int {
+    var times = Integer.highestOneBit(minOf(wide / width, high / height).coerceAtLeast(1))
+    while ((wide / times).toLong() * (high / times) > MOST_PIXELS) times *= 2
+    return times
+}
+
 /** Null when it cannot be. It is at most [width] by [height]. */
 internal fun openImage(file: File, width: Int, height: Int, coloring: Coloring): Pixels.Here? = try {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -145,30 +156,32 @@ internal fun openImage(file: File, width: Int, height: Int, coloring: Coloring):
     if (wide <= 0 || high <= 0) {
         null
     } else {
-        // The sides can be in another proportion than what the package says, and it is drawn in that one.
-        val times = minOf(wide / width, high / height).coerceAtLeast(1)
-        options.inSampleSize = Integer.highestOneBit(times)
+        options.inSampleSize = sampleOf(wide, high, width, height)
         options.inJustDecodeBounds = false
+        // Its colors can then be changed where they are, without a copy as large as it is.
+        options.inMutable = coloring != Coloring.Plain
         BitmapFactory.decodeFile(file.path, options)
             ?.let { if (it.width > width || it.height > height) it.scale(minOf(it.width, width), minOf(it.height, height)) else it }
-            ?.let { Pixels.Here(color(it, coloring).asImageBitmap(), Size(wide.toFloat(), high.toFloat())) }
+            ?.let { color(it, coloring) }
+            ?.let { Pixels.Here(it.asImageBitmap(), Size(wide.toFloat(), high.toFloat())) }
     }
 } catch (_: OutOfMemoryError) {
     null
 }
 
-private fun color(image: Bitmap, coloring: Coloring): Bitmap {
+/** Null when there is no room for a copy of it. */
+private fun color(image: Bitmap, coloring: Coloring): Bitmap? {
     if (coloring == Coloring.Plain) return image
     val change = when (coloring) {
-        is Coloring.Drawing -> inkOf(coloring.ground, coloring.ink)
+        is Coloring.Drawing -> inkOf(coloring.ground, coloring.ink, lit = coloring.isDark && image.isDark())
         Coloring.Mask -> Recolor { pixel -> ((pixel ushr 24) * (1 - lightness(pixel))).roundToInt() shl 24 }
-        else -> {
-            val factor = dimOf(image, 0, 0, image.width, image.height)
+        is Coloring.Dimmed -> {
+            val factor = dimOf(image, 0, 0, image.width, image.height).coerceAtLeast(coloring.least)
             val dimmed = IntArray(256) { (it * factor).roundToInt() }
             Recolor { pixel -> argb(pixel ushr 24, dimmed[pixel shr 16 and 255], dimmed[pixel shr 8 and 255], dimmed[pixel and 255]) }
         }
     }
-    val result = if (image.isMutable && image.config == Bitmap.Config.ARGB_8888) image else image.copy(Bitmap.Config.ARGB_8888, true)
+    val result = if (image.isMutable && image.config == Bitmap.Config.ARGB_8888) image else image.copy(Bitmap.Config.ARGB_8888, true) ?: return null
     result.setHasAlpha(true)
     // Row by row, so that a large image does not take its size twice more.
     val row = IntArray(result.width)
@@ -178,6 +191,24 @@ private fun color(image: Bitmap, coloring: Coloring): Bitmap {
         result.setPixels(row, 0, row.size, 0, y, row.size, 1)
     }
     return result
+}
+
+private val Coloring.Drawing.isDark get() = lightness(ground) < lightness(ink)
+
+/** Whether its own ground is dark, as in the picture of a terminal. What can be seen through has that of the page. */
+private fun Bitmap.isDark(): Boolean {
+    val row = IntArray(width)
+    var light = 0.0
+    var opaque = 0L
+    for (y in 0 until height) {
+        getPixels(row, 0, width, 0, y, width, 1)
+        for (pixel in row) {
+            light += lightness(pixel)
+            opaque += pixel ushr 24
+        }
+    }
+    val pixels = width.toLong() * height
+    return opaque > 255 * 0.98 * pixels && light < pixels / 2
 }
 
 /** Gives each pixel another color. */
@@ -192,15 +223,18 @@ private fun lightness(pixel: Int) =
 /**
  * What a pixel of a drawing becomes on a page with this [ground] and [ink]: black is the ink, white is the ground, and a
  * color keeps part of what makes it one. Its smallest channel counts three times, or a light color could not be told
- * from the ground.
+ * from the ground. In one that is [lit], white is the ink and black the ground, and the largest channel is what counts.
  */
-internal fun inkOf(ground: Int, ink: Int): Recolor {
-    val from = IntArray(3) { ink shr (16 - 8 * it) and 255 }
-    val to = IntArray(3) { ground shr (16 - 8 * it) and 255 }
+internal fun inkOf(ground: Int, ink: Int, lit: Boolean = false): Recolor {
+    val from = IntArray(3) { (if (lit) ground else ink) shr (16 - 8 * it) and 255 }
+    val to = IntArray(3) { (if (lit) ink else ground) shr (16 - 8 * it) and 255 }
     return Recolor { pixel ->
         val light = lightness(pixel)
-        val least = minOf(pixel shr 16 and 255, pixel shr 8 and 255, pixel and 255) / 255f
-        val place = (light + 3 * least) / 4
+        val red = pixel shr 16 and 255
+        val green = pixel shr 8 and 255
+        val blue = pixel and 255
+        val counts = if (lit) maxOf(red, green, blue) else minOf(red, green, blue)
+        val place = (light + 3 * counts / 255f) / 4
         fun channel(i: Int): Int {
             val own = (pixel shr (16 - 8 * i) and 255) / 255f
             return (from[i] + (to[i] - from[i]) * place + 255 * KEPT_COLOR * (own - light)).roundToInt().coerceIn(0, 255)
@@ -215,6 +249,12 @@ private const val KEPT_COLOR = 0.4f
 
 /** The side of an image beyond which its package cannot be right. */
 private const val MAX_SIDE = 20_000
+
+/** What is read of an image at most, which is the largest that the pipeline packs. */
+private const val MOST_PIXELS = 4096L * 4096
+
+/** What is left of a light figure in the dark at least: black on its white is then 4.56 to 1. */
+private const val LEAST_DIM = 0.46f
 
 /** How tall an image in a sentence is when nothing says it, and at most, in em. A line is 1.5556. */
 private const val TALL_EM = 1.2f

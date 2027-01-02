@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.requestFocus
 import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -51,7 +52,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import app.awen.core.Block
 import app.awen.core.Image
 import app.awen.core.Script
 import app.awen.core.ShownScript
@@ -113,6 +113,7 @@ internal fun PictureRow(
     val focus = remember { FocusRequester() }
     LaunchedEffect(takesFocus) { if (takesFocus) focus.requestFocus() }
     val enlarge = stringResource(R.string.enlarge)
+    val unreadable = stringResource(R.string.image_unreadable)
     val around = row.around(caption = picture.caption != null)
     Column(modifier.padding(start = look.start, end = look.end), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -121,6 +122,7 @@ internal fun PictureRow(
                 .clearAndSetSemantics {
                     text = says
                     role = Role.Image
+                    if (pixels is Pixels.Unreadable) stateDescription = unreadable
                     focused = isFocused
                     requestFocus { focus.requestFocus() }
                     onClick(enlarge) { current.touch(false); true }
@@ -139,7 +141,7 @@ internal fun PictureRow(
             if (pixels is Pixels.Unreadable) {
                 // Its room stays, so that nothing moves.
                 Box(Modifier.defaultMinSize(size.width, size.height), contentAlignment = Alignment.Center) {
-                    BasicText(stringResource(R.string.image_unreadable), style = captionStyle(look, null).copy(textAlign = TextAlign.Center))
+                    BasicText(unreadable, style = captionStyle(look, null).copy(textAlign = TextAlign.Center))
                 }
             } else {
                 Box(Modifier.size(size).drawBehind { (pixels as? Pixels.Here)?.let { image(it.bitmap, it.within(this.size.toRect(), picture)) } })
@@ -156,7 +158,7 @@ internal fun FormulaRow(row: PageRow.Formula, look: IllustrationLook, modifier: 
     val style = readingStyle(look.size, look.large, null).copy(color = LocalPalette.current.ink, textAlign = TextAlign.Center)
     val says = listOfNotNull(readOf(formula.text, formula.scripts), formula.caption?.let { readOf(it, formula.captionScripts) }).joinToString(". ")
     Column(
-        modifier.clearAndSetSemantics { text = AnnotatedString(says) }.padding(start = look.start, end = look.end),
+        modifier.clearAndSetSemantics { text = said(says, row.reading.language) }.padding(start = look.start, end = look.end),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BasicText(
@@ -187,7 +189,7 @@ internal fun Caption(
     if (caption == null) return
     BasicText(
         remember(caption, scripts) { scripted(caption, scripts) },
-        Modifier.clearAndSetSemantics { if (!silent) text = AnnotatedString(readOf(caption, scripts)) }
+        Modifier.clearAndSetSemantics { if (!silent) text = said(readOf(caption, scripts), language) }
             .fillMaxWidth().padding(top = 8.dp, bottom = if (closes) AROUND else 0.dp),
         captionStyle(look, language).copy(textAlign = if (centered) TextAlign.Center else TextAlign.Start),
     )
@@ -206,7 +208,7 @@ internal fun nameOf(image: Image, language: String?, caption: String? = null): A
     val unnamed = unnamed()
     return remember(image, caption, language, unnamed) {
         val its = listOfNotNull(image.description?.ifBlank { null }, caption).joinToString(". ")
-        if (its.isEmpty()) AnnotatedString(unnamed(image)) else buildAnnotatedString { withStyle(inLanguage(language)) { append(its) } }
+        if (its.isEmpty()) AnnotatedString(unnamed(image)) else said(its, language)
     }
 }
 

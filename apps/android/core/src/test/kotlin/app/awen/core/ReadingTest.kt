@@ -182,12 +182,10 @@ class ReadingTest {
 
     @Test
     fun `a word that a damaged package places outside the text is not there`() {
-        val words = listOf(Word(-5, 2), Word(900, 950, 0, 100))
+        val words = listOf(Word(-5, 2), Word(900, 950, 0, 100), Word(4, 950))
         val lookups = Lookups(Sentence(0, "A 🐇 ran", 0, 1_000, words, "Corrió."))
 
-        assertEquals(listOf("A "), lookups.all.map { it.text })
-        assertEquals(8, lookups.offset(900))
-        assertEquals(4, lookups.offset(3))
+        assertEquals(listOf("A ", "ran"), lookups.all.map { it.text })
     }
 
     @TestFactory

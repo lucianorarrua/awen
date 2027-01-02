@@ -412,18 +412,20 @@ No frame, no panel and no icon: an image is ink on the page. None is taller than
 
 - **Figure:** as wide as the page lets it, but never larger than one of its pixels for each dp.
 - **Formula between paragraphs:** centered, at the size its em says, so that it grows with the text. It shrinks only to fit.
-- **Inside a sentence:** at the size its em says, and at most 1.5em tall; 1.2em when nothing says it. Its middle is at the middle of the small letters, 0.26em over the baseline. It is painted in `ink`, in `voice-ink` on the spoken block, and with the word patch it turns over as the letters do. In Compose the text only leaves it room, and it is drawn after the words.
+- **Inside a sentence:** at the size its em says, and at most 1.5em tall; 1.2em when nothing says it. Its middle is at the middle of the small letters, 0.26em over the baseline. A drawing is painted in `ink`, in `voice-ink` on the spoken block, and with the word patch it turns over as the letters do. Any other image keeps the colors of a photograph, on the spoken block too. In Compose the text only leaves it room, and it is drawn after the words.
 
-A size that is missing or absurd counts as 4 by 3. Until an image is open its room is empty. One that cannot be opened says "This image cannot be shown" in its room, in the type of a caption; inside a sentence it is a box of 1dp.
+A size that is missing, or with a side under 1 or over 20,000 pixels, counts as 4 by 3. Until an image is open its room is empty. One that cannot be opened says "This image cannot be shown" in its room, in the type of a caption; inside a sentence it is a box of 1dp.
 
 **The Ink Of The Page Rule.** A drawing takes the colors of the page in both themes: as the Book has it, black ink cannot be read in the dark, and a light blue line is lost on a colored page in the light. For each pixel, in sRGB from 0 to 1:
 
 1. **light** = 0.2126 R + 0.7152 G + 0.0722 B, and **place** = (light + 3 × the smallest of R, G and B) / 4.
 2. Each channel = ink + (ground − ink) × place + 0.4 × (channel − light), kept between 0 and 1. The transparency stays as it is.
 
-Black ends as `ink`, white as `ground`, and a strong color keeps a hint of itself at 3:1 or more, which `contrast.mjs` checks. A pale color stays pale. Inside a sentence there is no room for colors: only how dark each pixel is counts.
+Black ends as `ink`, white as `ground`, and a strong color keeps a hint of itself at 3:1 or more, which `contrast.mjs` checks. A pale color stays pale. Inside a sentence a drawing has no room for colors: only how dark each pixel is counts.
 
-A photograph is as it is in the light. In the dark it is dimmed by the formula of the [covers](#cover), over all of it and counting each pixel by how opaque it is.
+One exception, for a drawing that brings its own dark ground, such as the picture of a terminal: in a dark Palette it stays dark, or the page would shine where the Book does not. It is one that is opaque (98% of its alpha or more) with a mean light under 0.5. There `ink` and `ground` change places in step 2, and the largest channel counts in step 1 instead of the smallest: black ends as `ground` and white as `ink`. In the light it follows the rule, where black is `ink`, and is dark too.
+
+An image that is not a drawing is as it is in the light: a photograph, but also a chart with filled areas or a shaded diagram. In the dark it is dimmed by the factor of the [covers](#cover), over all of it and counting each pixel by how opaque it is, but never under 0.46 on the page, and by 0.65 when it is enlarged. A cover is recognized and a chart is read: with 0.46, black on its white is still 4.56:1, and with 0.65 it is 8.6:1. A white figure ends as light as `#757575`, the only area of the page that is lighter than a cover at night.
 
 ### Tables
 Rows with a 1dp `rule` between them and no other line, 8dp above and below each cell and 12dp between columns. A column is as wide as its longest cell up to 60% of the page, and wraps beyond that; the widest columns get narrower when that alone makes the table fit, but not under a third of the page. A table wider than the page moves sideways as one, and 4dp under it a line 4dp tall shows the part in sight, `quiet` over `rule`. No edge fades.

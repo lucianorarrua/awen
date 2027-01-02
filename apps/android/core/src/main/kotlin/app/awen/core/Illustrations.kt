@@ -223,11 +223,9 @@ private fun Script.shown(length: Int, start: (Int) -> Int, end: (Int) -> Int): S
 /** The pieces of a [text] that are raised or lowered, by their offsets in it, each moved by [to]. */
 fun List<Script>.shownIn(text: String, to: (Int) -> Int = { it }): List<ShownScript> {
     if (isEmpty()) return emptyList()
-    val length = text.codePointCount(0, text.length)
-    val offsets = IntArray(length + 1)
-    for (point in 1..length) offsets[point] = text.offsetByCodePoints(offsets[point - 1], 1)
+    val offsets = text.codePointOffsets()
     fun offset(point: Int) = to(offsets[point])
-    return mapNotNull { it.shown(length, ::offset, ::offset) }
+    return mapNotNull { it.shown(offsets.lastIndex, ::offset, ::offset) }
 }
 
 /** What a screen reader says of a sentence, with [nameOf] each image in its place. */

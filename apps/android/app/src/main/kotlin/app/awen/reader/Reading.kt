@@ -27,7 +27,7 @@ data class Reading(
     /** That of its Contextual Translations. */
     val translationLanguage: String?,
     /** Where the paths of its images start. Each import has another one. */
-    val folder: File = File(""),
+    val folder: File,
 ) {
     /** The sentences of each block of text. */
     val paragraphs: List<List<Sentence>> by lazy { blocks.paragraphs() }
