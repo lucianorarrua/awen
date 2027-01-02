@@ -77,7 +77,7 @@ class ReadingScreenTest {
 
     private val player = FakePlayer()
     private var current by mutableStateOf<Player?>(player)
-    private val missing = Chapter("awen:a/90", 90, "The Pool of Tears", null, null, ChapterState.MISSING, 0)
+    private val missing = Chapter("awen:a/90", 90, "The Pool of Tears", null, null, ChapterState.UNHEARD, 0)
     private val reading = Reading(
         "awen:a/0",
         "Down the Rabbit-Hole",

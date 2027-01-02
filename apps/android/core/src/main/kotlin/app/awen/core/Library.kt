@@ -28,8 +28,10 @@ data class Book(
     val edition: Int? = null,
     /** What the brightness of its cover is multiplied by in the dark. Null when it is not known. */
     val coverDim: Float? = null,
+    /** The space it takes on the phone. */
+    val bytes: Long = 0,
 ) {
-    val chaptersHere: Int get() = chapters.count { it.audio != null }
+    val chaptersHere: Int get() = chapters.count { it.here }
 
     /** Whether its last chapter was heard to the end. */
     val finished: Boolean get() = chapters.lastOrNull()?.state == ChapterState.HEARD
@@ -42,15 +44,42 @@ data class Book(
      */
     fun next(): Next? {
         val current = chapters.find { it.state == ChapterState.CURRENT }
-        if (current != null) return Next.Here(current, current.positionMs)
+        if (current != null) return if (current.here) Next.Here(current, current.positionMs) else Next.Missing(current)
         val heard = chapters.indexOfLast { it.state == ChapterState.HEARD }
-        if (heard < 0 || finished) return chapters.firstOrNull { it.audio != null }?.let { Next.Here(it, 0) }
+        if (heard < 0 || finished) return chapters.firstOrNull { it.here }?.let { Next.Here(it, 0) }
         return when (val after = after(chapters[heard].start)) {
             is After.Here -> Next.Here(after.chapter, 0)
             is After.Missing -> Next.Missing(after.chapter)
             After.End -> null
         }
     }
+
+    /**
+     * What is deleted when the chapter that starts at [start] is, or with null the whole Book. A Book is never left
+     * without chapters, so the last one on the phone is the whole Book. Null for a chapter that is not on the phone.
+     */
+    fun deletion(start: Int?): Deletion? {
+        val chapter = chapters.find { it.start == start && it.here }
+        if (chapter == null && start != null) return null
+        if (chapter == null || chaptersHere == 1) return Deletion(this, null, bytes, read)
+        // The chapters before the one of the place count as heard, so it is the last that is not unheard.
+        val placed = chapters.lastOrNull { it.state != ChapterState.UNHEARD }
+        return Deletion(this, chapter, chapter.bytes, keepsPlace = chapter == placed)
+    }
+}
+
+/** What is asked before it is deleted from the phone. */
+data class Deletion(
+    val book: Book,
+    /** Null for the whole Book. */
+    val chapter: Chapter?,
+    /** The space it frees. */
+    val bytes: Long,
+    /** Whether it holds a reading position, which is kept. */
+    val keepsPlace: Boolean,
+) {
+    /** The chapters that go, by their [Chapter.id]. */
+    val ids: Set<String> = (if (chapter != null) listOf(chapter) else book.chapters.filter { it.here }).map { it.id }.toSet()
 }
 
 sealed interface Next {
@@ -58,7 +87,7 @@ sealed interface Next {
 
     data class Here(override val chapter: Chapter, val positionMs: Long) : Next
 
-    /** A chapter that is not on the phone is never skipped over. */
+    /** A chapter that is not on the phone is never skipped over. It is the current one when it was deleted before its end. */
     data class Missing(override val chapter: Chapter) : Next
 }
 
@@ -71,13 +100,18 @@ data class Chapter(
     val durationMs: Long?,
     val audio: File?,
     val state: ChapterState,
-    /** The place reached in the current chapter, and 0 in any other. */
+    /** The place reached in the current chapter when it is on the phone, and otherwise 0. */
     val positionMs: Long,
     /** That of its Contextual Translations. Null when the chapter is not on the phone. */
     val translationLanguage: String? = null,
-)
+    /** The space it takes on the phone. */
+    val bytes: Long = 0,
+) {
+    /** Whether it is on the phone. What was heard of it does not depend on that. */
+    val here: Boolean get() = audio != null
+}
 
-enum class ChapterState { MISSING, UNHEARD, CURRENT, HEARD }
+enum class ChapterState { UNHEARD, CURRENT, HEARD }
 
 sealed interface ImportResult {
     data class Imported(
@@ -139,6 +173,9 @@ class Library(
     // Parsed once: the screen lists the Books every few seconds, on the main thread.
     private val parsed = mutableMapOf<String, Record>()
 
+    // Measured once for each record, for the same reason.
+    private val sizes = mutableMapOf<String, Sizes>()
+
     // Newest first.
     private var places: List<Place>
 
@@ -156,9 +193,8 @@ class Library(
     fun books(): List<Book> {
         val records = records()
         val editions = editions(records)
-        val read = places.withIndex().associate { (i, place) -> place.book to i }
         return records
-            .sortedWith(compareBy<Record> { read[it.fingerprint] ?: read.size }.thenBy { it.order })
+            .sortedWith(compareBy<Record> { record -> placeIn(record)?.let(places::indexOf) ?: places.size }.thenBy { it.order })
             .map { bookOf(it, editions[it.fingerprint]) }
     }
 
@@ -170,9 +206,12 @@ class Library(
     fun find(id: String): Pair<Book, Chapter>? {
         val (fingerprint, start) = parse(id) ?: return null
         val book = book(fingerprint) ?: return null
-        val chapter = book.chapter(start)?.takeIf { it.audio != null } ?: return null
+        val chapter = book.chapter(start)?.takeIf { it.here } ?: return null
         return book to chapter
     }
+
+    /** Whether [id] is that of a chapter of a Book, and it is not on the phone. */
+    fun lacks(id: String): Boolean = parse(id) != null && find(id) == null
 
     /** The text of the chapter, paragraph by paragraph. Null when it is not on the phone or cannot be read. */
     @Synchronized
@@ -240,12 +279,110 @@ class Library(
         val position = if (ended) chapter.durationMs else positionMs.coerceIn(0, chapter.durationMs)
         // The sentence is what survives a new narration: ADR 0005.
         val at = sentencesOf(File(folder, chapter.text)).lastOrNull { it.startMs <= position }?.at ?: start
-        val place = Place(fingerprint, start, at, position, chapter.audio, ended)
+        val place = Place(fingerprint, start, at, position, chapter.audio, ended, chapter.durationMs)
         places = listOf(place) + places.filterNot { it.book == fingerprint }
         try {
             savePlaces()
         } catch (_: IOException) {
             // The next save writes every place, this one included.
+        }
+    }
+
+    /**
+     * Deletes the chapter that starts at [start], or with null the whole Book: what [Book.deletion] says. Whenever the app
+     * stops, what was being deleted is there or gone. The reading position stays.
+     *
+     * Once it returns it is out of the Library. Its files go in what [later] is given, which can run on another thread,
+     * and what is left of them goes at the next start. Returns false when nothing could be deleted.
+     */
+    @Synchronized
+    fun delete(fingerprint: String, start: Int? = null, later: (() -> Unit) -> Unit = { it() }): Boolean {
+        val record = record(fingerprint) ?: return false
+        // What is asked before is worked out here again, by the same rule.
+        val deletion = book(fingerprint)?.deletion(start) ?: return false
+        val before = places
+        settlePlace(record)
+        val leftover = deletion.chapter.let { chapter ->
+            if (chapter == null) takeOut(fingerprint) else takeOut(record, record.contents.first { it.start == chapter.start })
+        }
+        if (leftover == null) {
+            places = before
+            return false
+        }
+        later {
+            leftover()
+            saveKeptPlaces()
+        }
+        return true
+    }
+
+    /** Takes a chapter out of its Book, and returns what removes its files. Null when that cannot be done. */
+    private fun takeOut(record: Record, section: StoredSection): (() -> Unit)? {
+        val book = File(folder, record.fingerprint)
+        val next = record.copy(contents = record.contents.map { if (it === section) it.copy(chapter = null) else it })
+        try {
+            writeStored(File(book, RECORD), next)
+        } catch (_: IOException) {
+            // A full phone is when things are deleted. Without its audio the next start takes the chapter for deleted,
+            // whether or not the space that this frees is enough to write that it is.
+            if (!File(book, section.chapter!!.audio).delete()) return null
+            try {
+                writeStored(File(book, RECORD), next)
+            } catch (_: IOException) {
+            }
+        }
+        parsed[record.fingerprint] = next
+        val files = (record.files - next.files).map { File(book, it) }
+        return {
+            // Only its own, one by one: an import can be adding others.
+            for (file in files) {
+                file.delete()
+                // A folder that still has files stays.
+                generateSequence(file.parentFile) { it.parentFile }.takeWhile { it != book && it.delete() }.count()
+            }
+        }
+    }
+
+    /** Takes a whole Book out of the Library, and returns what removes its files. Null when that cannot be done. */
+    private fun takeOut(fingerprint: String): (() -> Unit)? {
+        val book = File(folder, fingerprint)
+        val name = UUID.randomUUID().toString()
+        fun movedTo(gone: File): File? = try {
+            gone.parentFile!!.mkdirs()
+            moveStored(book, gone)
+            gone
+        } catch (_: IOException) {
+            null
+        }
+        var gone = movedTo(File(staging, name))
+        if (gone == null) {
+            // With no room for the other folder. Without its record it is no Book, so it can wait beside the rest.
+            if (!File(book, RECORD).delete()) return null
+            gone = movedTo(File(folder, name))
+            // Nothing may be in its place when it is imported again.
+            if (gone == null) book.deleteRecursively()
+        }
+        parsed -= fingerprint
+        sizes -= fingerprint
+        return { gone?.deleteRecursively() }
+    }
+
+    /** Keeps with the place how far it is into its chapter, which could not be told without the chapter. */
+    private fun settlePlace(record: Record) {
+        val place = places.find { it.book == record.fingerprint } ?: return
+        val chapter = record.contents.find { it.start == place.chapter }?.chapter ?: return
+        val settled = place.copy(positionMs = reached(place, chapter, File(folder, place.book)), audio = chapter.audio, durationMs = chapter.durationMs)
+        places = places.map { if (it === place) settled else it }
+    }
+
+    /** Also those that could not be saved before, now that there is room. */
+    @Synchronized
+    private fun saveKeptPlaces() {
+        if (places.isEmpty()) return
+        try {
+            savePlaces()
+        } catch (_: IOException) {
+            // As in [reach].
         }
     }
 
@@ -322,15 +459,21 @@ class Library(
         runningFile.delete()
     }
 
-    /** Removes what an import that did not finish left behind. Not to be called during an import. */
+    /** Removes what an import or a deletion that did not finish left behind. Not to be called during an import. */
     @Synchronized
     fun cleanUp() {
         staging.deleteRecursively()
         for (book in folder.listFiles().orEmpty().filter { it.isDirectory }) {
             val record = record(book.name)
-            // Only a Book whose first import did not finish has no record. One whose record cannot
-            // be read is left alone.
-            if (record != null) prune(book, record) else if (!File(book, RECORD).exists()) book.deleteRecursively()
+            // A folder with no record is a first import that did not finish, or a Book that was being deleted.
+            // One whose record cannot be read is left alone.
+            if (record != null && record.contents.any { it.chapter != null }) {
+                prune(book, record)
+            } else if (record != null || !File(book, RECORD).exists()) {
+                // A Book has at least one chapter. One that lost them all was being deleted.
+                parsed -= book.name
+                book.deleteRecursively()
+            }
         }
     }
 
@@ -390,13 +533,15 @@ class Library(
             val book = File(folder, fingerprint)
             if (old == null && File(book, RECORD).exists()) return ImportResult.UnreadableBook
             val had = old?.contents.orEmpty().filter { it.chapter != null }.associateBy { it.start }
+            val placed = places.find { it.book == fingerprint }?.chapter
+            val kept = old?.contents.orEmpty().filter { it.chapter != null || (it.narrated && it.start == placed) }.associateBy { it.start }
             val brought = incoming.filter { it.chapter != null }.map { it.start }.toSet()
-            // A chapter that is on the phone is never lost, whatever the new contents say.
+            // A chapter that is on the phone is never lost, whatever the new contents say, nor is the one of the place.
             val listed = incoming.filter { it.narrated }.map { it.start }.toSet()
             val contents = incoming
-                .filterNot { !it.narrated && it.start in had }
+                .filterNot { !it.narrated && it.start in kept }
                 .map { if (it.narrated && it.chapter == null) it.copy(chapter = had[it.start]?.chapter) else it }
-                .plus(had.values.filter { it.start !in listed })
+                .plus(kept.values.filter { it.start !in listed })
                 .sortedBy { it.start }
             val record = Record(
                 fingerprint = fingerprint,
@@ -441,15 +586,7 @@ class Library(
 
     /** Deletes the files of a Book that its record does not name. */
     private fun prune(book: File, record: Record) {
-        val named = buildSet {
-            add(RECORD)
-            record.cover?.let(::add)
-            for (chapter in record.contents.mapNotNull { it.chapter }) {
-                add(chapter.text)
-                add(chapter.audio)
-                addAll(chapter.images)
-            }
-        }.map { File(book, it) }.toSet()
+        val named = (record.files + RECORD).map { File(book, it) }.toSet()
         book.walkBottomUp().forEach {
             // A folder that still has files stays.
             if (it != book && (it.isDirectory || it !in named)) it.delete()
@@ -467,30 +604,17 @@ class Library(
     private fun bookOf(record: Record, edition: Int?): Book {
         val book = File(folder, record.fingerprint)
         val sections = record.contents.filter { it.narrated }
-        val place = places.find { it.book == record.fingerprint }
-        val current = sections.indexOfFirst { it.start == place?.chapter && it.chapter != null }
-        var positionMs = 0L
-        var finished = false
-        if (place != null && current >= 0) {
-            val chapter = sections[current].chapter!!
-            finished = place.ended
-            positionMs = if (finished) {
-                chapter.durationMs
-            } else if (place.audio == chapter.audio) {
-                place.positionMs
-            } else {
-                // Narrated again: the same sentence, at its new time.
-                sentencesOf(File(book, chapter.text)).lastOrNull { it.at <= place.at }?.startMs ?: 0
-            }
-        }
+        val place = placeIn(record)
+        val sizes = sizesOf(record)
+        val current = sections.indexOfFirst { it.start == place?.chapter }
+        val positionMs = if (current < 0) 0 else sections[current].chapter?.let { reached(place!!, it, book) } ?: 0
         val words = sections.sumOf { it.words.toLong() }
         var heard = sections.take(current.coerceAtLeast(0)).sumOf { it.words.toLong() }
-        if (current >= 0) heard += sections[current].words * positionMs / sections[current].chapter!!.durationMs
+        if (current >= 0) heard += heardOf(sections[current], place!!, positionMs)
         val chapters = sections.mapIndexed { i, section ->
             val chapter = section.chapter
             val state = when {
-                chapter == null -> ChapterState.MISSING
-                i < current || (i == current && finished) -> ChapterState.HEARD
+                i < current || (i == current && place!!.ended) -> ChapterState.HEARD
                 i == current -> ChapterState.CURRENT
                 else -> ChapterState.UNHEARD
             }
@@ -503,6 +627,7 @@ class Library(
                 state,
                 if (state == ChapterState.CURRENT) positionMs else 0,
                 chapter?.translationLanguage,
+                sizes.chapters[section.start] ?: 0,
             )
         }
         return Book(
@@ -517,7 +642,43 @@ class Library(
             read = place != null,
             edition = edition,
             coverDim = record.coverDim,
+            bytes = sizes.whole,
         )
+    }
+
+    /** Where [place] is in the audio that its chapter has now. */
+    private fun reached(place: Place, chapter: StoredChapter, book: File): Long = when {
+        place.ended -> chapter.durationMs
+        place.audio == chapter.audio -> place.positionMs
+        // Narrated again: the same sentence, at its new time.
+        else -> sentencesOf(File(book, chapter.text)).lastOrNull { it.at <= place.at }?.startMs ?: 0
+    }
+
+    /** How many words of the chapter of [place] were heard, also when it is not on the phone any more. */
+    private fun heardOf(section: StoredSection, place: Place, positionMs: Long): Long {
+        val chapter = section.chapter
+        return when {
+            chapter != null -> section.words * positionMs / chapter.durationMs
+            place.ended -> section.words.toLong()
+            place.durationMs != null -> section.words * place.positionMs / place.durationMs
+            // Saved before the length was kept with it. What is known is the sentence.
+            else -> section.words.toLong() * (place.at - section.start) / (section.end - section.start).coerceAtLeast(1)
+        }
+    }
+
+    /** The reading position of a Book. One in a chapter that it does not list counts as none. */
+    private fun placeIn(record: Record): Place? =
+        places.find { it.book == record.fingerprint }?.takeIf { place -> record.contents.any { it.narrated && it.start == place.chapter } }
+
+    /** The space that the files of [record] take: those of each chapter, by where it starts, and all of them. */
+    private class Sizes(val record: Record, val chapters: Map<Int, Long>, val whole: Long)
+
+    private fun sizesOf(record: Record): Sizes {
+        sizes[record.fingerprint]?.takeIf { it.record === record }?.let { return it }
+        val book = File(folder, record.fingerprint)
+        val lengths = record.files.associateWith { File(book, it).length() }
+        val chapters = record.contents.associate { section -> section.start to section.chapter?.files.orEmpty().sumOf(lengths::getValue) }
+        return Sizes(record, chapters, lengths.values.sum()).also { sizes[record.fingerprint] = it }
     }
 
     private var lastRead: Pair<File, List<Sentence>>? = null
@@ -532,7 +693,15 @@ class Library(
     private fun record(fingerprint: String): Record? =
         parsed[fingerprint] ?: readStored<Record>(File(File(folder, fingerprint), RECORD))
             ?.takeIf { it.version <= STORED_VERSION }
+            ?.let { withoutLost(it) }
             ?.also { parsed[fingerprint] = it }
+
+    /** A chapter whose files are not there was being deleted when the app stopped. */
+    private fun withoutLost(record: Record): Record {
+        val book = File(folder, record.fingerprint)
+        fun StoredChapter.isWhole() = File(book, audio).isFile && File(book, text).isFile
+        return record.copy(contents = record.contents.map { if (it.chapter?.isWhole() == false) it.copy(chapter = null) else it })
+    }
 
     /** Null when they cannot be read. Before they had a version, the file was only the list. */
     private fun readPlaces(): List<Place>? =
@@ -585,7 +754,10 @@ class Library(
         val contents: List<StoredSection>,
         val order: Int,
         val coverDim: Float? = null,
-    )
+    ) {
+        /** All that belongs to the Book, but its record. */
+        val files: Set<String> get() = contents.flatMap { it.chapter?.files.orEmpty() }.toSet() + setOfNotNull(cover)
+    }
 
     @Serializable
     private data class StoredSection(
@@ -604,7 +776,10 @@ class Library(
         val durationMs: Long,
         val translationLanguage: String,
         val images: List<String>,
-    )
+    ) {
+        /** All that belongs to the chapter. */
+        val files: Set<String> get() = setOf(text, audio) + images
+    }
 
     @Serializable
     private data class Places(val version: Int = STORED_VERSION, val places: List<Place>)
@@ -620,6 +795,8 @@ class Library(
         val positionMs: Long,
         val audio: String,
         val ended: Boolean,
+        /** The length of [audio], to tell how much was heard once it is not there. */
+        val durationMs: Long? = null,
     )
 
     private companion object {

@@ -363,6 +363,104 @@ class PlaybackServiceTest {
         assertEquals("only opened", ChapterState.UNHEARD, stateOf(second))
     }
 
+    private fun delete(start: Int?) = assertTrue((app as AwenApp).deleter.delete(library.books().single().deletion(start)!!))
+
+    @Test
+    fun `deleting the chapter that is playing stops the voice, and what was heard of it is kept`() {
+        val (first) = importBook()
+        val controller = startAndConnect()
+        controller.open(first)
+        controller.play()
+        waitUntil { controller.currentPosition > 3_000 }
+        sleep.set(SleepUntil.Minutes(10), SentencePlace(first, 10))
+        settle()
+
+        delete(10)
+        settle()
+
+        assertFalse(controller.playWhenReady)
+        assertNull(controller.currentMediaItem)
+        assertNull(sleep.timer)
+        assertNull(PlaybackMemory(playbackStorage(app)).resumePoint)
+        val book = library.books().single()
+        assertEquals(ChapterState.CURRENT, book.chapters.first().state)
+        assertFalse(book.chapters.first().here)
+        // 3 of the 10 seconds of one chapter of three.
+        assertTrue("${book.percentHeard}", book.percentHeard >= 8)
+
+        // A chapter that is opened later waits to be played.
+        controller.open(book.chapters[1].id)
+        waitUntil { controller.playbackState == Player.STATE_READY }
+        settle()
+        assertFalse(controller.isPlaying)
+    }
+
+    @Test
+    fun `deleting another chapter leaves the voice and its timer alone`() {
+        val (first, second) = importBook()
+        val controller = startAndConnect()
+        controller.open(first)
+        controller.play()
+        waitUntil { controller.isPlaying }
+        sleep.set(SleepUntil.Minutes(10), SentencePlace(first, 10))
+
+        delete(20)
+        settle()
+
+        assertTrue(controller.isPlaying)
+        assertNotNull(sleep.timer)
+        assertEquals(first, PlaybackMemory(playbackStorage(app)).resumePoint?.audio)
+        assertTrue(library.lacks(second))
+        // And there it stops, before the one that is missing now.
+        waitUntil { controller.playbackState == Player.STATE_ENDED }
+        assertEquals(first, controller.currentMediaItem?.mediaId)
+    }
+
+    @Test
+    fun `a chapter deleted with no service is not what play goes on with`() {
+        val (first) = importBook()
+        startAndConnect().open(first, 5_000)
+        settle()
+        stopService()
+        sleep.set(SleepUntil.Minutes(10), SentencePlace(first, 10))
+
+        delete(10)
+
+        assertNull(sleep.timer)
+        shadowOf(app).clearStartedServices()
+        pressWithNoService(KeyEvent.KEYCODE_MEDIA_PLAY)
+        assertNull(shadowOf(app).nextStartedService)
+        assertNull(startAndConnect().currentMediaItem)
+    }
+
+    @Test
+    fun `a chapter that went as the app was closed is forgotten at the next start`() {
+        val (first, second) = importBook()
+        val memory = PlaybackMemory(playbackStorage(app))
+        memory.choose(second, "Chapter 20")
+        (app as AwenApp).deleter.forgetLost()
+        assertEquals(second, PlaybackMemory(playbackStorage(app)).resumePoint?.audio)
+
+        memory.choose(first, "Chapter 10")
+        library.delete(library.books().single().fingerprint, 10)
+        app.deleter.forgetLost()
+
+        assertNull(PlaybackMemory(playbackStorage(app)).resumePoint)
+    }
+
+    @Test
+    fun `the notice of a timer goes with the chapter where it was set, and not with another`() {
+        importBook()
+        PreferencesStorage(app, "sleep", "ended").write(EndedTimer(SentencePlace(library.books().single().chapters[0].id, 10)).write())
+        val sleep = Sleep(PreferencesStorage(app, "sleep", "ended"))
+        val deleter = Deleter(playbackStorage(app), library, sleep)
+
+        deleter.delete(library.books().single().deletion(20)!!)
+        assertNotNull(sleep.ended)
+        deleter.delete(library.books().single().deletion(null)!!)
+        assertNull(sleep.ended)
+    }
+
     private val sleep get() = (app as AwenApp).sleep
 
     /** Time that goes by at once for the timer, on top of what the player takes. */

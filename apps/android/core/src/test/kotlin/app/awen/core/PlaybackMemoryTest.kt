@@ -49,6 +49,7 @@ class PlaybackMemoryTest {
                 "choose" -> memory.choose(step.audio, step.title)
                 "reach" -> memory.reach(step.audio, step.positionMs)
                 "finish" -> memory.finish(step.audio)
+                "forget" -> memory.forget(step.audio)
                 "damage" -> storage.saved = "{ damaged"
                 "restart" -> memory = PlaybackMemory(storage)
                 else -> error("Unknown step: ${step.`do`}")

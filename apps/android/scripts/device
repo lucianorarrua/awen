@@ -681,9 +681,9 @@ def push_package():
     device.adb("push", path, "/sdcard/Download/", timeout=60)
 
 
-def pick_package():
+def pick_package(button="Import a book"):
     """Choose the test package in Android's file picker, wherever it opens."""
-    tap("Import a book")
+    tap(button)
     wait_for("the file picker", lambda: "documentsui" in focused_window())
     nodes = dump_screen()
     if find(nodes, PACKAGE) is None:
@@ -1047,6 +1047,100 @@ def expect_still_saved(evidence, number):
     device.shell("input keyevent BACK")
 
 
+def files_of_book():
+    """How many bytes the files of the Books take, the records apart."""
+    folder = f"/data/data/{APP}/files/library"
+    lines = device.shell(f"find {folder} -type f -exec stat -c '%s %n' {{}} +", check=False).splitlines()
+    return sum(int(line.split()[0]) for line in lines if "/chapters/" in line or "/cover." in line)
+
+
+def reading_position():
+    """The start of the sentence in which the last Book read is, where it goes on once its audio is another one."""
+    places = json.loads(device.shell(f"cat /data/data/{APP}/files/library/places.json"))["places"]
+    sentence = places[0]["positionMs"] // SENTENCE_MS
+    if sentence == 0:
+        raise Failure("The place is in the first sentence, which does not tell it from the start")
+    return sentence * SENTENCE_MS
+
+
+def deleting(evidence):
+    """A chapter while it plays and then the whole Book, from its page. Each comes back with the place where it was."""
+    shot = evidence.shot
+    tap("Play")
+    expect_progress()
+    device.shell("input keyevent BACK")
+    wait_for("the Library", shows(BOOK))
+    if find(dump_screen(), ENDING) is None:
+        tap(BOOK)
+    wait_for("the chapters", shows("Delete from this phone"))
+    shot("delete-row", "the way to delete, at the end of the page")
+    tap("Delete from this phone")
+    wait_for("the choice", shows("All chapters"))
+    shot("delete-choice", "what can be deleted, with its size")
+    before, clips = files_of_book(), saved_clips()
+    tap(TONE)
+    wait_for("the question", shows("Keep"))
+    shot("delete-question", "the question about the chapter that is playing")
+    if not any("The voice will stop." in (node.get("text") or "") for node in dump_screen()):
+        raise Failure("The question does not say that the voice will stop")
+    device.shell("input keyevent BACK")
+    wait_for("the question closed", lambda: find(dump_screen(), "Keep") is None)
+    expect_progress()
+    tap(TONE)
+    wait_for("the question", shows("Keep"))
+    tap("Delete")
+    wait_for("the voice gone", lambda: (session() or ("NONE",))[0] in ("NONE", "STOPPED"), seen=describe_state)
+    wait_for("its files gone", lambda: files_of_book() < before / 2)
+    if saved() is not None:
+        raise Failure("What was deleted would still be resumed")
+    tap("Done")
+    wait_for("the dock that waits for it", shows("Your chapter"))
+    shot("deleted-chapter", f"the chapter is gone, and the files went from {before} to {files_of_book()} bytes")
+    kill_app()
+    press_headset_play()
+    time.sleep(3)
+    if (session() or ("NONE",))[0] == "PLAYING":
+        raise Failure("Something plays after its chapter was deleted")
+    open_app()
+    wait_for("the Library", shows("Your chapter is not on this phone"))
+    shot("deleted-chapter-list", "the app was killed since, and play on a headset did nothing")
+    place = reading_position()
+    pick_package("Your chapter is not on this phone")
+    tap(PACKAGE)
+    wait_for("the chapter imported", shows(f"{BOOK} was updated"))
+    tap("Close")
+    tap("Continue")
+    expect_played_from(place)
+    shot("chapter-again", f"the chapter imported again, from its sentence at {place} ms")
+    pause()
+    place = reading_position()
+    device.shell("input keyevent BACK")
+    wait_for("the Library", shows("Continue"))
+    tap(BOOK)
+    wait_for("the chapters", shows("Delete from this phone"))
+    tap("Delete from this phone")
+    wait_for("the choice", shows("All chapters"))
+    tap("Delete")
+    wait_for("the question", shows("Keep"))
+    shot("delete-book-question", "the question about the whole Book")
+    tap("Delete")
+    wait_for("the empty Library", shows("No books yet"))
+    wait_for("its files gone", lambda: files_of_book() == 0)
+    if saved_clips() != clips:
+        raise Failure("The Saved Words lost their audio")
+    shot("deleted-book", "the Book is gone, and the Saved Word keeps its audio")
+    pick_package()
+    tap(PACKAGE)
+    wait_for("the package imported", shows(f"{BOOK} is in your Library"))
+    shot("imported-again", "imported again, at its place")
+    tap("Close")
+    tap("Continue")
+    wait_for("the same chapter", playing_chapter(TONE))
+    expect_played_from(place)
+    evidence.log(f"the Book goes on from its sentence at {place} ms | {describe_state()}")
+    pause()
+
+
 def expect_no_crash(evidence):
     if found := crashes():
         raise Failure("The app crashed:\n" + "\n".join(found[:5]))
@@ -1273,6 +1367,7 @@ def steps(evidence):
     wait_for("the reading screen", shows("Repeat"))
     choosing_speed(evidence)
     choosing_settings(evidence)
+    deleting(evidence)
     expect_no_crash(evidence)
 
 

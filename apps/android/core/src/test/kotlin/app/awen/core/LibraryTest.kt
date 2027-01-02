@@ -41,10 +41,14 @@ class LibraryTest {
         val contents: List<Int> = listOf(10, 20, 30),
         val sentenceMs: Int = 5000,
         val damage: String? = null,
-        val chapter: Int = 0,
+        val chapter: Int? = null,
         val ms: Long = 0,
         val expect: ExpectedResult? = null,
+        val question: Question? = null,
     )
+
+    @Serializable
+    private data class Question(val whole: Boolean, val keepsPlace: Boolean)
 
     @Serializable
     private data class ExpectedResult(
@@ -85,8 +89,13 @@ class LibraryTest {
                     step.expect?.let { assertEquals(it, describe(result)) }
                 }
                 "reach", "finish" -> {
-                    val chapter = library.book(fingerprint(step.book))!!.chapter(step.chapter)!!
+                    val chapter = library.book(fingerprint(step.book))!!.chapter(step.chapter!!)!!
                     library.reach(chapter.id, chapter.audio!!, step.ms, ended = step.`do` == "finish")
+                }
+                "delete" -> {
+                    val deletion = library.book(fingerprint(step.book))!!.deletion(step.chapter)!!
+                    step.question?.let { assertEquals(it, Question(deletion.chapter == null, deletion.keepsPlace)) }
+                    assertTrue(library.delete(fingerprint(step.book), step.chapter))
                 }
                 else -> error("Unknown step: ${step.`do`}")
             }
@@ -102,7 +111,11 @@ class LibraryTest {
             assertEquals(expected.edition, book.edition)
             assertEquals(
                 expected.chapters,
-                book.chapters.map { "${it.start} ${it.state.name.lowercase()}" },
+                book.chapters.map { chapter ->
+                    val missing = "missing".takeUnless { chapter.here }
+                    val state = chapter.state.name.lowercase().takeUnless { missing != null && chapter.state == ChapterState.UNHEARD }
+                    listOfNotNull(chapter.start, state, missing).joinToString(" ")
+                },
             )
             expected.place?.let {
                 val chapter = book.chapter(it.chapter)!!
@@ -330,6 +343,155 @@ class LibraryTest {
         temp.walk().single { it.name == "book.json" }.writeText("")
 
         assertEquals(before, library.books())
+    }
+
+    private fun sampleLibrary() = Library(temp).also { library -> sample.inputStream().use { library.import(it) } }
+
+    /** What is in the folder, in bytes, but for the records. */
+    private fun space() = temp.walk().filter { it.isFile && (it.extension != "json" || "chapters" in it.path) }.sumOf { it.length() }
+
+    @Test
+    fun `deleting frees the space that was told`() {
+        val library = sampleLibrary()
+        val before = space()
+        val book = library.books().single()
+        assertEquals(before, book.bytes)
+        val first = book.deletion(43)!!
+        // The audio, the text and the image of the chapter.
+        assertTrue(first.bytes > 7678 && first.bytes == book.chapters.first().bytes)
+
+        assertTrue(library.delete(book.fingerprint, 43))
+        assertEquals(before - first.bytes, space())
+        assertEquals(space(), library.books().single().bytes)
+        assertEquals(0, library.books().single().chapters.first().bytes)
+
+        assertTrue(library.delete(book.fingerprint, 440))
+        assertEquals(emptyList(), library.books())
+        assertEquals(emptyList(), folderContents())
+    }
+
+    @Test
+    fun `every file of a chapter goes, and none of another`() {
+        val library = sampleLibrary()
+        val fingerprint = library.books().single().fingerprint
+        val before = folderContents()
+
+        library.delete(fingerprint, 43)
+
+        val gone = before - folderContents().toSet()
+        assertTrue(gone.any { it.endsWith(".opus") } && gone.any { it.endsWith(".json") }, "$gone")
+        val kept = Library(temp)
+        kept.cleanUp()
+        assertEquals(before - gone.toSet(), folderContents())
+        assertTrue(kept.paragraphs(kept.books().single().chapters[1].id)!!.isNotEmpty())
+    }
+
+    @Test
+    fun `a chapter or a Book that is not there is not deleted`() {
+        val library = sampleLibrary()
+        val before = folderContents()
+
+        assertEquals(null, library.books().single().deletion(642))
+        assertTrue(!library.delete(library.books().single().fingerprint, 642))
+        assertTrue(!library.delete(fingerprint("a")))
+
+        assertEquals(before, folderContents())
+    }
+
+    @Test
+    fun `an app closed before the files were removed leaves what was deleted out, and the next start removes them`() {
+        val library = sampleLibrary()
+        val fingerprint = library.books().single().fingerprint
+        for (start in listOf(43, 440)) {
+            // What is left for later never runs.
+            assertTrue(library.delete(fingerprint, start) {})
+            val next = Library(temp)
+            assertEquals(library.books(), next.books())
+            next.cleanUp()
+            assertEquals(library.books().sumOf { it.bytes }, space())
+        }
+        assertEquals(emptyList(), library.books())
+        assertEquals(emptyList(), folderContents())
+    }
+
+    @Test
+    fun `on a full phone a chapter and a Book are deleted all the same`() {
+        val library = sampleLibrary()
+        val fingerprint = library.books().single().fingerprint
+        // A folder where the next record is written, and a file where the Book goes, so that both fail as on a full disk.
+        File(temp, "$fingerprint/book.json.new").mkdirs()
+        File(temp, ".staging").apply { deleteRecursively() }.writeText("")
+
+        assertTrue(library.delete(fingerprint, 43))
+        assertTrue(!library.books().single().chapters.first().here)
+        // The record could not say so, and the next start knows.
+        val next = Library(temp)
+        assertEquals(library.books(), next.books())
+
+        var free = {}
+        assertTrue(next.delete(fingerprint) { free = it })
+        assertEquals(emptyList(), next.books())
+        assertEquals(emptyList(), Library(temp).books())
+        // Nothing is in the way of importing it again, and removing the files is left for later here too.
+        assertTrue(!File(temp, fingerprint).exists())
+        assertTrue(space() > 0)
+        free()
+        assertEquals(0, space())
+    }
+
+    @Test
+    fun `a Book whose chapters all lost their files was being deleted`() {
+        sampleLibrary()
+        temp.walk().filter { it.extension == "opus" }.toList().forEach { it.delete() }
+
+        val library = Library(temp)
+        library.cleanUp()
+
+        assertEquals(emptyList(), library.books())
+        assertEquals(emptyList(), folderContents())
+    }
+
+    @Test
+    fun `a place that could not be saved on a full phone is saved once something is deleted`() {
+        val library = sampleLibrary()
+        val (first, second) = library.books().single().chapters
+        val obstacle = File(temp, "places.json.new").apply { mkdirs() }
+        library.reach(first.id, first.audio!!, 2_000)
+
+        library.delete(library.books().single().fingerprint, second.start) { free ->
+            obstacle.delete()
+            free()
+        }
+
+        assertEquals(2_000L, Library(temp).resumeAt(first.id))
+    }
+
+    @Test
+    fun `the share heard of a deleted chapter is known for a place saved before its length was`() {
+        val library = sampleLibrary()
+        val chapter = chapterOf(library)
+        library.reach(chapter.id, chapter.audio!!, 20_000)
+        val places = File(temp, "places.json")
+        val withLength = library.books().single().percentHeard
+        places.writeText(places.readText().replace(Regex(""","durationMs":\d+"""), ""))
+        // The audio goes first, as when there is no room to write.
+        chapter.audio.delete()
+
+        val book = Library(temp).books().single()
+
+        assertEquals(ChapterState.CURRENT, book.chapters.first().state)
+        assertTrue(book.percentHeard in 1..withLength + 15, "${book.percentHeard} and $withLength")
+    }
+
+    @Test
+    fun `which ids are those of a chapter that is not on the phone`() {
+        val library = sampleLibrary()
+        val (first, second) = library.books().single().chapters
+        library.delete(library.books().single().fingerprint, first.start)
+
+        assertTrue(library.lacks(first.id))
+        assertTrue(!library.lacks(second.id))
+        assertTrue(!library.lacks("file:///tone.aac"))
     }
 
     private fun chapterOf(library: Library) = library.books().single().chapters.first()

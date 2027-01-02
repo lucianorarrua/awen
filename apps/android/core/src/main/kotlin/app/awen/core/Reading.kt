@@ -93,5 +93,5 @@ sealed interface After {
 
 fun Book.after(start: Int): After {
     val next = chapters.getOrNull(chapters.indexOfFirst { it.start == start } + 1) ?: return After.End
-    return if (next.audio != null) After.Here(next) else After.Missing(next)
+    return if (next.here) After.Here(next) else After.Missing(next)
 }

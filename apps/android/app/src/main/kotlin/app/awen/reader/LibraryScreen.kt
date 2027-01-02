@@ -1,14 +1,11 @@
 package app.awen.reader
 
 import android.text.format.Formatter
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,17 +42,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -71,23 +65,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -105,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import app.awen.core.Book
 import app.awen.core.Chapter
 import app.awen.core.ChapterState
+import app.awen.core.Deletion
 import app.awen.core.ImportResult
 import app.awen.core.Look
 import app.awen.core.Next
@@ -125,135 +114,73 @@ class LibraryActions(
     val closeImport: () -> Unit,
     val retryImport: () -> Unit,
     val openImported: (Book) -> Unit,
+    /** Returns false when it could not be deleted. */
+    val delete: (Deletion) -> Boolean,
 )
-
-/** Where the keyboard focus goes as an import starts, ends and is closed. */
-private class ImportFocus {
-    /** The first action of the panel: "Cancel" while an import runs. */
-    val action = FocusRequester()
-
-    /** What the panel says. */
-    val words = FocusRequester()
-
-    private enum class Phase { CLOSED, RUNNING, TOLD }
-
-    private var phase: Phase? = null
-    private var inside = false
-
-    /** Whether the reader has left the focus in the panel since the import started. */
-    private var held = false
-
-    /** What started the import. */
-    private var source: String? = null
-    private val controls = mutableMapOf<String, FocusRequester>()
-
-    fun of(control: String): FocusRequester = controls.getOrPut(control) { FocusRequester() }
-
-    fun startFrom(control: String, actions: LibraryActions) {
-        source = control
-        actions.pickPackage()
-    }
-
-    /** The page with what started the import is left. */
-    fun leave() {
-        source = null
-    }
-
-    fun panelChanged(hasFocus: Boolean) {
-        if (hasFocus) held = true else if (inside) held = false
-        inside = hasFocus
-    }
-
-    suspend fun follow(importing: ImportState?) {
-        val before = phase
-        val now = when (importing) {
-            null -> Phase.CLOSED
-            is ImportState.Running -> Phase.RUNNING
-            else -> Phase.TOLD
-        }
-        phase = now
-        // Nothing has changed when the Library is only shown again.
-        if (before == null || before == now) return
-        if (now == Phase.RUNNING) held = true
-        // What is to be focused has to be on screen first.
-        withFrameNanos {}
-        when (now) {
-            Phase.RUNNING -> action.focus()
-            Phase.TOLD -> if (held) words.focus()
-            Phase.CLOSED -> {
-                source?.let { of(it).focus() }
-                source = null
-            }
-        }
-    }
-
-    private fun FocusRequester.focus() {
-        try {
-            requestFocus()
-        } catch (_: IllegalStateException) {
-            // It is scrolled out of the screen, or on another page.
-        }
-    }
-}
 
 private val LocalDark = staticCompositionLocalOf { false }
 private val LocalSpeed = staticCompositionLocalOf { 1f }
 
-private const val FROM_BAR = "bar"
-private const val FROM_DOCK = "dock"
-
-/** The list of Books, or with [book] its chapters. */
+/** The list of Books, or with [book] its chapters. [sounding] is the chapter in which the voice is speaking. */
 @Composable
-fun LibraryScreen(books: List<Book>, book: Book?, importing: ImportState?, settings: Settings, actions: LibraryActions) {
+fun LibraryScreen(
+    books: List<Book>,
+    book: Book?,
+    importing: ImportState?,
+    settings: Settings,
+    actions: LibraryActions,
+    sounding: String? = null,
+) {
     // The Palette of the last Book read, so that coming back from it does not change the color.
     val look = books.firstOrNull()?.takeIf { it.read }?.let { settings.look(it.fingerprint, it.binding) } ?: Look.suggested(null)
     val dark = isDark(settings.theme)
     val palette = paletteOf(look.palette, dark)
-    val focus = remember { ImportFocus() }
+    val controls = remember { Controls() }
+    val focus = remember { ImportFocus(controls) }
     LaunchedEffect(importing == null, importing is ImportState.Running) { focus.follow(importing) }
+    val busy = importing is ImportState.Running
+    val choice = rememberDeleteChoice(books, book.takeUnless { busy }, controls, actions)
     CompositionLocalProvider(LocalPalette provides palette, LocalDark provides dark, LocalSpeed provides settings.speed) {
         BoxWithConstraints(Modifier.fillMaxSize().background(palette.ground)) {
             val sideways = maxWidth > maxHeight && maxHeight <= 520.dp
-            val busy = importing is ImportState.Running
+            StatusBar(shown = !sideways)
             var panelHeight by remember { mutableStateOf(0.dp) }
             // The last row can be scrolled clear of what is open. In portrait nothing is over the page.
             val covered = if (sideways) {
                 val bar = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-                maxOf(bar, if (importing != null) panelHeight else 0.dp)
+                maxOf(bar, if (importing != null || choice.question != null) panelHeight else 0.dp)
             } else {
                 0.dp
             }
             val room = covered + 16.dp
             val page: @Composable ColumnScope.() -> Unit = {
-                TopBar(book, canImport = !busy && books.isNotEmpty(), focus, actions)
+                TopBar(book, canImport = !busy && books.isNotEmpty(), choice, controls, focus, actions)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     val width = Modifier.widthIn(max = if (sideways) 576.dp else 480.dp).fillMaxSize()
                     when {
-                        book != null -> Chapters(book, canImport = !busy, focus, actions, room, width)
+                        book != null -> Chapters(book, canImport = !busy, choice, controls, focus, actions, room, width)
                         books.isEmpty() -> Empty(room, width)
-                        else -> Books(books, actions, room, width)
+                        else -> Books(books, choice, controls, actions, room, width)
                     }
                 }
             }
             val panel: @Composable (Modifier) -> Unit = { modifier ->
-                if (importing != null) {
-                    val density = LocalDensity.current
-                    ImportPanel(
-                        importing,
-                        sideways,
-                        // Beyond this, its words scroll.
-                        maxWords = maxHeight * if (sideways) 0.6f else 0.34f,
-                        focus,
-                        actions,
-                        leaves = { it.fingerprint != book?.fingerprint },
-                        modifier.onSizeChanged { panelHeight = with(density) { it.height.toDp() } },
-                    )
+                val density = LocalDensity.current
+                val measured = modifier.onSizeChanged { panelHeight = with(density) { it.height.toDp() } }
+                // Beyond this, its words scroll.
+                val maxWords = maxHeight * if (sideways) 0.6f else 0.34f
+                val question = choice.question
+                if (question != null) {
+                    DeletePanel(question, stopsVoice = sounding in question.ids, choice, sideways, maxWords, measured)
+                } else if (importing != null) {
+                    ImportPanel(importing, sideways, maxWords, focus, actions, leaves = { it.fingerprint != book?.fingerprint }, measured)
                 }
             }
             val dock: @Composable (Modifier) -> Unit = { modifier ->
-                Dock(book ?: books.firstOrNull(), onBook = book != null, sideways, canImport = !busy, focus, actions, modifier)
+                Dock(book ?: books.firstOrNull(), onBook = book != null, sideways, canImport = !busy, choice, controls, focus, actions, modifier)
             }
             val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+            Told(choice.says)
             if (sideways) {
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -283,7 +210,7 @@ internal fun Modifier.press(color: Color, role: Role = Role.Button, onClick: () 
         .focusOutline(color, focused)
 }
 
-private fun Modifier.focusOutline(color: Color, focused: Boolean, inside: Dp = 4.dp): Modifier = drawBehind {
+internal fun Modifier.focusOutline(color: Color, focused: Boolean, inside: Dp = 4.dp): Modifier = drawBehind {
     if (focused) focusOutline(color, Offset.Zero, size, inside)
 }
 
@@ -293,7 +220,14 @@ internal fun DrawScope.focusOutline(color: Color, topLeft: Offset, size: Size, i
 }
 
 @Composable
-private fun TopBar(book: Book?, canImport: Boolean, focus: ImportFocus, actions: LibraryActions) {
+private fun TopBar(
+    book: Book?,
+    canImport: Boolean,
+    choice: DeleteChoice,
+    controls: Controls,
+    focus: ImportFocus,
+    actions: LibraryActions,
+) {
     val palette = LocalPalette.current
     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
         Row(
@@ -320,12 +254,16 @@ private fun TopBar(book: Book?, canImport: Boolean, focus: ImportFocus, actions:
                 }
             }
             if (canImport) {
-                Box(
-                    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).focusRequester(focus.of(FROM_BAR))
-                        .press(palette.ink) { focus.startFrom(FROM_BAR, actions) }.padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(stringResource(R.string.import_action), color = palette.ink, style = strong)
+                // One or the other, each a control of its own.
+                key(choice.open) {
+                    Box(
+                        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).takesFocus(controls.of(Controls.BAR))
+                            .press(palette.ink) { if (choice.open) choice.close() else focus.startFrom(Controls.BAR, actions) }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(stringResource(if (choice.open) R.string.done else R.string.import_action), color = palette.ink, style = strong)
+                    }
                 }
             }
         }
@@ -334,11 +272,12 @@ private fun TopBar(book: Book?, canImport: Boolean, focus: ImportFocus, actions:
 }
 
 @Composable
-private fun Books(books: List<Book>, actions: LibraryActions, room: Dp, modifier: Modifier) {
+private fun Books(books: List<Book>, choice: DeleteChoice, controls: Controls, actions: LibraryActions, room: Dp, modifier: Modifier) {
     val palette = LocalPalette.current
-    LazyColumn(modifier, contentPadding = PaddingValues(bottom = room)) {
+    LazyColumn(modifier, state = choice.rememberList(), contentPadding = PaddingValues(bottom = room)) {
         itemsIndexed(books, key = { _, it -> it.fingerprint }) { index, book ->
-            Column(Modifier.press(palette.ink) { actions.openBook(book) }.padding(horizontal = 16.dp)) {
+            val control = Modifier.takesFocus(controls.of(Controls.book(book.fingerprint)))
+            Column(control.press(palette.ink) { actions.openBook(book) }.padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Cover(book, width = 64.dp)
                     About(book, whole = false, Modifier.weight(1f))
@@ -373,22 +312,24 @@ private fun About(book: Book, whole: Boolean, modifier: Modifier = Modifier) {
 private fun Chapters(
     book: Book,
     canImport: Boolean,
+    choice: DeleteChoice,
+    controls: Controls,
     focus: ImportFocus,
     actions: LibraryActions,
     room: Dp,
     modifier: Modifier,
 ) {
-    LazyColumn(modifier, contentPadding = PaddingValues(bottom = room)) {
+    LazyColumn(modifier, state = choice.rememberList(), contentPadding = PaddingValues(bottom = room)) {
         item {
             AboutBook(book)
             Rule()
         }
         itemsIndexed(book.chapters, key = { _, it -> it.start }) { index, chapter ->
-            val current = chapter.state == ChapterState.CURRENT
-            val previousIsCurrent = book.chapters.getOrNull(index - 1)?.state == ChapterState.CURRENT
-            if (index > 0 && !current && !previousIsCurrent) Rule()
-            ChapterRow(book, chapter, canImport, focus, actions)
+            val previous = book.chapters.getOrNull(index - 1)
+            if (previous != null && !chapter.turned && !previous.turned) Rule()
+            if (choice.open) ChapterToDelete(book, chapter, choice, controls) else ChapterRow(book, chapter, canImport, controls, focus, actions)
         }
+        if (!choice.open) item { DeleteRow(shown = canImport, controls, choice.start) }
     }
 }
 
@@ -412,13 +353,15 @@ private fun AboutBook(book: Book) {
     }
 }
 
+/** The chapter the voice is in, turned over. One that is not on the phone is not, although it holds the place. */
+private val Chapter.turned get() = here && state == ChapterState.CURRENT
+
+/** The title of a chapter and what is said of it. [pressed] makes it answer, with an outline in the ink it is given. */
 @Composable
-private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, focus: ImportFocus, actions: LibraryActions) {
+internal fun ChapterFrame(book: Book, chapter: Chapter, control: FocusRequester, pressed: @Composable (Color) -> Modifier, note: @Composable (Color) -> Unit) {
     val palette = LocalPalette.current
-    val current = chapter.state == ChapterState.CURRENT
-    val missing = chapter.state == ChapterState.MISSING
-    val ink = if (current) palette.voiceInk else palette.ink
-    val turned = if (!current) {
+    val ink = if (chapter.turned) palette.voiceInk else palette.ink
+    val turned = if (!chapter.turned) {
         Modifier
     } else {
         // Turned over, as the spoken sentence is: a bar of music with a double barline after it.
@@ -431,26 +374,65 @@ private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, focus: 
             drawRect(palette.voiceInk, Offset(right - 1.5.dp.toPx(), 0f), Size(1.5.dp.toPx(), size.height))
         }
     }
-    val control = "chapter/${book.fingerprint}/${chapter.start}"
-    // A second import cannot start, so meanwhile the row offers nothing and does not answer.
-    val pressed = if (missing && !canImport) {
-        Modifier.semantics(mergeDescendants = true) {}
-    } else {
-        Modifier.press(ink) { if (missing) focus.startFrom(control, actions) else actions.openChapter(book, chapter) }
-    }
     Column(
         turned
             .fillMaxWidth()
-            .focusRequester(focus.of(control))
-            .then(pressed)
+            .takesFocus(control)
+            .then(pressed(ink))
             .heightIn(min = 64.dp)
             .padding(horizontal = 28.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Ink(chapter.title, words(17f, 22f, if (missing) 400 else 600, book.language), color = ink)
+        Ink(chapter.title, words(17f, 22f, if (chapter.here) 600 else 400, book.language), color = ink)
+        note(ink)
+    }
+}
+
+/** One sentence that ends in what can be done, so that with large text that moves to the next line whole. */
+@Composable
+internal fun OfferNote(says: String, offer: String, color: Color, offered: Boolean = true) = Text(
+    buildAnnotatedString {
+        append(says)
+        // While it cannot be used it keeps its room, so that no row moves.
+        withStyle(if (offered) SpanStyle() else SpanStyle(color = Color.Transparent)) {
+            append(" · ")
+            withStyle(OFFER) { append(offer) }
+        }
+    },
+    Modifier.padding(top = 2.dp).then(if (offered) Modifier else Modifier.clearAndSetSemantics { text = AnnotatedString(says) }),
+    color = color,
+    style = words(14f, 20f),
+)
+
+internal val OFFER = SpanStyle(fontWeight = FontWeight(600), textDecoration = TextDecoration.Underline)
+
+@Composable
+private fun ChapterRow(
+    book: Book,
+    chapter: Chapter,
+    canImport: Boolean,
+    controls: Controls,
+    focus: ImportFocus,
+    actions: LibraryActions,
+) {
+    val control = Controls.chapter(book.fingerprint, chapter.start)
+    val pressed: @Composable (Color) -> Modifier = { ink ->
+        // A second import cannot start, so meanwhile the row offers nothing and does not answer.
+        if (!chapter.here && !canImport) {
+            Modifier.semantics(mergeDescendants = true) {}
+        } else {
+            Modifier.press(ink) { if (chapter.here) actions.openChapter(book, chapter) else focus.startFrom(control, actions) }
+        }
+    }
+    ChapterFrame(book, chapter, controls.of(control), pressed) { ink ->
+        val heard = chapter.state == ChapterState.HEARD
+        if (!chapter.here) {
+            val absent = stringResource(if (heard) R.string.heard_not_on_phone else R.string.not_on_phone)
+            OfferNote(absent, stringResource(R.string.import_action), ink, offered = canImport)
+            return@ChapterFrame
+        }
         val minutes = minutes(chapter.durationMs ?: 0)
         val note = when (chapter.state) {
-            ChapterState.MISSING -> null
             ChapterState.UNHEARD -> stringResource(R.string.minutes, minutes)
             ChapterState.HEARD -> stringResource(R.string.heard_minutes, minutes)
             ChapterState.CURRENT -> {
@@ -459,27 +441,7 @@ private fun ChapterRow(book: Book, chapter: Chapter, canImport: Boolean, focus: 
                 if (LocalSpeed.current == 1f) stringResource(R.string.here_minutes, left, minutes) else stringResource(R.string.here_left, left)
             }
         }
-        if (note != null) {
-            Ink(note, words(14f, 20f), Modifier.padding(top = 2.dp), color = ink)
-        } else {
-            // One sentence, so that with large text "Import" moves to the next line whole.
-            val absent = stringResource(R.string.not_on_phone)
-            val action = stringResource(R.string.import_action)
-            Text(
-                buildAnnotatedString {
-                    append(absent)
-                    // While it cannot be used it keeps its room, so that no row moves.
-                    withStyle(if (canImport) SpanStyle() else SpanStyle(color = Color.Transparent)) {
-                        append(" · ")
-                        withStyle(SpanStyle(fontWeight = FontWeight(600), textDecoration = TextDecoration.Underline)) { append(action) }
-                    }
-                },
-                Modifier.padding(top = 2.dp)
-                    .then(if (canImport) Modifier else Modifier.clearAndSetSemantics { text = AnnotatedString(absent) }),
-                color = palette.ink,
-                style = words(14f, 20f),
-            )
-        }
+        Ink(note, words(14f, 20f), Modifier.padding(top = 2.dp), color = ink)
     }
 }
 
@@ -498,6 +460,8 @@ private fun Dock(
     onBook: Boolean,
     sideways: Boolean,
     canImport: Boolean,
+    choice: DeleteChoice,
+    controls: Controls,
     focus: ImportFocus,
     actions: LibraryActions,
     modifier: Modifier,
@@ -510,6 +474,12 @@ private fun Dock(
     val below = if (sideways) 8.dp else maxOf(12.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
     Box(modifier.background(palette.dock).windowInsetsPadding(insets), contentAlignment = Alignment.BottomCenter) {
         val width = if (sideways) Modifier.width(168.dp) else Modifier.widthIn(max = 480.dp).fillMaxWidth()
+        if (book != null && choice.open) {
+            // Only its button answers, so a screen reader has the words apart, as one.
+            val words = Modifier.semantics(mergeDescendants = true) {}
+            DockFrame(allChapters(book), sideways, below, width, words) { DeleteAll(choice, controls, it) }
+            return@Box
+        }
         if (book == null || next == null) {
             Box(width.padding(start = if (sideways) 8.dp else 12.dp, end = if (sideways) 8.dp else 12.dp, top = 12.dp, bottom = below)) {
                 if (canImport) {
@@ -518,8 +488,8 @@ private fun Dock(
                             .fillMaxWidth()
                             .heightIn(min = 64.dp)
                             .background(palette.press, RoundedCornerShape(4.dp))
-                            .focusRequester(focus.of(FROM_DOCK))
-                            .press(palette.pressInk) { focus.startFrom(FROM_DOCK, actions) }
+                            .takesFocus(controls.of(Controls.DOCK))
+                            .press(palette.pressInk) { focus.startFrom(Controls.DOCK, actions) }
                             .padding(8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -533,11 +503,17 @@ private fun Dock(
         val missing = next is Next.Missing
         val left = stringResource(R.string.minutes_left, minutesLeft((chapter.durationMs ?: 0) - ((next as? Next.Here)?.positionMs ?: 0)))
         // In the list the author is not in sight, so the edition goes with the title.
-        val edition = book.edition?.let { " · " + stringResource(R.string.edition, it) }.orEmpty()
+        val edition = editionAfter(book)
+        // The one that holds the place, deleted before its end, is not the next one.
+        val yours = missing && chapter.state == ChapterState.CURRENT
         val (over, main, under) = when {
             missing && onBook ->
-                Triple(stringResource(R.string.next_chapter), chapter.title, stringResource(R.string.not_on_phone))
-            missing -> Triple(stringResource(R.string.next_chapter_missing) + edition, book.title, chapter.title)
+                Triple(stringResource(if (yours) R.string.your_chapter else R.string.next_chapter), chapter.title, stringResource(R.string.not_on_phone))
+            missing -> Triple(
+                stringResource(if (yours) R.string.your_chapter_missing else R.string.next_chapter_missing) + edition,
+                book.title,
+                chapter.title,
+            )
             book.finished && onBook -> Triple(stringResource(R.string.start_again), chapter.title, "")
             book.finished -> Triple(stringResource(R.string.finished) + edition, book.title, stringResource(R.string.start_again))
             !book.read && onBook -> Triple(stringResource(R.string.start), chapter.title, "")
@@ -546,61 +522,77 @@ private fun Dock(
             // The minutes go first, so that a long chapter title never cuts them off.
             else -> Triple(stringResource(R.string.carry_on) + edition, book.title, "$left · ${chapter.title}")
         }
-        val label: @Composable (Modifier) -> Unit = { labelModifier ->
-            val lines = if (sideways) 3 else 2
-            Column(labelModifier) {
-                DockText(over, chrome(13f, 16f), lines)
-                DockText(main, chrome(18f, 21f, 600), lines)
-                if (under.isNotEmpty()) DockText(under, chrome(13f, 16f), 2)
-            }
-        }
         // While another import runs its button goes, and the words stay where they are.
         val answers = !missing || canImport
-        val button: @Composable (Modifier) -> Unit = { buttonModifier ->
-            val shape = buttonModifier.height(64.dp)
-            if (answers) {
-                Box(shape.background(palette.press, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
-                    if (missing) {
-                        Text(stringResource(R.string.import_action), color = palette.pressInk, style = chrome(15f, 18f, 600))
-                    } else {
-                        PlayIcon()
-                    }
-                }
-            } else {
-                Spacer(shape)
-            }
-        }
         val pressed = if (answers) {
             Modifier.press(palette.dockInk) {
                 when (next) {
                     is Next.Here -> actions.carryOn(book, next)
-                    is Next.Missing -> focus.startFrom(FROM_DOCK, actions)
+                    is Next.Missing -> focus.startFrom(Controls.DOCK, actions)
                 }
             }
         } else {
             Modifier.semantics(mergeDescendants = true) {}
         }
-        val whole = width.focusRequester(focus.of(FROM_DOCK)).then(pressed)
-        if (sideways) {
-            Column(whole.padding(start = 8.dp, end = 8.dp, bottom = below), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                label(Modifier)
-                button(Modifier.fillMaxWidth())
-            }
-        } else {
-            Row(
-                whole.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = below),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                label(Modifier.weight(1f))
-                button(Modifier.width(88.dp))
+        val whole = width.takesFocus(controls.of(Controls.DOCK)).then(pressed)
+        DockFrame(Triple(over, main, under), sideways, below, whole) { shape ->
+            if (answers) {
+                DockButton(shape) { if (missing) DockAction(stringResource(R.string.import_action)) else PlayIcon() }
+            } else {
+                Spacer(shape)
             }
         }
     }
 }
 
+/** The edition as it follows other words, or nothing when no other Book has the same title and authors. */
+@Composable
+internal fun editionAfter(book: Book): String = book.edition?.let { " · " + stringResource(R.string.edition, it) }.orEmpty()
+
+/** The words of the dock, up to three lines of them, and its button beside them, or with the phone on its side under them. */
+@Composable
+private fun DockFrame(
+    says: Triple<String, String, String>,
+    sideways: Boolean,
+    below: Dp,
+    modifier: Modifier,
+    words: Modifier = Modifier,
+    button: @Composable (Modifier) -> Unit,
+) {
+    val (over, main, under) = says
+    val label: @Composable (Modifier) -> Unit = { labelModifier ->
+        val lines = if (sideways) 3 else 2
+        Column(labelModifier) {
+            DockText(over, chrome(13f, 16f), lines)
+            DockText(main, chrome(18f, 21f, 600), lines)
+            if (under.isNotEmpty()) DockText(under, chrome(13f, 16f), 2)
+        }
+    }
+    if (sideways) {
+        Column(modifier.padding(start = 8.dp, end = 8.dp, bottom = below), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            label(words)
+            button(Modifier.fillMaxWidth().height(64.dp))
+        }
+    } else {
+        Row(
+            modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = below),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            label(words.weight(1f))
+            button(Modifier.width(88.dp).height(64.dp))
+        }
+    }
+}
+
+@Composable
+internal fun DockButton(modifier: Modifier, pressed: Modifier = Modifier, content: @Composable () -> Unit) =
+    Box(modifier.background(LocalPalette.current.press, RoundedCornerShape(4.dp)).then(pressed), contentAlignment = Alignment.Center) { content() }
+
+@Composable
+internal fun DockAction(name: String) = Text(name, color = LocalPalette.current.pressInk, style = chrome(15f, 18f, 600))
+
 /** What an import is doing or why it did not happen, on top of the dock. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImportPanel(
     state: ImportState,
@@ -640,7 +632,7 @@ private fun ImportPanel(
                     )
                     text = counts(result)
                     if (result.twin) text += " " + stringResource(R.string.twin_why)
-                    if (!result.newBook && book.read) text += " " + stringResource(R.string.still_at_your_place)
+                    if (book.read) text += " " + stringResource(R.string.still_at_your_place)
                     keys += R.string.open to {
                         if (leaves(book)) focus.leave()
                         actions.openImported(book)
@@ -674,63 +666,13 @@ private fun ImportPanel(
             }
         }
     }
-    // It appears as the notices do, unless the phone has animations removed.
-    val appeared = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appeared.animateTo(1f, tween(APPEAR_MS)) }
-    // A line closes it on every side it shares, since it can be of the same color as the dock.
-    val line = @Composable { Spacer(Modifier.fillMaxWidth().height(1.dp).background(palette.voiceQuiet)) }
-    val shared = if (sideways) {
-        Modifier.drawBehind {
-            val width = 1.dp.toPx()
-            drawRect(palette.voiceQuiet, Offset(this.size.width - width, 0f), Size(width, this.size.height))
-        }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-    } else {
-        Modifier
-    }
-    Column(
-        modifier.graphicsLayer { alpha = appeared.value }.background(palette.voice).then(shared)
-            .onFocusChanged { focus.panelChanged(it.hasFocus) },
-    ) {
-        line()
-        Column(
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 480.dp).fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-        ) {
-            val body = chrome(15f, 18f)
-            val source = remember { MutableInteractionSource() }
-            val focused by source.collectIsFocusedAsState()
-            // Like everything that is pressed, it takes the focus only from a keyboard.
-            val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-            Column(
-                // The margin above and below is room for the outline, and does not count as words.
-                Modifier.heightIn(max = maxWords + 8.dp)
-                    .focusRequester(focus.words).focusProperties { canFocus = keyboard }.focusable(interactionSource = source)
-                    .focusOutline(palette.voiceInk, focused, inside = 1.dp)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .verticalScroll(rememberScrollState())
-                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            ) {
-                Text(title, color = palette.voiceInk, style = chrome(15f, 18f, 700))
-                if (text.isNotEmpty()) Text(text, color = palette.voiceInk, style = body)
-            }
-            if (state is ImportState.Running) ImportProgress(state, size)
-            FlowRow(Modifier.fillMaxWidth().padding(top = if (state is ImportState.Running) 4.dp else 0.dp), horizontalArrangement = Arrangement.End) {
-                // Once pressed, "Cancel" goes. Its place stays, and the focus with it, until the import ends.
-                val gone = state is ImportState.Running && state.cancelling
-                keys.forEachIndexed { i, (label, onClick) ->
-                    Box(
-                        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-                            .then(if (i == 0) Modifier.focusRequester(focus.action) else Modifier)
-                            .then(if (gone) Modifier.semantics { disabled() } else Modifier)
-                            .press(palette.voiceInk) { if (!gone) onClick() }.padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(stringResource(label), color = if (gone) Color.Transparent else palette.voiceInk, style = chrome(15f, 18f, 600))
-                    }
-                }
-            }
+    val progress: (@Composable () -> Unit)? = (state as? ImportState.Running)?.let { { ImportProgress(it, size) } }
+    // Once pressed, "Cancel" goes. Its place stays, and the focus with it, until the import ends.
+    val gone = state is ImportState.Running && state.cancelling
+    Panel(title, text, sideways, maxWords, focus.words, modifier.onFocusChanged { focus.panelChanged(it.hasFocus) }, progress) {
+        keys.forEachIndexed { i, (label, onClick) ->
+            PanelKey(stringResource(label), if (i == 0) Modifier.focusRequester(focus.action) else Modifier, gone, onClick)
         }
-        if (!sideways) line()
     }
 }
 
@@ -771,7 +713,7 @@ private fun ImportProgress(state: ImportState.Running, size: (Long) -> String) {
 }
 
 @Composable
-private fun Ink(
+internal fun Ink(
     text: String,
     style: TextStyle,
     modifier: Modifier = Modifier,
@@ -784,7 +726,7 @@ private fun DockText(text: String, style: TextStyle, maxLines: Int) =
     Text(text, color = LocalPalette.current.dockInk, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 
 @Composable
-private fun Rule() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(LocalPalette.current.rule))
+internal fun Rule() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(LocalPalette.current.rule))
 
 /** How much of the Book was heard: dim, and only its last mark is bright. */
 @Composable
@@ -817,7 +759,7 @@ private fun status(book: Book): String {
     return "$heard · $here"
 }
 
-private fun minutes(ms: Long): Int = wholeMinutes(ms).coerceAtLeast(1)
+internal fun minutes(ms: Long): Int = wholeMinutes(ms).coerceAtLeast(1)
 
 /** How long the voice takes, at the speed it speaks. */
 @Composable

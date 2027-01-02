@@ -50,5 +50,26 @@
       { "do": "choose", "audio": "a", "title": "Chapter 1" }
     ],
     "resume": { "audio": "a", "title": "Chapter 1", "positionMs": 0 }
+  },
+  {
+    "name": "an audio that was deleted is not resumed",
+    "steps": [
+      { "do": "choose", "audio": "a", "title": "Chapter 1" },
+      { "do": "reach", "audio": "a", "positionMs": 65000 },
+      { "do": "forget", "audio": "a" },
+      { "do": "reach", "audio": "a", "positionMs": 66000 },
+      { "do": "restart" }
+    ],
+    "resume": null
+  },
+  {
+    "name": "deleting another audio changes nothing",
+    "steps": [
+      { "do": "choose", "audio": "a", "title": "Chapter 1" },
+      { "do": "reach", "audio": "a", "positionMs": 65000 },
+      { "do": "forget", "audio": "b" },
+      { "do": "restart" }
+    ],
+    "resume": { "audio": "a", "title": "Chapter 1", "positionMs": 65000 }
   }
 ]

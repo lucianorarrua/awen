@@ -135,15 +135,20 @@ internal fun accessibility(): AccessibilityManager {
     return remember(context) { context.getSystemService(AccessibilityManager::class.java) }
 }
 
+/** Whether something is to take the focus now: with a keyboard or with a screen reader, and not with plain touch. */
+@Composable
+internal fun givesFocus(): () -> Boolean {
+    val input = LocalInputModeManager.current
+    val manager = accessibility()
+    return { input.inputMode == InputMode.Keyboard || manager.isTouchExplorationEnabled }
+}
+
 /**
  * Lets what follows, which is pressed, take the focus when it is asked for, with a keyboard or with a screen reader. With
  * plain touch it takes none, so that no outline is left behind.
  */
 @Composable
 internal fun Modifier.takesFocus(requester: FocusRequester): Modifier {
-    val input = LocalInputModeManager.current
-    val manager = accessibility()
-    return focusRequester(requester).focusProperties {
-        canFocus = input.inputMode == InputMode.Keyboard || manager.isTouchExplorationEnabled
-    }
+    val given = givesFocus()
+    return focusRequester(requester).focusProperties { canFocus = given() }
 }

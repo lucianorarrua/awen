@@ -83,12 +83,14 @@ class PlaybackService : MediaLibraryService() {
         // audio would play with no notification: https://github.com/androidx/media/issues/3490
         addSession(session)
         (application as AwenApp).importer.listeners += reloadReplaced
+        (application as AwenApp).deleter.listeners += letGo
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
 
     override fun onDestroy() {
         (application as AwenApp).importer.listeners -= reloadReplaced
+        (application as AwenApp).deleter.listeners -= letGo
         handler.removeCallbacksAndMessages(null)
         savePosition()
         sleeper.release()
@@ -143,6 +145,17 @@ class PlaybackService : MediaLibraryService() {
         if (player.playbackState == Player.STATE_ENDED || player.playerError != null) player.pause()
         player.setMediaItem(point.toMediaItem(), library.resumeAt(point.audio) ?: 0)
         player.prepare()
+    }
+
+    /** The chapter in the player is about to be deleted, if it is one of these. Its notification goes with it. */
+    private val letGo: (Set<String>) -> Unit = letGo@{ chapters ->
+        val playing = player.currentMediaItem?.mediaId?.takeIf { it in chapters } ?: return@letGo
+        // Otherwise the next chapter to be opened would start by itself.
+        player.pause()
+        player.stop()
+        player.clearMediaItems()
+        memory.forget(playing)
+        (application as AwenApp).sleep.cancel()
     }
 
     /** Where it was left. In an audio replaced since then, that is the reading position, if it is in this chapter. */
