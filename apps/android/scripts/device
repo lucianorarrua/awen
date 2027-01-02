@@ -505,6 +505,23 @@ def screenshot():
     return width // 3, len(rows), rows
 
 
+def expect_lock_screen_controls():
+    """Wait until the Pause button is drawn where it is touched, twice in a row, and the voice speaks.
+
+    On a slow machine the lock screen still moves, or has no card yet, for a while after it wakes. Something that
+    sounds then can also hold the voice for a moment.
+    """
+
+    def drawn():
+        rows = screenshot()[2]
+        x, y = LOCK_SCREEN["play"]
+        row = rows[y // 3]
+        beside, button = ([min(row[at // 3 * 3 : at // 3 * 3 + 3]) for at in ats] for ats in ((x - 110, x + 105), (x - 50, x + 50)))
+        return max(beside) < 100 and min(button) > 150 and (session() or ("NONE",))[0] == "PLAYING"
+
+    wait_for("the controls on the lock screen", lambda: drawn() and drawn(), timeout=40, seen=describe_state)
+
+
 def write_png(path, image):
     width, height, rows = image
 
@@ -873,7 +890,7 @@ def choosing_speed(evidence):
     tap("Play")
     expect_progress()
     tap("Speed: 1x")
-    wait_for("the speeds", shows("0.5x"))
+    wait_for("the speeds", shows("Speed, 0.5x"))
     evidence.shot("speeds", "what Speed offers, and the voice goes on")
     tap("Speed, 0.5x")
     wait_for("half the speed", lambda: speed() == 0.5)
@@ -896,7 +913,7 @@ def choosing_speed(evidence):
 def sleeping(evidence):
     """To the end of a chapter with the phone locked, and the notice that is left for the morning."""
     tap("Sleep: Off")
-    wait_for("the timers", shows("End of chapter"))
+    wait_for("the timers", shows("Sleep, End of chapter"))
     evidence.shot("timers", "what Sleep offers")
     tap("Sleep, End of chapter")
     wait_for("the minutes left", lambda: find_control(dump_screen(), "Sleep: 1 min") is not None)
@@ -1039,6 +1056,11 @@ def walkthrough():
     push_package()
     device.shell("logcat -b all -c", check=False)
     device.shell(f"pm clear {APP}; am force-stop com.google.android.documentsui")
+    # A screen reader left on speaks when the screen wakes, and holds the voice meanwhile.
+    device.shell(
+        "settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0; "
+        "settings put secure touch_exploration_enabled 0"
+    )
     evidence = Evidence()
     try:
         steps(evidence)
@@ -1084,6 +1106,7 @@ def steps(evidence):
     expect_progress()
     evidence.log(f"screen off, still playing | {describe_state()}")
     wake_screen()
+    expect_lock_screen_controls()
     shot("locked-playing", "locked with a PIN")
     tap_at(LOCK_SCREEN["play"])
     place = expect_paused()
